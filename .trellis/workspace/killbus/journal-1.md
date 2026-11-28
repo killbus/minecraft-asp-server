@@ -488,3 +488,39 @@ Delivered independently reviewed design: catalog-v2-only deployment policy and m
 ### Next Steps
 
 - Obtain user approval of final planning summary before task.py start and implementation; keep actual settings/saves/backups unchanged.
+
+
+## Session 17: Deliver deployment backup policy Linux candidate
+<!-- trellis-session: v=2 fp=7f4fc6bb3e5862b9 -->
+
+**Date**: 2026-11-28
+**Task**: Deliver deployment backup policy Linux candidate
+**Branch**: `main`
+
+### Summary
+
+Implemented approved catalog2 shared backup policy and explicit migration; current layout3 core and standalone historical verification independently reviewed and Linux verified. Windows/native acceptance remains open.
+
+### Main Changes
+
+- Required catalog2 for all operational roots; frozen deployment policy, shared backup IPC/lease dispatch, coherent manual capture and layout3-only retention.
+- Standalone legacy verifier and migration/operator docs/specs delivered; clarified values versus entry rendering contracts.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `3cf815d` | feat(server): centralize deployment backup policy |
+
+### Testing
+
+- [OK] Disposable Debian Python 3.11.2/PyYAML 6.0.3: full 524 tests, 520 passed, 4 Windows-only skipped; 64 Python AST, 5 Bash syntax, 5 JSON and 115 source hashes passed.
+- [OK] Independent review fixed legacy empty-envelope gap and uncertain status STOPPED report; staged whitespace and context manifests passed.
+
+### Status
+
+[OK] **Linux implementation candidate delivered; Windows/native acceptance pending**
+
+### Next Steps
+
+- Keep task in_progress; Windows runtime tests paused by user and native Paper/Geyser admission pending. No host migration or rollout performed.

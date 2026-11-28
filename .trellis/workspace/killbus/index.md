@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 16
+- **Total Sessions**: 17
 - **Last Active**: 2026-11-28
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~490 | Active |
+| `journal-1.md` | ~526 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 17 | 2026-11-28 | Deliver deployment backup policy Linux candidate | `3cf815d` | `main` |
 | 16 | 2026-11-28 | Review deployment backup policy and explicit migration | - | `main` |
 | 15 | 2026-11-28 | Deliver isolated instance lifecycle candidate | `fa9a14f` | `feat/single-world-start` |
 | 14 | 2026-11-28 | Review isolated single-JVM instance design | - | `feat/single-world-start` |
