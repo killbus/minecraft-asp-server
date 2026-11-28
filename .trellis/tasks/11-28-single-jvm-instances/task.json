@@ -1,0 +1,31 @@
+{
+  "id": "single-jvm-instances",
+  "name": "single-jvm-instances",
+  "title": "Select isolated server instances without a proxy",
+  "description": "Design and review isolated Paper instances with mutually exclusive lifecycle, per-instance snapshots and a future Velocity migration boundary; no proxy or product implementation in this delivery.",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "killbus",
+  "assignee": "killbus",
+  "createdAt": "2026-11-28",
+  "completedAt": null,
+  "branch": "feat/single-world-start",
+  "base_branch": "feat/single-world-start",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {
+    "delivery": "design-only",
+    "implementation_approved": "false",
+    "baseline": "0911d50",
+    "review_status": "ready-for-user-design-approval"
+  }
+}

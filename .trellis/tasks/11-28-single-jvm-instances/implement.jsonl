@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Preserve native save, launch, pack and backup behavior while adding instance ownership"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Maintain source/settings/instance separation and explicit rendering"}
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "Reuse exact runtime locks and offline install contracts"}
+{"file": ".trellis/spec/backend/frpc-scenes.md", "reason": "Preserve entry lifecycle, PROXY and deferred scene composition"}
+{"file": ".trellis/tasks/11-28-single-jvm-instances/research/repository-evidence.md", "reason": "Code-backed boundaries and source anchors"}

@@ -384,3 +384,35 @@ Move backup destinations into host settings; fix unintended command substitution
 ### Next Steps
 
 - Pull feat/single-world-start on the server; configure backup.targets and start with --world trials.
+
+
+## Session 14: Review isolated single-JVM instance design
+<!-- trellis-session: v=2 fp=fe81f62b39f616a5 -->
+
+**Date**: 2026-11-28
+**Task**: Review isolated single-JVM instance design
+**Branch**: `feat/single-world-start`
+
+### Summary
+
+Delivered planning for isolated Paper instances and mutually exclusive switching on the single-world branch. Velocity deferred for additional performance cost; no performance research or product implementation. Independent review findings corrected and re-review approved for user design approval; task remains planning.
+
+### Main Changes
+
+- Added PRD, design, implementation plan, repository evidence and review dispositions for single-jvm-instances.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] Trellis manifests and document JSON/fence/status checks passed; native runtime tests are future implementation gates.
+
+### Status
+
+[OK] **Design delivery completed; implementation remains planning**
+
+### Next Steps
+
+- Obtain subsequent approval of reviewed design before task start and implementation.
