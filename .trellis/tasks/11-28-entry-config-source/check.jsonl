@@ -1,0 +1,9 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Backend layer conventions and quality entry points."}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Baseline renderer, secrets, resource packs and source/path protections; approved task design supplies the intended delta."}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Selection, offline ownership, admission, native semantics and isolated candidate boundaries."}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Preserve catalog2 layout3 captured evidence and standalone historical separation."}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Shared Properties parsing, native-save protection and resource-pack projection."}
+{"file": ".trellis/spec/backend/frpc-scenes.md", "reason": "External target inputs and preflight stay separate from native generation."}
+{"file": ".trellis/tasks/11-28-entry-config-source/research/rendering-evidence.md", "reason": "Renderer/guard/source-race seams, artifact options, conflicts and migration evidence."}
+{"file": ".trellis/tasks/11-28-entry-config-source/research/native-entry-mapping.md", "reason": "Exact native slots, pure semantic seam, profile mapping and candidate provenance evidence."}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Trace input ownership through rendering, runtime preflight and captured evidence."}

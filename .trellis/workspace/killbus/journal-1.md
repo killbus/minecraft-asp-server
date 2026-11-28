@@ -524,3 +524,37 @@ Implemented approved catalog2 shared backup policy and explicit migration; curre
 ### Next Steps
 
 - Keep task in_progress; Windows runtime tests paused by user and native Paper/Geyser admission pending. No host migration or rollout performed.
+
+
+## Session 18: Deliver catalog-owned entry rendering design
+<!-- trellis-session: v=2 fp=0b117979959d9c04 -->
+
+**Date**: 2026-11-28
+**Task**: Deliver catalog-owned entry rendering design
+**Branch**: `main`
+
+### Summary
+
+Designed four entry-owned native parameters, selected offline apply and strict duplicate migration; independent review passed after source-baseline and candidate-generation corrections. Implementation approval pending.
+
+### Main Changes
+
+- Converged PRD/design/implementation plan, two source-backed research reports and curated context manifests; no product code or live specs changed.
+- Defined selected/raw/artifact boundaries, source capture before lease, semantic checks before writes, stale-admission migration and historical evidence preservation.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] PASS independent design review after two corrections; task context and planning document checks passed.
+- [OK] No runtime tests or native acceptance; Windows runtime testing remains paused by user.
+
+### Status
+
+[OK] **Reviewed design delivered; implementation remains planning**
+
+### Next Steps
+
+- Obtain subsequent approval of the final planning summary before task.py start and implementation. Preserve existing worktree/stash and unrelated extensions.
