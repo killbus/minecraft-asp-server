@@ -1,6 +1,6 @@
 """Applying the tracked configuration bundle, using isolated fixture directories only."""
 
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
 import io
@@ -27,471 +27,218 @@ def digest(payload):
     return hashlib.sha256(payload).hexdigest()
 
 
-class ApplyConfigTests(unittest.TestCase):
+class ArtifactConfigTests(unittest.TestCase):
+    """Generic renderer inputs are explicitly read-only and catalog-independent."""
+
     def setUp(self):
-        self.directory = self.enterContext(scratch.directory("apply-config-"))
+        self.directory = self.enterContext(scratch.directory("artifact-config-"))
         self.config = self.directory / "config"
         self.config.mkdir()
         self.server = self.directory / "server"
-        self.server.mkdir()
         self.lock_path = self.directory / "config.lock.json"
         self.settings_path = self.directory / "settings.json"
-        declare(self.directory, settings=self.settings_path)
-        self.enterContext(patch("instance_guard.__file__", str(self.directory / "scripts/instance_guard.py")))
         self.files = []
-        self.environment = patch.dict(os.environ)
-        self.environment.start()
-        self.addCleanup(self.environment.stop)
-        for name in (
-            "PACK_URL",
-            "SECRET",
-            "PORT",
-            "GEYSER_ADVERTISE_ADDRESS",
-            "BSTATS_SERVER_UUID",
-            "MANAGEMENT_SERVER_SECRET",
-        ):
-            os.environ.pop(name, None)
+        self.enterContext(patch.dict(os.environ, {}, clear=True))
 
     def add(self, relative, payload, placeholders=(), classification="source"):
         path = self.config / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(payload)
-        self.files.append(
-            {
-                "path": relative,
-                "class": classification,
-                "sha256": digest(payload),
-                "placeholders": list(placeholders),
-            }
-        )
+        self.files.append({"path": relative, "class": classification,
+                           "sha256": digest(payload), "placeholders": list(placeholders)})
+        self.lock_path.write_text(json.dumps({"schema_version": 1, "files": self.files}), encoding="utf-8")
         return path
 
-    def save(self):
-        self.lock_path.write_text(
-            json.dumps({"schema_version": 1, "files": self.files}), encoding="utf-8"
-        )
-
-    def save_settings(self, values, schema_version=1):
-        self.settings_path.write_text(
-            json.dumps({"schema_version": schema_version, "values": values}),
-            encoding="utf-8",
-        )
+    def settings(self, values, **extra):
+        self.settings_path.write_text(json.dumps({"schema_version": 1, "values": values, **extra}), encoding="utf-8")
 
     def run_tool(self, *args):
-        if "--settings" not in args:
-            args = ("--settings", str(self.settings_path), *args)
         output, errors = io.StringIO(), io.StringIO()
+        arguments = ["--artifact", "--config-dir", str(self.config), "--lock", str(self.lock_path),
+                     "--server-dir", str(self.server), *args]
+        if "--check" not in args and "--dry-run" not in args:
+            arguments.append("--dry-run")
+        if self.settings_path.exists():
+            arguments.extend(["--settings", str(self.settings_path)])
         with redirect_stdout(output), redirect_stderr(errors):
-            code = apply_config.main(
-                [
-                    "--config-dir",
-                    str(self.config),
-                    "--lock",
-                    str(self.lock_path),
-                    "--server-dir",
-                    str(self.server),
-                    *args,
-                ]
-            )
+            code = apply_config.main(arguments)
         return code, output.getvalue(), errors.getvalue()
 
-    def assert_refused(self, contains=None, *args):
-        code, output, errors = self.run_tool(*args)
-        self.assertEqual(2, code, (output, errors))
-        self.assertIn("ERROR:", errors)
-        self.assertNotIn("Traceback", errors)
-        if contains is not None:
-            self.assertIn(contains, errors)
-        return errors
+    def test_previews_need_no_catalog_and_do_not_create_destination(self):
+        self.add("server.properties", b"resource-pack=${PACK_URL}\n", [{"name": "PACK_URL"}])
+        for catalog in (None, "{"):
+            if catalog is not None:
+                (self.directory / "settings").mkdir()
+                (self.directory / "settings/instances.json").write_text(catalog, encoding="utf-8")
+            before = sorted(str(path.relative_to(self.directory)) for path in self.directory.rglob("*"))
+            for flag, expected in (("--dry-run", 0), ("--check", 1)):
+                code, output, errors = self.run_tool(flag, "--set", "PACK_URL=")
+                self.assertEqual(expected, code, errors)
+                self.assertIn("artifact comparison", output)
+                self.assertIn("CREATE", output)
+                self.assertEqual(before, sorted(str(path.relative_to(self.directory)) for path in self.directory.rglob("*")))
 
-    def test_render_writes_the_rendered_bytes(self):
-        self.add("server.properties", b"motd=Hi\nurl=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        code, output, errors = self.run_tool("--set", "PACK_URL=https://host/packs/a.zip")
-        self.assertEqual(0, code, errors)
-        self.assertIn("CREATE", output)
-        self.assertEqual(
-            b"motd=Hi\nurl=https://host/packs/a.zip\n",
-            (self.server / "server.properties").read_bytes(),
-        )
+    def test_check_compares_rendered_bytes(self):
+        self.add("server.properties", b"port=${PORT}\r\n", [{"name": "PORT"}])
+        self.server.mkdir()
+        target = self.server / "server.properties"
+        for payload, expected, status in ((b"port=1\r\n", 0, "UNCHANGED"), (b"port=2\r\n", 1, "UPDATE")):
+            target.write_bytes(payload)
+            code, output, errors = self.run_tool("--check", "--set", "PORT=1")
+            self.assertEqual(expected, code, errors)
+            self.assertIn(status, output)
+            self.assertEqual(payload, target.read_bytes())
 
-    def test_second_run_is_unchanged(self):
-        self.add("server.properties", b"port=${PORT}\n", [{"name": "PORT"}])
-        self.save()
-        self.assertEqual(0, self.run_tool("--set", "PORT=25565")[0])
-        code, output, errors = self.run_tool("--set", "PORT=25565")
-        self.assertEqual(0, code, errors)
-        self.assertIn("UNCHANGED", output)
-        self.assertNotIn("CREATE", output)
+    def test_ordinary_precedence_and_settings_references(self):
+        self.add("server.properties", b"key=${KEY}\n", [{"name": "KEY"}])
+        self.server.mkdir()
+        for overrides, settings, environment, expected in (
+                ({"KEY": "cli"}, {"KEY": "settings"}, {"KEY": "env"}, "cli"),
+                ({}, {"KEY": "settings"}, {"KEY": "env"}, "settings"),
+                ({}, {}, {"KEY": "env"}, "env"),
+                ({}, {"KEY": "env:SOURCE"}, {"SOURCE": "credential"}, "credential")):
+            with self.subTest(expected=expected), patch.dict(os.environ, environment, clear=True):
+                self.settings(settings)
+                (self.server / "server.properties").write_text(f"key={expected}\n", encoding="utf-8")
+                arguments = [item for name, value in overrides.items() for item in ("--set", f"{name}={value}")]
+                code, output, errors = self.run_tool("--check", *arguments)
+                self.assertEqual(0, code, errors)
+                self.assertNotIn("credential", output + errors)
 
-    def test_update_replaces_an_existing_difference(self):
-        self.add("server.properties", b"port=${PORT}\n", [{"name": "PORT"}])
-        self.save()
-        (self.server / "server.properties").write_bytes(b"port=1\n")
-        code, output, errors = self.run_tool("--set", "PORT=25565")
-        self.assertEqual(0, code, errors)
-        self.assertIn("UPDATE", output)
-        self.assertEqual(b"port=25565\n", (self.server / "server.properties").read_bytes())
+    def test_pack_policy_owns_canonical_slot_and_ignores_unused_reference(self):
+        self.add("server.properties", b"resource-pack=${PACK_URL}\n", [{"name": "PACK_URL"}])
+        self.settings({"PACK_URL": "env:ABSENT"}, resource_packs={"default": None, "worlds": {}})
+        self.server.mkdir()
+        (self.server / "server.properties").write_bytes(b"resource-pack=\n")
+        with patch.dict(os.environ, {"PACK_URL": "invalid unused URL"}):
+            code, _, errors = self.run_tool("--check")
+            self.assertEqual(0, code, errors)
+        code, _, errors = self.run_tool("--set", "PACK_URL=https://conflict.example/a.zip")
+        self.assertEqual(2, code)
+        self.assertIn("conflicts", errors)
 
-    def test_value_comes_from_the_environment(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        os.environ["PACK_URL"] = "https://env/packs/a.zip"
-        code, _, errors = self.run_tool()
-        self.assertEqual(0, code, errors)
-        self.assertIn(
-            b"https://env/packs/a.zip",
-            (self.server / "server.properties").read_bytes(),
-        )
+    def test_properties_escaping_crlf_and_control_rejection(self):
+        payload = b"secret=${SECRET}\r\n"
+        rendered = apply_config.render(payload, "server.properties", {"SECRET": None},
+                                       {"SECRET": r"token\segment"}, {}, {})
+        self.assertEqual(b"secret=token\\\\segment\r\n", rendered)
+        for value in ("new\nsetting=true", "bad\rvalue", "bad\tvalue", "bad\x00value"):
+            with self.assertRaisesRegex(apply_config.VerificationError, "control character"):
+                apply_config.render(payload, "server.properties", {"SECRET": None}, {"SECRET": value}, {}, {})
 
-    def test_set_wins_over_the_environment(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        os.environ["PACK_URL"] = "https://env/a.zip"
-        self.assertEqual(0, self.run_tool("--set", "PACK_URL=https://flag/a.zip")[0])
-        self.assertIn(b"https://flag/a.zip", (self.server / "server.properties").read_bytes())
+    def test_pack_urls_and_empty_value(self):
+        for value in ("", "https://host/a.zip", "http://127.0.0.1:8000/a.zip", "http://[::1]/a.zip"):
+            self.assertEqual(value, apply_config.resolve("PACK_URL", {"PACK_URL": value}, None, {}, {}))
+        for value in (" ", "https://", "http://public/a.zip", "https://host:bad/a.zip", "https://host/a\t.zip"):
+            with self.assertRaisesRegex(apply_config.VerificationError, "must be https"):
+                apply_config.resolve("PACK_URL", {"PACK_URL": value}, None, {}, {})
 
-    def test_missing_value_is_refused_before_any_write(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.assert_refused("no value for ${PACK_URL}")
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_malformed_set_is_refused(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.assert_refused("NAME=VALUE", "--set", "PACK_URL")
-
-    def test_duplicate_set_is_refused(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.assert_refused("twice", "--set", "PACK_URL=a", "--set", "PACK_URL=b")
-
-    def test_unused_set_value_is_not_inspected(self):
-        self.add("server.properties", b"port=1\n")
-        self.save()
+    def test_default_and_unused_ordinary_cli_values(self):
+        self.add("plugins/bStats/config.yml", b"serverUuid: ${BSTATS_SERVER_UUID}\n",
+                 [{"name": "BSTATS_SERVER_UUID", "default": "11111111-2222"}])
         code, _, errors = self.run_tool("--set", "UNUSED=${X}")
         self.assertEqual(0, code, errors)
 
-    def test_settings_supply_the_values(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.save_settings({"PACK_URL": "https://host/a.zip"})
-        code, output, errors = self.run_tool("--settings", str(self.settings_path))
-        self.assertEqual(0, code, errors)
-        self.assertIn("settings   ", output)
-        self.assertIn(
-            b"url=https://host/a.zip",
-            (self.server / "server.properties").read_bytes(),
-        )
-
-    def test_set_wins_over_settings(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.save_settings({"PACK_URL": "https://host/a.zip"})
-        code, _, errors = self.run_tool(
-            "--settings",
-            str(self.settings_path),
-            "--set",
-            "PACK_URL=https://flag/b.zip",
-        )
-        self.assertEqual(0, code, errors)
-        self.assertIn(
-            b"url=https://flag/b.zip",
-            (self.server / "server.properties").read_bytes(),
-        )
-
-    def test_settings_win_over_the_environment(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.save_settings({"PACK_URL": "https://host/a.zip"})
-        os.environ["PACK_URL"] = "https://env/b.zip"
-        code, _, errors = self.run_tool("--settings", str(self.settings_path))
-        self.assertEqual(0, code, errors)
-        self.assertIn(
-            b"url=https://host/a.zip",
-            (self.server / "server.properties").read_bytes(),
-        )
-
-    def test_settings_env_reference_is_resolved(self):
-        self.add("server.properties", b"seed=${SECRET}\n", [{"name": "SECRET"}])
-        self.save()
-        self.save_settings({"SECRET": "env:SOURCE"})
-        with patch.dict(os.environ, {"SOURCE": "s3cret"}):
-            code, _, errors = self.run_tool("--settings", str(self.settings_path))
-        self.assertEqual(0, code, errors)
-        self.assertIn(b"seed=s3cret", (self.server / "server.properties").read_bytes())
-
-    def test_settings_env_reference_that_is_unset_is_refused(self):
-        self.add("server.properties", b"seed=${SECRET}\n", [{"name": "SECRET"}])
-        self.save()
-        self.save_settings({"SECRET": "env:ABSENT_VARIABLE"})
-        self.assert_refused("ABSENT_VARIABLE", "--settings", str(self.settings_path))
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_settings_name_no_template_declares_is_refused(self):
-        self.add("server.properties", b"port=1\n")
-        self.save()
-        self.save_settings({"TYPO": "x"})
-        self.assert_refused("no template declares", "--settings", str(self.settings_path))
-
-    def test_settings_blank_value_is_refused(self):
+    def test_input_errors_are_redacted_and_no_write(self):
         self.add("server.properties", b"secret=${SECRET}\n", [{"name": "SECRET"}])
-        self.save()
-        self.save_settings({"SECRET": ""})
-        self.assert_refused("nonblank", "--settings", str(self.settings_path))
-
-    def test_policy_owns_pack_url_and_does_not_resolve_legacy_reference(self):
-        self.add("server.properties", b"resource-pack=${PACK_URL}\nseed=${SECRET}\n",
-                 [{"name": "PACK_URL"}, {"name": "SECRET"}])
-        self.save()
-        os.environ["PACK_URL"] = "http://unusable.example.com/env.zip"
-        for legacy in (None, "https://legacy.example.com/old.zip", "env:ABSENT_PACK_URL"):
-            with self.subTest(legacy=legacy):
-                values = {"SECRET": "env:SOURCE"}
-                if legacy is not None:
-                    values["PACK_URL"] = legacy
-                self.settings_path.write_text(json.dumps({
-                    "schema_version": 1, "values": values,
-                    "resource_packs": {"default": {
-                        "url": "https://assets.example.com/default.zip", "sha1": "a" * 40,
-                    }, "worlds": {}},
-                }), encoding="utf-8")
-                with patch.dict(os.environ, {"SOURCE": "fixture-secret"}):
-                    code, output, errors = self.run_tool("--settings", str(self.settings_path))
-                    self.assertEqual(0, code, errors)
-                    self.assertEqual(0, self.run_tool("--settings", str(self.settings_path),
-                                                     "--set", "PACK_URL=")[0])
-                self.assertNotIn("fixture-secret", output + errors)
-                self.assertEqual(b"resource-pack=\nseed=fixture-secret\n",
-                                 (self.server / "server.properties").read_bytes())
-
-    def test_policy_refuses_conflicting_explicit_pack_url_before_writing(self):
-        self.add("server.properties", b"resource-pack=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.settings_path.write_text(json.dumps({
-            "schema_version": 1, "values": {},
-            "resource_packs": {"default": None, "worlds": {}},
-        }), encoding="utf-8")
-        self.assert_refused("conflicts with settings resource_packs", "--settings", str(self.settings_path),
-                            "--set", "PACK_URL=https://conflict.example.com/pack.zip")
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_renderer_rejects_invalid_pack_policy_before_writing(self):
-        self.add("server.properties", b"resource-pack=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.settings_path.write_text(json.dumps({
-            "schema_version": 1, "values": {"PACK_URL": ""},
-            "resource_packs": {"default": None, "worlds": {"unused": {
-                "url": "https://assets.example.com/pack.zip", "sha1": "not-a-sha1",
-            }}},
-        }), encoding="utf-8")
-        self.assert_refused("sha1", "--settings", str(self.settings_path))
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_shared_settings_refuse_invalid_structure_and_values(self):
-        self.add("server.properties", b"port=1\n")
-        self.save()
-        valid = {"schema_version": 1, "values": {}}
-        cases = [None, [], {}, {**valid, "schema_version": True},
-                 {**valid, "schema_version": 1.0}, {**valid, "values": []},
-                 {**valid, "resource_packs": None},
-                 {**valid, "values": {"BAD NAME": "literal"}},
-                 {**valid, "values": {"SECRET": "env:sensitive-not-a-name"}},
-                 {**valid, "values": {"SECRET": "env:NAME\n"}},
-                 {**valid, "values": {"SECRET": 123}},
-                 {**valid, "values": {"SECRET": "sensitive-${VALUE}"}}]
-        for document in cases:
-            with self.subTest(document=document):
-                self.settings_path.write_text(json.dumps(document), encoding="utf-8")
-                errors = self.assert_refused(None, "--settings", str(self.settings_path))
-                self.assertNotIn("sensitive-", errors)
-                self.assertFalse((self.server / "server.properties").exists())
-        for payload in (b'{"schema_version":1,"values":{"SECRET":"first","SECRET":"second"}}',
-                        b"not json", b"\xff"):
-            self.settings_path.write_bytes(payload)
-            self.assert_refused(None, "--settings", str(self.settings_path))
-
-    def test_resolved_credential_errors_do_not_echo_secret(self):
-        self.add("server.properties", b"secret=${SECRET}\n", [{"name": "SECRET"}])
-        self.save()
-        self.save_settings({"SECRET": "env:SOURCE"})
-        with patch.dict(os.environ, {"SOURCE": "sensitive-${INVALID}"}):
-            errors = self.assert_refused("still contains a placeholder", "--settings", str(self.settings_path))
-        self.assertNotIn("sensitive-", errors)
-
-    def test_explicit_empty_pack_from_settings_cli_and_environment(self):
-        self.add("server.properties", b"resource-pack=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        for origin in ("settings", "cli", "environment"):
-            with self.subTest(origin=origin):
-                self.save_settings({"PACK_URL": "" if origin == "settings" else "https://host/a.zip"})
-                if origin == "environment":
-                    self.save_settings({})
-                os.environ["PACK_URL"] = "" if origin == "environment" else "https://env/a.zip"
-                arguments = [] if origin == "environment" else ["--settings", str(self.settings_path)]
-                if origin == "cli":
-                    arguments.extend(["--set", "PACK_URL="])
+        for values, arguments, expected in (
+                ({}, (), "no value"),
+                ({"SECRET": "env:ABSENT_VARIABLE"}, (), "ABSENT_VARIABLE"),
+                ({"TYPO": "x"}, (), "no template declares"),
+                ({"SECRET": ""}, (), "nonblank"),
+                ({"SECRET": "sensitive-${VALUE}"}, (), "must not hold"),
+                ({"SECRET": "env:sensitive-not-a-name"}, (), "must be env"),
+                ({}, ("--set", "sensitive-bad-assignment"), "NAME=VALUE"),
+                ({}, ("--set", "SECRET=x", "--set", "SECRET=y"), "twice"),
+                ({}, ("--set", "SECRET=sensitive-${VALUE}"), "still contains")):
+            with self.subTest(expected=expected):
+                self.settings(values)
                 code, _, errors = self.run_tool(*arguments)
-                self.assertEqual(0, code, errors)
-                self.assertEqual(b"resource-pack=\n", (self.server / "server.properties").read_bytes())
+                self.assertEqual(2, code)
+                self.assertIn(expected, errors)
+                self.assertNotIn("sensitive-", errors)
+                self.assertFalse(self.server.exists())
 
-    def test_invalid_pack_urls_are_refused_before_writing(self):
-        self.add("server.properties", b"resource-pack=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        for value in (" ", "https://", "https:///pack.zip", "https://host:bad/a.zip",
-                      "http://localhost.evil/a.zip", "http://localhost@evil/a.zip",
-                      "https://host/pack.zip\nonline-mode=false", "https://host/a\t.zip"):
-            with self.subTest(value=value):
-                self.assert_refused("must be https", "--set", f"PACK_URL={value}")
-                self.assertFalse((self.server / "server.properties").exists())
+    def test_shared_settings_invalid_shapes(self):
+        self.add("server.properties", b"port=1\n")
+        valid = {"schema_version": 1, "values": {}}
+        for document in (None, [], {}, {**valid, "schema_version": True},
+                         {**valid, "values": []}, {**valid, "unknown": 1},
+                         {**valid, "resource_packs": None},
+                         {**valid, "values": {"BAD NAME": "x"}},
+                         {**valid, "values": {"SECRET": 123}}):
+            self.settings_path.write_text(json.dumps(document), encoding="utf-8")
+            code, _, errors = self.run_tool()
+            self.assertEqual(2, code, errors)
+            self.assertFalse(self.server.exists())
+        for payload in (b'{"schema_version":1,"values":{"X":"a","X":"b"}}', b"not json", b"\xff"):
+            self.settings_path.write_bytes(payload)
+            self.assertEqual(2, self.run_tool()[0])
 
-    def test_properties_preserve_backslashes_and_refuse_control_characters(self):
+    def test_reserved_inputs_refuse_even_unused_equal_empty_and_before_secrets(self):
+        from entry_config import RESERVED_ENTRY_NAMES
         self.add("server.properties", b"secret=${SECRET}\n", [{"name": "SECRET"}])
-        self.save()
-        code, _, errors = self.run_tool("--set", r"SECRET=token\segment")
-        self.assertEqual(0, code, errors)
-        self.assertEqual(b"secret=token\\\\segment\n", (self.server / "server.properties").read_bytes())
-        for value in ("new\nsetting=true", "new\rsetting=true", "bad\tvalue", "bad\x00value"):
-            with self.subTest(value=value):
-                self.assert_refused("control character", "--set", f"SECRET={value}")
-                self.assertEqual(b"secret=token\\\\segment\n", (self.server / "server.properties").read_bytes())
+        for name in RESERVED_ENTRY_NAMES:
+            for value in ("", "19132", "env:UNSET_RETIRED"):
+                for origin in ("settings", "cli", "environment"):
+                    with self.subTest(name=name, value=value, origin=origin):
+                        self.settings({"SECRET": "env:UNRELATED_SECRET", **({name: value} if origin == "settings" else {})})
+                        arguments = ("--set", f"{name}={value}") if origin == "cli" else ()
+                        with patch.dict(os.environ, {name: value} if origin == "environment" else {}, clear=True):
+                            code, _, errors = self.run_tool(*arguments)
+                        self.assertEqual(2, code)
+                        self.assertIn(name, errors)
+                        self.assertIn("remove", errors)
+                        self.assertNotIn("UNRELATED_SECRET", errors)
+                        self.assertNotIn("UNSET_RETIRED", errors)
 
-    def test_settings_value_that_holds_a_placeholder_is_refused(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.save_settings({"PACK_URL": "${HOST}/a.zip"})
-        self.assert_refused("must not hold", "--settings", str(self.settings_path))
+    def test_reserved_template_manifest_and_defaults_refuse(self):
+        from entry_config import RESERVED_ENTRY_NAMES
+        for name in RESERVED_ENTRY_NAMES:
+            for payload, placeholders in ((f"# ${{{name}}}\n".encode(), []),
+                                          (b"x=1\n", [{"name": name}]),
+                                          (b"x=${X}\n", [{"name": "X", "default": f"${{{name}}}"}])):
+                self.files = []
+                self.add("server.properties", payload, placeholders)
+                code, _, errors = self.run_tool()
+                self.assertEqual(2, code, errors)
+                self.assertFalse(self.server.exists())
 
-    def test_settings_require_schema_version_one(self):
+    def test_manifest_tree_and_path_errors_refuse(self):
+        path = self.add("server.properties", b"port=1\n")
+        path.write_bytes(b"changed")
+        self.assertIn("drifted", self.run_tool()[2])
+        path.unlink()
+        self.assertIn("missing from", self.run_tool()[2])
+        path.write_bytes(b"port=1\n")
+        stray = self.config / "stray.yml"
+        stray.write_bytes(b"x")
+        self.assertIn("not in the manifest", self.run_tool()[2])
+        stray.unlink()
+        self.lock_path.write_text('{"files":[],"files":[]}', encoding="utf-8")
+        self.assertIn("duplicate JSON key", self.run_tool()[2])
+        self.lock_path.write_text(json.dumps({"files": [{"path": "../outside", "class": "source", "sha256": "x"}]}), encoding="utf-8")
+        self.assertEqual(2, self.run_tool()[0])
+        self.assertFalse(self.server.exists())
+
+    def test_invalid_manifest_encoding_and_placeholder_shapes_refuse(self):
         self.add("server.properties", b"port=1\n")
-        self.save()
-        self.save_settings({"PACK_URL": "https://host/a.zip"}, schema_version=2)
-        self.assert_refused("schema_version 1", "--settings", str(self.settings_path))
-
-    def test_settings_file_that_is_absent_is_refused(self):
-        self.add("server.properties", b"port=1\n")
-        self.save()
-        self.settings_path.unlink()
-        self.assert_refused("cannot read settings", "--settings", str(self.settings_path))
-
-    def test_settings_unknown_top_level_key_is_refused(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.settings_path.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "value": {"PACK_URL": "https://host/a.zip"},
-                }
-            ),
-            encoding="utf-8",
-        )
-        self.assert_refused("unknown key", "--settings", str(self.settings_path))
-
-    def test_default_renders_when_the_host_supplies_nothing(self):
-        self.add(
-            "plugins/bStats/config.yml",
-            b"serverUuid: ${BSTATS_SERVER_UUID}\n",
-            [{"name": "BSTATS_SERVER_UUID", "default": "11111111-2222"}],
-        )
-        self.save()
+        self.lock_path.write_bytes(b"\xff")
         code, _, errors = self.run_tool()
-        self.assertEqual(0, code, errors)
-        self.assertIn(
-            b"serverUuid: 11111111-2222",
-            (self.server / "plugins/bStats/config.yml").read_bytes(),
-        )
+        self.assertEqual(2, code)
+        self.assertIn("UTF-8", errors)
+        for placeholders in (1, "sensitive-not-an-array", {}, True):
+            document = {"files": [{"path": "server.properties", "class": "source",
+                                   "sha256": digest(b"port=1\n"), "placeholders": placeholders}]}
+            self.lock_path.write_text(json.dumps(document), encoding="utf-8")
+            code, _, errors = self.run_tool()
+            self.assertEqual(2, code)
+            self.assertIn("array", errors)
+            self.assertNotIn("sensitive-", errors)
+            self.assertFalse(self.server.exists())
 
-    def test_placeholder_the_manifest_does_not_declare_is_refused(self):
-        self.add(
-            "server.properties",
-            b"url=${PACK_URL}\nport=${PORT}\n",
-            [{"name": "PACK_URL"}],
-        )
-        self.save()
-        self.assert_refused("${PORT}", "--set", "PACK_URL=https://a/b.zip")
-
-    def test_value_that_still_holds_a_placeholder_is_refused(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        self.assert_refused(
-            "still contains a placeholder", "--set", "PACK_URL=${HOST}/p.zip"
-        )
-
-    def test_public_http_pack_url_is_refused(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        errors = self.assert_refused(
-            "must be https", "--set", "PACK_URL=http://host/packs/a.zip"
-        )
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_loopback_http_pack_url_is_accepted(self):
-        self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
-        self.save()
-        code, _, errors = self.run_tool(
-            "--set", "PACK_URL=http://127.0.0.1:8000/packs/pack-a.zip"
-        )
-        self.assertEqual(0, code, errors)
-        self.assertIn(
-            b"url=http://127.0.0.1:8000/packs/pack-a.zip",
-            (self.server / "server.properties").read_bytes(),
-        )
-
-    def test_instance_class_is_refused(self):
-        self.add(
-            "plugins/Multiverse-Core/worlds.yml",
-            b"world: {}\n",
-            classification="instance",
-        )
-        self.save()
-        self.assert_refused("only source may be applied")
-
-    def test_instance_path_is_refused_even_when_the_manifest_says_source(self):
-        self.add("plugins/Multiverse-Core/worlds.yml", b"world: {}\n")
-        self.save()
-        self.assert_refused("instance state")
-
-    def test_template_hash_drift_is_refused(self):
-        self.add("server.properties", b"port=${PORT}\n", [{"name": "PORT"}])
-        self.save()
-        (self.config / "server.properties").write_bytes(b"port=${PORT}\n# edited\n")
-        self.assert_refused("drifted from the manifest", "--set", "PORT=1")
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_a_refusal_does_not_apply_the_entries_before_it(self):
-        self.add("config/a.yml", b"a=1\n")
-        self.add("config/b.yml", b"b=${B}\n", [{"name": "B"}])
-        self.save()
-        (self.config / "config/b.yml").write_bytes(b"b=${B}\n# edited\n")
-        self.assert_refused("drifted from the manifest", "--set", "B=2")
-        self.assertFalse((self.server / "config/a.yml").exists())
-        self.assertFalse((self.server / "config/b.yml").exists())
-
-    def test_arbitrary_save_cannot_be_declared_source(self):
-        self.add("Adventure_A/data/scoreboard.dat", b"replacement")
-        self.save()
-        destination = self.server / "Adventure_A/data/scoreboard.dat"
-        destination.parent.mkdir(parents=True)
-        destination.write_bytes(b"original")
-        self.assert_refused("instance state")
-        self.assertEqual(b"original", destination.read_bytes())
-
-    def test_configuration_root_cannot_alias_a_native_save(self):
+    def test_artifact_destination_link_into_native_save_refuses(self):
         self.add("config/paper-global.yml", b"replacement")
-        self.save()
-        destination = self.server / "config/paper-global.yml"
-        destination.parent.mkdir()
-        destination.write_bytes(b"original")
-        (destination.parent / "level.dat").write_bytes(b"save")
-        self.assert_refused("inside a native save")
-        self.assertEqual(b"original", destination.read_bytes())
-
-    def test_configuration_link_cannot_enter_a_named_save(self):
-        self.add("bukkit.yml", b"new source")
-        self.add("config/paper-global.yml", b"replacement")
-        self.save()
         native = self.server / "Adventure_A"
         (native / "config").mkdir(parents=True)
         (native / "level.dat").write_bytes(b"native marker")
@@ -501,126 +248,439 @@ class ApplyConfigTests(unittest.TestCase):
             (self.server / "config").symlink_to(native / "config", target_is_directory=True)
         except OSError:
             self.skipTest("symlink creation unavailable")
-        self.assert_refused("inside a native save")
+        code, _, errors = self.run_tool()
+        self.assertEqual(2, code)
+        self.assertIn("inside a native save", errors)
         self.assertEqual(b"original", destination.read_bytes())
-        self.assertEqual(b"native marker", (native / "level.dat").read_bytes())
-        self.assertFalse((self.server / "bukkit.yml").exists())
 
-    def test_dry_run_writes_nothing(self):
-        self.add("server.properties", b"port=${PORT}\n", [{"name": "PORT"}])
-        self.save()
-        code, output, errors = self.run_tool("--dry-run", "--set", "PORT=1")
-        self.assertEqual(0, code, errors)
-        self.assertIn("CREATE", output)
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_check_exits_one_on_a_difference_without_writing(self):
-        self.add("server.properties", b"port=${PORT}\n", [{"name": "PORT"}])
-        self.save()
-        code, output, errors = self.run_tool("--check", "--set", "PORT=1")
-        self.assertEqual(1, code, errors)
-        self.assertIn("CREATE", output)
-        self.assertFalse((self.server / "server.properties").exists())
-
-    def test_check_exits_zero_when_the_host_matches(self):
-        self.add("server.properties", b"port=${PORT}\n", [{"name": "PORT"}])
-        self.save()
-        self.assertEqual(0, self.run_tool("--set", "PORT=1")[0])
-        code, output, errors = self.run_tool("--check", "--set", "PORT=1")
-        self.assertEqual(0, code, errors)
-        self.assertIn("UNCHANGED", output)
-
-    def test_file_outside_the_manifest_is_refused(self):
+    def test_server_root_file_refuses_read_only_comparison(self):
         self.add("server.properties", b"port=1\n")
-        self.save()
-        (self.config / "stray.yml").write_bytes(b"x: 1\n")
-        self.assert_refused("not in the manifest")
-        self.assertFalse((self.server / "server.properties").exists())
+        self.server.write_bytes(b"ordinary file")
+        code, _, errors = self.run_tool()
+        self.assertEqual(2, code)
+        self.assertIn("not a directory", errors)
+        self.assertEqual(b"ordinary file", self.server.read_bytes())
 
-    def test_manifest_entry_without_a_template_is_refused(self):
-        self.add("server.properties", b"port=1\n")
-        self.save()
-        (self.config / "server.properties").unlink()
-        self.assert_refused("missing from")
+    def test_instance_paths_and_native_save_are_protected(self):
+        for relative, classification, expected in (("plugins/Multiverse-Core/worlds.yml", "instance", "only source"),
+                ("plugins/Multiverse-Core/worlds.yml", "source", "instance state"),
+                ("Adventure_A/data/scoreboard.dat", "source", "instance state")):
+            self.files = []
+            self.add(relative, b"replacement", classification=classification)
+            # Use the pure plan for classification; stale unrelated templates are immaterial here.
+            with self.assertRaisesRegex(apply_config.VerificationError, expected):
+                apply_config.plan(self.config, self.server, apply_config.read_manifest(self.lock_path), {}, {},
+                                  payloads={relative: b"replacement"}, environment={})
+        self.server.mkdir()
+        (self.server / "config").mkdir()
+        (self.server / "config/level.dat").write_bytes(b"native marker")
+        manifest = {"config/paper-global.yml": {"path": "config/paper-global.yml", "class": "source",
+                                              "sha256": digest(b"x"), "placeholders": {}}}
+        with self.assertRaisesRegex(apply_config.VerificationError, "inside a native save"):
+            apply_config.plan(self.config, self.server, manifest, {}, {}, payloads={"config/paper-global.yml": b"x"})
 
-    def test_escaping_path_never_reaches_the_server_dir(self):
-        self.files.append(
-            {
-                "path": "../outside.yml",
-                "class": "source",
-                "sha256": digest(b"x"),
-                "placeholders": [],
-            }
-        )
-        self.save()
-        self.assert_refused()
-        self.assertFalse((self.directory / "outside.yml").exists())
 
-    def test_plain_crlf_survives_rendering(self):
-        self.add(
-            "server.properties",
-            b"motd=Hi\r\nurl=${PACK_URL}\r\n",
-            [{"name": "PACK_URL"}],
-        )
-        self.save()
-        code, _, errors = self.run_tool("--set", "PACK_URL=https://a/b.zip")
+class SelectedConfigTests(unittest.TestCase):
+    """Complete profiles exercise the operational writer and its safety seams."""
+
+    def setUp(self):
+        self.root = self.enterContext(scratch.directory("selected-config-"))
+        source = SCRIPTS.parent
+        shutil.copytree(source / "config", self.root / "config")
+        for name in ("config.lock.json", "runtime.lock.json"):
+            shutil.copyfile(source / name, self.root / name)
+        self.settings = self.root / "settings/minecraft-server.json"
+        self.catalog = declare(self.root, settings=self.settings)
+        self.settings.write_text(json.dumps({
+            "schema_version": 1, "values": {"MANAGEMENT_SERVER_SECRET": "env:SECRET"},
+            "resource_packs": {"default": None, "worlds": {}},
+        }), encoding="utf-8")
+        self.server = self.root / "server"
+        self.enterContext(patch.object(apply_config, "__file__", str(self.root / "scripts/apply_config.py")))
+        self.enterContext(patch("instance_guard.__file__", str(self.root / "scripts/instance_guard.py")))
+        self.enterContext(patch.dict(os.environ, {"SECRET": "fixture-secret"}, clear=True))
+        self.enterContext(patch("instance_inspect.assert_no_foreign_game"))
+
+    def run_tool(self, *args, raw=False):
+        output, errors = io.StringIO(), io.StringIO()
+        selector = (["--server-dir", str(self.server), "--config-dir", str(self.root / "config"),
+                     "--lock", str(self.root / "config.lock.json"), "--settings", str(self.settings)]
+                    if raw else ["--instance", "legacy"])
+        with redirect_stdout(output), redirect_stderr(errors):
+            try:
+                code = apply_config.main([*selector, *args])
+            except SystemExit as error:
+                code = error.code
+        return code, output.getvalue(), errors.getvalue()
+
+    def save_catalog(self):
+        (self.root / "settings/instances.json").write_text(json.dumps(self.catalog), encoding="utf-8")
+
+    def context(self):
+        from instance_context import load_deployment
+        return load_deployment(self.root).select("legacy", for_start=False)
+
+    def inventory(self):
+        return {str(path.relative_to(self.root)): path.read_bytes() if path.is_file() else None
+                for path in self.root.rglob("*")}
+
+    def test_entry_derives_distinct_ports_advertise_and_repeated_apply(self):
+        from paper_profile import read_yaml
+        from select_resource_pack import read_properties
+        self.catalog["entry"] = {"java_target": "127.0.0.1:28001", "signalling_target": "127.0.0.1:28002",
+                                 "media_target": "127.0.0.1:28003", "geyser_advertise_address": "edge.example:34009"}
+        self.save_catalog()
+        code, _, errors = self.run_tool()
         self.assertEqual(0, code, errors)
-        payload = (self.server / "server.properties").read_bytes()
-        self.assertEqual(b"motd=Hi\r\nurl=https://a/b.zip\r\n", payload)
-
-    def test_duplicate_manifest_key_is_refused(self):
-        self.lock_path.write_text('{"files": [], "files": []}', encoding="utf-8")
-        self.assert_refused("duplicate JSON key")
-
-    def test_absent_server_tree_is_created(self):
-        self.add("plugins/GrimAC/config.yml", b"alerts: true\n")
-        self.save()
-        self.server.rmdir()
+        properties = read_properties(self.server / "server.properties")
+        bedrock = read_yaml(self.server / "plugins/Geyser-Spigot/config.yml")["bedrock"]
+        self.assertEqual("28001", properties["server-port"])
+        self.assertEqual((28002, 28003), (bedrock["port"], bedrock["webrtc-port"]))
+        self.assertEqual(["edge.example:34009"], bedrock["signaling"]["advertise-addresses"])
         code, output, errors = self.run_tool()
         self.assertEqual(0, code, errors)
-        self.assertIn("CREATE", output)
-        self.assertEqual(
-            b"alerts: true\n",
-            (self.server / "plugins/GrimAC/config.yml").read_bytes(),
-        )
+        self.assertNotIn("UPDATE", output)
+        self.assertNotIn("CREATE", output)
+        self.assertFalse(self.server.joinpath("paper-server.jar").exists())
+        self.assertFalse(self.server.joinpath("world").exists())
+        self.assertFalse(self.root.joinpath("profiles/legacy-root/admission.json").exists())
 
-    def test_server_path_that_is_a_file_is_refused(self):
-        self.add("server.properties", b"port=1\n")
-        self.save()
-        self.server.rmdir()
-        self.server.write_bytes(b"not a directory")
-        self.assert_refused("not a directory")
-
-    def test_round_trip_against_a_fixture_server(self):
-        expected = self.directory / "fixture"
-        (expected / "plugins/GrimAC").mkdir(parents=True)
-        self.add(
-            "server.properties",
-            b"motd=Fixture\r\nurl=${PACK_URL}\r\nsecret=${SECRET}\r\n",
-            [{"name": "PACK_URL"}, {"name": "SECRET"}],
-        )
-        self.add("plugins/GrimAC/config.yml", b"alerts:\n  print-to-console: true\n")
-        self.save()
-        (expected / "server.properties").write_bytes(
-            b"motd=Fixture\r\nurl=https://host/packs/a.zip\r\nsecret=s3cret\r\n"
-        )
-        (expected / "plugins/GrimAC/config.yml").write_bytes(
-            b"alerts:\n  print-to-console: true\n"
-        )
-        code, output, errors = self.run_tool(
-            "--set",
-            "PACK_URL=https://host/packs/a.zip",
-            "--set",
-            "SECRET=s3cret",
-        )
+    def test_equal_media_port_is_explicit_and_ipv6_advertised_host_is_preserved(self):
+        from paper_profile import read_yaml
+        self.catalog["entry"]["geyser_advertise_address"] = "[2001:db8::1]:34003"
+        self.save_catalog()
+        code, _, errors = self.run_tool()
         self.assertEqual(0, code, errors)
-        for relative in ("server.properties", "plugins/GrimAC/config.yml"):
-            self.assertEqual(
-                (expected / relative).read_bytes(),
-                (self.server / relative).read_bytes(),
-                relative,
-            )
-        self.assertEqual(2, output.count("CREATE"))
+        bedrock = read_yaml(self.server / "plugins/Geyser-Spigot/config.yml")["bedrock"]
+        self.assertEqual(bedrock["port"], bedrock["webrtc-port"])
+        self.assertNotEqual(0, bedrock["webrtc-port"])
+        self.assertEqual(["[2001:db8::1]:34003"], bedrock["signaling"]["advertise-addresses"])
+
+    def test_separate_profile_uses_its_own_templates_and_captures_descriptor(self):
+        from instance_context import baseline_profile
+        profile = self.root / "profiles/alternate"
+        shutil.copytree(self.root / "config", profile / "config")
+        for name in ("config.lock.json", "runtime.lock.json"):
+            shutil.copyfile(self.root / name, profile / name)
+        (profile / "profile.json").write_text(json.dumps(baseline_profile()), encoding="utf-8")
+        self.catalog["instances"]["legacy"]["profile"] = "profiles/alternate"
+        self.save_catalog()
+        # The root profile is deliberately damaged; selection must ignore it.
+        (self.root / "config/server.properties").write_bytes(b"not the selected source")
+        code, _, errors = self.run_tool()
+        self.assertEqual(0, code, errors)
+        self.assertIn(b"server-port=25565", (self.server / "server.properties").read_bytes())
+        capture = apply_config.capture_sources
+
+        def changed(context):
+            sources = capture(context)
+            path = profile / "profile.json"
+            path.write_bytes(path.read_bytes() + b"\n")
+            return sources
+
+        before = (self.server / "server.properties").read_bytes()
+        with patch.object(apply_config, "capture_sources", changed):
+            code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("changed", errors)
+        self.assertEqual(before, (self.server / "server.properties").read_bytes())
+
+    def test_held_root_lease_refuses_mutation_but_preview_remains_read_only(self):
+        from instance_process import Lease, root_lease_path
+        with Lease(root_lease_path(self.server)):
+            before = self.inventory()
+            code, _, errors = self.run_tool()
+            self.assertEqual(2, code, errors)
+            self.assertFalse((self.server / "server.properties").exists())
+            self.assertEqual(0, self.run_tool("--dry-run")[0])
+            self.assertEqual(before, self.inventory())
+
+    def test_stopped_b_applies_while_a_owns_deployment_and_its_root(self):
+        from instance_context import baseline_profile, load_deployment
+        from instance_process import Lease, deployment_lease_path, root_lease_path
+        profile = self.root / "profiles/secondary"
+        shutil.copytree(self.root / "config", profile / "config")
+        for name in ("config.lock.json", "runtime.lock.json"):
+            shutil.copyfile(self.root / name, profile / name)
+        (profile / "profile.json").write_text(json.dumps(baseline_profile()), encoding="utf-8")
+        settings_b = self.root / "settings/secondary.json"
+        settings_b.write_bytes(self.settings.read_bytes())
+        self.catalog["instances"]["secondary"] = {
+            "profile": "profiles/secondary", "directory": "instances/secondary",
+            "settings": "settings/secondary.json", "java": str(self.root / "java"),
+        }
+        self.save_catalog()
+        selected = load_deployment(self.root).select("secondary", for_start=False)
+        owned_a = {"pid": 12345, "created": "fixture-owned-a", "platform": sys.platform}
+        output, errors = io.StringIO(), io.StringIO()
+        with Lease(deployment_lease_path(selected.control_dir)), Lease(root_lease_path(self.server)), \
+                patch("instance_guard.owned_deployment_child", return_value=owned_a) as owned, \
+                patch("instance_inspect.assert_no_foreign_game") as inspect, \
+                redirect_stdout(output), redirect_stderr(errors):
+            code = apply_config.main(["--instance", "secondary"])
+            self.assertEqual(0, code, errors.getvalue())
+            owned.assert_called_once_with(selected)
+            inspect.assert_called_once_with(owned=owned_a)
+        self.assertIn(b"server-port=25565", (selected.data_dir / "server.properties").read_bytes())
+        self.assertFalse((self.server / "server.properties").exists())
+
+    def test_quoted_generated_yaml_port_refuses_before_any_native_replacement(self):
+        relative = "plugins/Geyser-Spigot/config.yml"
+        template = self.root / "config" / relative
+        payload = template.read_bytes()
+        self.assertIn(b"port: ${GEYSER_SIGNAL_PORT}", payload)
+        payload = payload.replace(b"port: ${GEYSER_SIGNAL_PORT}", b'port: "${GEYSER_SIGNAL_PORT}"')
+        template.write_bytes(payload)
+        lock_path = self.root / "config.lock.json"
+        lock = json.loads(lock_path.read_text(encoding="utf-8"))
+        next(item for item in lock["files"] if item["path"] == relative)["sha256"] = digest(payload)
+        lock_path.write_text(json.dumps(lock), encoding="utf-8")
+        with patch.object(apply_config.os, "replace") as replacement:
+            code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("bedrock.port", errors)
+        replacement.assert_not_called()
+        self.assertFalse((self.server / "server.properties").exists())
+        self.assertFalse((self.server / relative).exists())
+
+    def test_incomplete_child_launch_refuses_mutation(self):
+        control = self.server / ".instance-control"
+        control.mkdir(parents=True)
+        (control / "launch.json").write_text("{}", encoding="utf-8")
+        code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertFalse((self.server / "server.properties").exists())
+
+    def test_selected_and_raw_previews_agree_without_any_writes(self):
+        before = self.inventory()
+        for flag, expected in (("--check", 1), ("--dry-run", 0)):
+            selected = self.run_tool(flag)
+            raw = self.run_tool(flag, raw=True)
+            self.assertEqual(expected, selected[0], selected[2])
+            self.assertEqual(selected, raw)
+            self.assertEqual(before, self.inventory())
+        self.assertFalse(self.server.exists())
+
+    def test_selectors_and_preview_flags_are_exclusive(self):
+        for arguments in (("--settings", str(self.settings)), ("--server-dir", str(self.server)),
+                          ("--lock", str(self.root / "config.lock.json")),
+                          ("--config-dir", str(self.root / "config")), ("--artifact",),
+                          ("--check", "--dry-run")):
+            self.assertEqual(2, self.run_tool(*arguments)[0])
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(2, apply_config.main(["--artifact"]))
+
+    def test_raw_preview_requires_exact_settings_and_sources(self):
+        for flag, path in (("--settings", self.root / "other.json"),
+                           ("--config-dir", self.root / "other-config"),
+                           ("--lock", self.root / "other.lock.json"),
+                           ("--server-dir", self.root / "undeclared")):
+            code, _, errors = self.run_tool("--dry-run", flag, str(path), raw=True)
+            self.assertEqual(2, code, errors)
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(2, apply_config.main(["--dry-run"]))
+        self.assertFalse(self.server.exists())
+
+    def test_broken_missing_or_old_catalog_has_no_artifact_fallback(self):
+        path = self.root / "settings/instances.json"
+        for payload in (None, "{", '{"schema_version":1}'):
+            if payload is None:
+                path.unlink()
+            else:
+                path.write_text(payload, encoding="utf-8")
+            for raw in (True, False):
+                code, output, errors = self.run_tool("--dry-run", raw=raw)
+                self.assertEqual(2, code, errors)
+                self.assertNotIn("artifact comparison", output)
+            self.assertFalse(self.server.exists())
+
+    def test_conflicts_precede_missing_credentials_and_do_not_leak_values(self):
+        from entry_config import RESERVED_ENTRY_NAMES
+        document = json.loads(self.settings.read_text(encoding="utf-8"))
+        for name in RESERVED_ENTRY_NAMES:
+            for origin in ("settings", "cli", "environment"):
+                with self.subTest(name=name, origin=origin), patch.dict(os.environ, {}, clear=True):
+                    changed = {**document, "values": dict(document["values"])}
+                    if origin == "settings":
+                        changed["values"][name] = "env:RETIRED_UNSET"
+                    self.settings.write_text(json.dumps(changed), encoding="utf-8")
+                    if origin == "environment":
+                        os.environ[name] = ""
+                    code, _, errors = self.run_tool("--dry-run", *(('--set', f'{name}=') if origin == 'cli' else ()))
+                    self.assertEqual(2, code)
+                    self.assertIn(name, errors)
+                    self.assertIn("remove", errors)
+                    self.assertNotIn("needs SECRET", errors)
+                    self.assertNotIn("RETIRED_UNSET", errors)
+
+    def test_selected_native_save_link_is_refused_before_writing(self):
+        native = self.server / "Adventure_A"
+        (native / "config").mkdir(parents=True)
+        (native / "level.dat").write_bytes(b"native marker")
+        destination = native / "config/paper-global.yml"
+        destination.write_bytes(b"original")
+        try:
+            (self.server / "config").symlink_to(native / "config", target_is_directory=True)
+        except OSError:
+            self.skipTest("symlink creation unavailable")
+        code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertEqual(b"original", destination.read_bytes())
+        self.assertFalse((self.server / "server.properties").exists())
+
+    def test_render_consumes_captured_template_bytes_without_rereading(self):
+        selected = self.context()
+        sources = apply_config.capture_sources(selected)
+        changed = self.root / "config/server.properties"
+        changed.write_bytes(b"changed after capture")
+        # Isolate the pure byte-plan seam; selected build separately rechecks and
+        # refuses this drift. Rendering itself must consume the captured bytes.
+        values, settings = apply_config._ordinary_inputs(selected.settings_document, {}, {"SECRET": "fixture-secret"})
+        from entry_config import project_entry
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("template reread")):
+            results = apply_config.plan(selected.config_dir, selected.data_dir, sources.manifest,
+                                        values, settings, payloads=sources.payloads,
+                                        environment={"SECRET": "fixture-secret"}, generated=project_entry(selected.entry))
+        rendered = {relative: payload for _, relative, _, payload in results}
+        self.assertIn(b"server-port=25565", rendered["server.properties"])
+        self.assertNotIn(b"changed after capture", rendered["server.properties"])
+
+    def test_source_changes_while_waiting_for_lease_refuse_before_native_replacement(self):
+        from instance_guard import offline_writer
+        for relative in ("settings/instances.json", "settings/minecraft-server.json", "runtime.lock.json",
+                         "config.lock.json", "config/server.properties", "config/new.yml"):
+            path = self.root / relative
+            old = path.read_bytes() if path.exists() else None
+
+            @contextmanager
+            def changed_while_waiting(*args, **kwargs):
+                path.write_bytes((old or b"value: true") + b"\n")
+                with offline_writer(*args, **kwargs) as fresh:
+                    yield fresh
+
+            with self.subTest(relative=relative), patch("instance_guard.offline_writer", changed_while_waiting):
+                code, _, errors = self.run_tool()
+                self.assertEqual(2, code, errors)
+                self.assertIn("changed", errors)
+                self.assertFalse((self.server / "server.properties").exists())
+            if old is None:
+                path.unlink()
+            else:
+                path.write_bytes(old)
+
+    def test_context_change_after_capture_refuses_without_refreshing_snapshot(self):
+        capture = apply_config.capture_sources
+
+        def changed(context):
+            sources = capture(context)
+            self.catalog["entry"]["java_target"] = "127.0.0.1:28001"
+            self.save_catalog()
+            return sources
+
+        with patch.object(apply_config, "capture_sources", changed):
+            code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("changed", errors)
+        self.assertFalse((self.server / "server.properties").exists())
+
+    def test_capture_rechecks_sources_already_observed(self):
+        original = Path.read_bytes
+        template = self.root / "config/server.properties"
+
+        def read(path):
+            payload = original(path)
+            if path == template:
+                lock = self.root / "config.lock.json"
+                lock.write_bytes(original(lock) + b"\n")
+            return payload
+
+        with patch.object(Path, "read_bytes", read):
+            code, _, errors = self.run_tool("--dry-run")
+        self.assertEqual(2, code, errors)
+        self.assertIn("changed", errors)
+        self.assertFalse(self.server.exists())
+
+    def test_render_uses_frozen_environment(self):
+        capture = apply_config.capture_sources
+
+        def changed(context):
+            sources = capture(context)
+            os.environ["SECRET"] = "changed-secret"
+            return sources
+
+        with patch.object(apply_config, "capture_sources", changed):
+            code, _, errors = self.run_tool()
+        self.assertEqual(0, code, errors)
+        self.assertIn(b"fixture-secret", (self.server / "server.properties").read_bytes())
+        self.assertNotIn(b"changed-secret", (self.server / "server.properties").read_bytes())
+
+    def test_sources_changed_during_plan_refuse_before_any_native_write(self):
+        render = apply_config.render
+        changed = False
+
+        def rendering(*args, **kwargs):
+            nonlocal changed
+            result = render(*args, **kwargs)
+            if not changed:
+                changed = True
+                path = self.root / "config/server.properties"
+                path.write_bytes(path.read_bytes() + b"\n")
+            return result
+
+        with patch.object(apply_config, "render", rendering):
+            code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("changed", errors)
+        self.assertFalse((self.server / "server.properties").exists())
+
+    def test_later_replacement_failure_reports_partial_application(self):
+        replace = os.replace
+        calls = 0
+
+        def failing(source, target):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError("controlled publication failure")
+            return replace(source, target)
+
+        with patch.object(apply_config.os, "replace", failing):
+            code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("partially applied", errors)
+        self.assertIn("reapply and --check", errors)
+        self.assertEqual(1, len([path for path in self.server.rglob("*")
+                                 if path.is_file() and ".instance-control" not in path.parts]))
+
+    def test_existing_temporary_file_is_not_overwritten_or_removed(self):
+        first = next(iter(apply_config.read_manifest(self.root / "config.lock.json")))
+        destination = self.server / first
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        temporary = destination.with_name(f"{destination.name}.tmp.{os.getpid()}")
+        temporary.write_bytes(b"unowned temporary content")
+        code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("no native files were replaced", errors)
+        self.assertEqual(b"unowned temporary content", temporary.read_bytes())
+        self.assertFalse(destination.exists())
+
+    def test_source_edit_between_replacements_refuses_partial_publication(self):
+        replace = os.replace
+        changed = False
+
+        def changing(source, target):
+            nonlocal changed
+            result = replace(source, target)
+            if not changed:
+                changed = True
+                path = self.root / "config.lock.json"
+                path.write_bytes(path.read_bytes() + b"\n")
+            return result
+
+        with patch.object(apply_config.os, "replace", changing):
+            code, _, errors = self.run_tool()
+        self.assertEqual(2, code, errors)
+        self.assertIn("partially applied", errors)
 
 
 class ClassificationTests(unittest.TestCase):
@@ -711,7 +771,6 @@ class RepositoryConfigTests(unittest.TestCase):
                     {
                         "schema_version": 1,
                         "values": {
-                            "GEYSER_ADVERTISE_ADDRESS": "bedrock.example.com:34003",
                             "MANAGEMENT_SERVER_SECRET": "env:MANAGEMENT_SERVER_SECRET",
                         },
                         "resource_packs": {"default": None, "worlds": {}},
@@ -722,6 +781,7 @@ class RepositoryConfigTests(unittest.TestCase):
             original_settings = settings.read_bytes()
             shutil.copytree(self.repository / "config", temporary / "config")
             shutil.copyfile(self.repository / "config.lock.json", temporary / "config.lock.json")
+            shutil.copyfile(self.repository / "runtime.lock.json", temporary / "runtime.lock.json")
             declare(temporary, settings=settings)
             from instance_context import load_deployment
             from instance_guard import bind_identity

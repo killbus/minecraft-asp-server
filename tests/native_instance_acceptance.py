@@ -257,7 +257,11 @@ def _capture(context, generation, argv):
                                              "instance_id": context.instance_id,
                                              "instance": dict(context.catalog_instance),
                                              "backup": policy_document(context.backup_policy),
-                                             "backup_resolved_targets": [str(base) for base in context.backup_bases]})}
+                                             "backup_resolved_targets": [str(base) for base in context.backup_bases],
+                                             "entry": {"java_target": str(context.entry.java_target),
+                                                       "signalling_target": str(context.entry.signalling_target),
+                                                       "media_target": str(context.entry.media_target),
+                                                       "geyser_advertise_address": context.entry.geyser_advertise_address}})}
     for path in context.config_dir.rglob("*"):
         if path.is_file():
             sources["config/" + path.relative_to(context.config_dir).as_posix()] = path.read_bytes()

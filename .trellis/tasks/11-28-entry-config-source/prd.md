@@ -12,13 +12,13 @@ startup still checks the installed result before accepting traffic.
 Baseline: `main` at `4acafb3`. Catalog2 and deployment-owned backup policy are
 already implemented; their Windows/native acceptance remains pending. The user
 authorized design, independent review, correction and design delivery. This task
-remains planning until approval of the final summary.
+entered implementation after explicit approval of the final summary on 2026-11-28.
 
-Current duplication is executable: settings supplies the advertised address,
-templates contain fixed ports, and startup compares both native files and the
-settings address to entry (`scripts/paper_profile.py:156-194`). Apply discards the
-offline guard's selected context (`scripts/apply_config.py:334-338`). Current
-read-only rendering bypasses selection. Full findings and baseline anchors are
+At the planning baseline, settings supplied the advertised address, templates
+contained fixed ports, and startup compared both native files and the settings
+address to entry (`scripts/paper_profile.py:156-194`). Apply discarded the offline
+guard's selected context (`scripts/apply_config.py:334-338`), and read-only rendering
+bypassed selection. Full findings and baseline anchors are
 in [rendering evidence](research/rendering-evidence.md) and
 [native mapping](research/native-entry-mapping.md).
 
@@ -91,18 +91,22 @@ extra JVM. No concurrent server operation, new Minecraft/Geyser support,
 automatic external frpc/HAProxy/DNS/TLS/media relay generation, schema migration
 framework, multi-file transaction, or automatic restore/admission is included.
 
-No actual host settings, saves, backup history or control state will be read or
-changed for this design. Windows runtime tests remain paused by user request.
-Implementation validation is a later disposable Linux candidate; Windows/native
+No actual host settings, saves, backup history or control state are read or
+changed for this task. Windows runtime tests remain paused by user request.
+Implementation validation uses a disposable Linux candidate; Windows/native
 acceptance and host rollout are separate gates. The previous backup task remains
 open for its pending acceptance.
 
-## Planning status
+## Delivery status
 
 Scope is converged; no blocking product questions remain. Technical contracts
 and trade-offs are in [design.md](design.md); ordered work and verification are
 in [implement.md](implement.md). [Independent review](research/design-review.md)
 passed after correcting the pre-lease source baseline and candidate fixture
-generation boundary. The final summary awaits subsequent implementation approval.
-Executable specs continue to describe the baseline until implementation is
-approved and delivered.
+generation boundary. The final summary was explicitly approved on 2026-11-28.
+The approved contract is implemented and executable specs are synchronized.
+Final Linux discovery passed: 535 tests, 531 passed and 4 Windows-only skips.
+[Independent implementation review](research/implementation-review.md) passed
+after corrections. Final Linux evidence is recorded in
+[verification.md](research/verification.md); Windows/native acceptance and host
+rollout remain pending, so the task stays in progress.

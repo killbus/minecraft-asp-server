@@ -66,3 +66,20 @@ JVM arguments allow only heap sizes, one approved GC and the approved Paper
 startup version-check property. No shell, classpath, agent or argument-file
 injection is supported. Links/junctions, nested data roots, shared settings,
 hard-linked runtime state and source/control/backup overlaps are refused.
+
+## Entry template contract
+
+Each complete profile supports catalog-owned entry generation with exactly one
+occurrence and manifest declaration of each token in its owning native slot:
+`PAPER_SERVER_PORT` in `server.properties` server-port; `GEYSER_SIGNAL_PORT` and
+`GEYSER_MEDIA_PORT` in Geyser bedrock.port/webrtc-port; and
+`GEYSER_ADVERTISE_ADDRESS` in its singleton bedrock.signaling.advertise-addresses.
+No default supplies these values. Raw effective slots and the entire rendered
+Paper/Geyser/Spigot semantic contract are validated before application.
+
+Keep bind/authentication/forwarding/trust settings in the profile; targets do
+not imply bind addresses. A profile must remain compatible with the supported
+semantic reader. A new version label or fixture does not establish compatibility.
+Changing templates requires matching lock hashes and invalidates old admission;
+stop/back up with the prior sources before upgrade, then explicitly apply each
+stopped instance and regain native admission. See the instance SOP for migration.

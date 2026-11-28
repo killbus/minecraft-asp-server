@@ -143,6 +143,26 @@ class InstanceBackupTests(unittest.TestCase):
         self.assertIn(b"env:UNRESOLVED", (snapshot / "provenance/settings.json").read_bytes())
         self.assertEqual({"alpha"}, {json.loads((snapshot / "provenance/catalog.json").read_text())["instance_id"]})
 
+    def test_old_layout3_retired_entry_settings_remain_captured_evidence(self):
+        from host_settings import read_host_settings
+        retained = {"schema_version": 1, "values": {
+            "GEYSER_ADVERTISE_ADDRESS": "old.example.com:34003",
+            "MANAGEMENT_SERVER_SECRET": "env:UNRESOLVED_OLD_SECRET"}}
+        self.settings.write_text(json.dumps(retained), encoding="utf-8")
+        with self.assertRaisesRegex(VerificationError, "GEYSER_ADVERTISE_ADDRESS"):
+            read_host_settings(self.settings)
+        # Capture/verify the historical envelope without reinterpreting archived
+        # source documents as currently usable instance settings.
+        old = replace(self.request, provenance=self.capture())
+        snapshot = self.run_backup(old).paths[0]
+        before = {path.relative_to(snapshot): path.read_bytes()
+                  for path in snapshot.rglob("*") if path.is_file()}
+        metadata = backup.verify_snapshot(snapshot, deployment_id=DEPLOYMENT, instance_id="alpha")
+        self.assertEqual(3, metadata["layout_version"])
+        self.assertEqual(retained, json.loads((snapshot / "provenance/settings.json").read_text(encoding="utf-8")))
+        self.assertEqual(before, {path.relative_to(snapshot): path.read_bytes()
+                                  for path in snapshot.rglob("*") if path.is_file()})
+
     def test_offline_observation_requires_installed_verification_and_labels_truthfully(self):
         with self.assertRaisesRegex(VerificationError, "requires installed-lock"):
             self.capture(generation=None)

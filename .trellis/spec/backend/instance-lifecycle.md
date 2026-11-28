@@ -36,7 +36,12 @@ root-profile adapter is only `legacy`, `profile: "."`, `directory: "server"`.
 Other profiles contain complete locks/templates; no YAML inheritance exists.
 `paper_profile.py` owns semantic Paper/Geyser checks with the shared Java
 Properties parser and safe YAML reader. Duplicate keys, aliases, merges, custom
-tags and incorrect native types refuse.
+tags and incorrect native types refuse. Entry owns the three native ports and
+advertised address; settings/CLI/render-environment duplicates refuse. Profile
+bind/auth/forwarding options remain independent. Pure rendered validation uses
+the same evaluator as installed checks; production wrappers retain runtime and
+admission gates, and startup/switch never apply. Source validation requires the
+exact reserved template bindings without resolving unrelated credentials.
 
 Admission binds descriptor/runtime/config hashes, platform and fixed readiness
 adapter to repository-local native evidence. Hash integrity alone is not
@@ -72,12 +77,15 @@ replacement even when an owner lock is free. PID reuse grants no authority.
 unmarked paths to an exact declared v2 root. Undeclared/nested paths refuse.
 Install/apply and mutating standalone pack selection take the same root lease,
 including unmarked roots. A raw directory below a registered instance refuses
-before creating a second lease. Managed apply must explicitly supply the
-declared settings path; omitted settings cannot fall back to environment input.
+before creating a second lease. `apply_config --instance ID` derives all selected paths and rejects raw path
+flags; raw apply/check/dry-run must explicitly supply matching settings. No
+missing declaration or settings falls back to environment/artifact input.
 Per-root launch evidence is checked even when no identity marker exists. Declared
 adoption is explicit and offline; it does not move data or render templates.
 Preparation may precede installed runtime/admission; startup and current backup
-retain their evidence gates. Pure artifact check/dry-run may remain generic.
+retain their evidence gates. Explicit `--artifact --check|--dry-run` alone
+permits generic byte comparison; it makes no catalog consistency/admission claim
+and rejects reserved entry inputs. See config-bundle for source capture details.
 An old implicit legacy marker can be rebound only to its exact same-root
 catalog adapter. Other deployment identities refuse.
 
@@ -199,7 +207,11 @@ UUID/inventory/save/pack/real-IP and reconnect require separate native evidence.
 Candidate-harness tests cover isolation, source-port separation, unchanged
 production admission refusal, read-only preflight, real helper A-to-B-to-A
 transitions, candidate snapshots, restricted stop after mutable-source damage,
-and owner retention after stop timeout. These helpers do not run Paper/Geyser.
+and owner retention after stop timeout. Test fixtures generate native files
+through an internal no-write selected builder only after candidate authorization
+and isolation; a scratch-only fixture writer publishes them. Runtime harness
+prepare/start/check never render. Candidate provenance includes its entry.
+These helpers do not run Paper/Geyser.
 
 ## 7. Wrong versus correct
 

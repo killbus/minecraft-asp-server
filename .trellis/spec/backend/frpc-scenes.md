@@ -8,7 +8,10 @@ Server-owning scenes require catalog2; missing/v1 refuses before sidecars.
 Serverless/deferred composition and the --config scene syntax remain supported.
 Server-owning catalog scenes reject custom --haproxy-config; generic custom
 configuration semantics below do not bypass that preflight restriction.
-Selected settings contain values/resource_packs only; deployment backup policy
+Native entry generation affects only Paper/Geyser configuration; scene target
+arguments and frpc/HAProxy/media relay inputs remain separately configured and
+validated. Startup never applies or repairs native entry drift.
+Selected settings contain ordinary values/resource_packs only; deployment backup policy
 is shared through the catalog. Stop uses the narrow v2 control reference even
 when backup/settings are damaged. Shared pack assets need an explicit directory
 outside instance/source/control paths; server/packs is no longer suitable.

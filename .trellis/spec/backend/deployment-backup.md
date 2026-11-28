@@ -99,6 +99,11 @@ must agree. Verification enforces exact envelope, hashes, safe native payload,
 identities, timestamp binding and empty COMPLETE. Archived Windows/POSIX paths
 are validated as pure syntax independent of current OS/catalog/mounted media.
 Source settings keep unresolved secrets; native rendered data may be sensitive.
+Entry-generation migration does not change layout3. Old valid layout3 containing
+retired entry settings verifies as captured evidence; never pass archived settings
+through the current settings decoder. New capture/startup still enforce current
+source/admission rules. Template/lock upgrades invalidate admission, so stop and
+back up with prior valid sources before upgrading; apply does not renew admission.
 Private permissions must succeed before publication.
 
 Inventory counts/freshness/prunes only verified owned complete layout3. Flat,
@@ -125,7 +130,8 @@ Candidate/source both require v2 before scratch effects. Candidate uses shared
 policy decoding/freezing/mirror results but separate evidence, always fresh copies
 (even cold disabled), and no pruning. Label keep/cold as declared but unapplied.
 Captured old destinations must remain isolated from current source/candidate
-topology. Candidate status/stop keeps its private immutable binding.
+topology. Candidate catalog provenance includes entry, alongside its policy and
+selected instance. Candidate status/stop keeps its private immutable binding.
 
 ## 4. Validation & Error Matrix
 

@@ -81,7 +81,7 @@ def install_scene_fixture(root, scene_directory=None):
         destination.write_text((ROOT / "scripts/scenes" / name).read_text(encoding="utf-8"),
                                encoding="utf-8", newline="\n")
         destination.chmod(0o755)
-    for name in ("instance_context.py", "host_settings.py", "verify_runtime.py",
+    for name in ("instance_context.py", "host_settings.py", "entry_config.py", "verify_runtime.py",
                  "safe_paths.py", "backup_policy.py", "select_resource_pack.py"):
         shutil.copyfile(ROOT / "scripts" / name, scripts / name)
     (scripts / "check_scene.py").write_text('''\

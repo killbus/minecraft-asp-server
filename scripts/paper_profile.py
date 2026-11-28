@@ -8,16 +8,25 @@ from dataclasses import dataclass
 import hashlib
 import ipaddress
 import json
-from pathlib import Path
 from typing import Mapping
 
+from entry_config import RESERVED_ENTRY_NAMES
 from instance_context import (Endpoint, READINESS_ADAPTER, checked_path, freeze,
                               parse_endpoint, validate_admission)
-from select_resource_pack import read_properties
+from select_resource_pack import parse_properties, read_properties
 from verify_runtime import VerificationError, read_lock
 
 
 def read_yaml(path):
+    path = checked_path(path, directory=False)
+    try:
+        payload = path.read_bytes()
+    except OSError as error:
+        raise VerificationError(f"cannot read YAML {path}") from error
+    return parse_yaml(payload, label=str(path))
+
+
+def parse_yaml(payload, label="<memory>"):
     """Safe YAML with no aliases, merges, duplicate keys or tagged objects."""
     try:
         import yaml
@@ -36,22 +45,65 @@ def read_yaml(path):
                 if not isinstance(key, str):
                     raise VerificationError("YAML configuration keys must be strings")
                 if key in result:
-                    raise VerificationError(f"duplicate YAML key: {key!r}")
+                    raise VerificationError("duplicate YAML key")
                 result[key] = self.construct_object(value_node, deep=deep)
             return result
 
-    path = checked_path(path, directory=False)
     try:
-        payload = path.read_text(encoding="utf-8")
+        if isinstance(payload, bytes):
+            payload = payload.decode("utf-8")
         for token in yaml.scan(payload):
             if isinstance(token, (yaml.AliasToken, yaml.AnchorToken, yaml.TagToken)):
                 raise VerificationError("YAML aliases, anchors and explicit tags are not allowed")
         document = yaml.load(payload, Loader=StrictLoader)
-    except (OSError, UnicodeError, yaml.YAMLError, RecursionError) as error:
-        raise VerificationError(f"cannot decode YAML {path}: {error}") from error
+    except (UnicodeError, yaml.YAMLError, RecursionError) as error:
+        # PyYAML error strings include source snippets, potentially credentials.
+        raise VerificationError(f"cannot decode YAML {label}") from error
     if not isinstance(document, dict):
-        raise VerificationError(f"YAML configuration must be an object: {path}")
+        raise VerificationError(f"YAML configuration must be an object: {label}")
     return document
+
+
+NATIVE_CONFIG_PATHS = ("server.properties", "config/paper-global.yml",
+                       "plugins/Geyser-Spigot/config.yml", "spigot.yml")
+
+
+def _parse_native(payloads):
+    missing = set(NATIVE_CONFIG_PATHS) - set(payloads)
+    if missing:
+        raise VerificationError(f"profile requires native configuration: {sorted(missing)[0]}")
+    return (parse_properties(payloads[NATIVE_CONFIG_PATHS[0]]),
+            *(parse_yaml(payloads[path], label=path) for path in NATIVE_CONFIG_PATHS[1:]))
+
+
+def validate_template_bindings(manifest, payloads):
+    """Require exact supported slots in captured, normalized manifest/templates."""
+    properties, _paper, geyser, _spigot = _parse_native(payloads)
+    owners = {name: ("server.properties" if name == "PAPER_SERVER_PORT"
+                     else "plugins/Geyser-Spigot/config.yml")
+              for name in RESERVED_ENTRY_NAMES}
+    for name, owner in owners.items():
+        declarations = [relative for relative, item in manifest.items()
+                        if name in item["placeholders"]]
+        if declarations != [owner]:
+            raise VerificationError(f"{name} must be declared only by {owner}")
+        if manifest[owner]["placeholders"][name] is not None:
+            raise VerificationError(f"reserved entry placeholder {name} must not have a default")
+        token = ("${" + name + "}").encode("ascii")
+        if sum(payload.count(token) for payload in payloads.values()) != 1:
+            raise VerificationError(f"reserved entry token {name} must occur exactly once in the profile")
+    if properties.get("server-port") != "${PAPER_SERVER_PORT}":
+        raise VerificationError("server.properties server-port must be exactly ${PAPER_SERVER_PORT}")
+    for path, expected in (("bedrock.port", "${GEYSER_SIGNAL_PORT}"),
+                           ("bedrock.webrtc-port", "${GEYSER_MEDIA_PORT}"),
+                           ("bedrock.signaling.advertise-addresses", ["${GEYSER_ADVERTISE_ADDRESS}"])):
+        if _get(geyser, path, type(expected)) != expected:
+            raise VerificationError(f"Geyser {path} must use its exact reserved entry token")
+
+
+def validate_rendered_semantics(payloads, entry):
+    """Validate complete rendered bytes without installed files or admission."""
+    return _evaluate_semantics(*_parse_native(payloads), entry)
 
 
 def _get(document, dotted, expected_type):
@@ -100,7 +152,7 @@ def _bind(value, target, label, allow_empty=False):
         if not (bind == address or (bind.is_unspecified and bind.version == address.version)):
             raise ValueError("bind cannot accept the configured local target")
     except ValueError as error:
-        raise VerificationError(f"invalid {label}: {error}") from error
+        raise VerificationError(f"invalid {label}: bind must accept the configured local target") from error
     return value
 
 
@@ -148,7 +200,11 @@ def _read_semantics(context):
         raise VerificationError("catalog mode requires the pinned Geyser-Spigot plugin")
     if not checked_path(root / geyser_artifacts[0]["path"], directory=False).is_file():
         raise VerificationError("Geyser-Spigot runtime is missing")
-    entry = context.entry
+    return _evaluate_semantics(properties, paper, geyser, spigot, context.entry)
+
+
+def _evaluate_semantics(properties, paper, geyser, spigot, entry):
+    """Pure shared semantic evaluator for rendered and installed native data."""
     critical = {}
     for key, expected in (("online-mode", False), ("enable-status", True), ("enable-rcon", False),
                           ("management-server-enabled", False), ("enable-query", False)):
@@ -188,10 +244,6 @@ def _read_semantics(context):
     addresses = _get(geyser, "bedrock.signaling.advertise-addresses", list)
     if len(addresses) != 1 or str(parse_endpoint(addresses[0], "Geyser advertised address")) != entry.geyser_advertise_address:
         raise VerificationError("Geyser advertise-addresses must match catalog entry exactly")
-    # Coordinates are literal host input; do not resolve arbitrary env secrets at startup.
-    host_address = context.settings_document["values"].get("GEYSER_ADVERTISE_ADDRESS")
-    if host_address is None or str(parse_endpoint(host_address, "settings GEYSER_ADVERTISE_ADDRESS")) != entry.geyser_advertise_address:
-        raise VerificationError("selected host GEYSER_ADVERTISE_ADDRESS differs from catalog entry")
     critical.update({"geyser.bedrock.port": signalling_port, "geyser.bedrock.media-port": media_port,
                      "geyser.bedrock.address": geyser_bind, "geyser.advertise-address": entry.geyser_advertise_address})
     payload = json.dumps(critical, sort_keys=True, separators=(",", ":")).encode("utf-8")

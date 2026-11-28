@@ -116,9 +116,17 @@ def _version(document, label):
 def read_json(path):
     path = checked_path(path, directory=False)
     try:
-        return json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_json_object,
+        payload = path.read_bytes()
+    except OSError as error:
+        raise VerificationError(f"cannot decode JSON {path}: {error}") from error
+    return _parse_json(payload, path)
+
+
+def _parse_json(payload, path):
+    try:
+        return json.loads(payload.decode("utf-8"), object_pairs_hook=unique_json_object,
                           parse_constant=lambda value: _invalid_constant(value))
-    except (OSError, UnicodeError, ValueError) as error:
+    except (UnicodeError, ValueError) as error:
         raise VerificationError(f"cannot decode JSON {path}: {error}") from error
 
 
@@ -347,8 +355,11 @@ def _profile(root, value, name, raw_directory):
         _id(parts[1], "profile ID")
         directory = _path(root, value, "profile")
         path = checked_path(directory / "profile.json", directory=False)
-        document = _descriptor(read_json(path))
-        payload = path.read_bytes()
+        try:
+            payload = path.read_bytes()
+        except OSError as error:
+            raise VerificationError(f"cannot decode JSON {path}: {error}") from error
+        document = _descriptor(_parse_json(payload, path))
         admission = checked_path(directory / "admission.json", directory=False)
     _descriptor(document)
     return directory, path, document, payload, admission
@@ -481,33 +492,43 @@ def _backup_bases(root, policy, protected):
     return tuple(result)
 
 
-def validate_profile_bundle(context):
-    """Validate sources without rendering/resolving unrelated env credentials."""
-    from apply_config import classify, read_manifest
-
-    validate_sources(context)
-    lock_path = checked_path(context.runtime_lock_path, directory=False)
-    lock = read_lock(lock_path)
+def validate_profile_runtime(context, lock):
+    """Bind an already validated runtime lock to the selected profile release."""
     server = next(artifact for artifact in lock["artifacts"] if artifact["kind"] == "server")
     if server["version"] != context.minecraft_version or not server.get("build"):
         raise VerificationError("profile release/build does not match its exact runtime lock")
     if context.profile_path is None and (server["version"], server.get("build"), server["sha256"].lower()) != ("26.2", "135", BASELINE_SHA256):
         raise VerificationError("root profile must remain the exact Paper 26.2 build 135 baseline")
+
+
+def validate_profile_bundle(context):
+    """Validate sources without rendering/resolving unrelated env credentials."""
+    from apply_config import classify, read_manifest
+    from paper_profile import validate_template_bindings
+
+    validate_sources(context)
+    lock_path = checked_path(context.runtime_lock_path, directory=False)
+    lock = read_lock(lock_path)
+    validate_profile_runtime(context, lock)
     manifest = read_manifest(checked_path(context.config_lock_path, directory=False))
     declared = {name for entry in manifest.values() for name in entry["placeholders"]}
     unknown = set(context.settings_document["values"]) - declared
     if unknown:
         raise VerificationError(f"settings names {sorted(unknown)[0]}, which no template declares")
+    payloads = {}
     for relative, entry in manifest.items():
         if entry["class"] != "source" or classify(relative) != "source":
             raise VerificationError(f"profile template is not source configuration: {relative}")
         template = checked_path(context.config_dir / relative, directory=False)
-        if fingerprint(template) != entry["sha256"].lower():
+        payload = template.read_bytes()
+        if hashlib.sha256(payload).hexdigest() != entry["sha256"].lower():
             raise VerificationError(f"profile template drifted: {relative}")
+        payloads[relative] = payload
     for path in context.config_dir.rglob("*"):
         checked_path(path, directory=path.is_dir())
         if path.is_file() and path.relative_to(context.config_dir).as_posix() not in manifest:
             raise VerificationError(f"profile template is absent from config lock: {path}")
+    validate_template_bindings(manifest, payloads)
     return lock
 
 

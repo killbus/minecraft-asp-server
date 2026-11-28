@@ -81,7 +81,11 @@ def unescape_property(value):
 
 
 def read_properties(path):
-    payload = path.read_bytes()
+    return parse_properties(path.read_bytes())
+
+
+def parse_properties(payload):
+    """Decode captured Java Properties bytes with the native last-value rule."""
     try:
         text = payload.decode("utf-8")
     except UnicodeDecodeError:

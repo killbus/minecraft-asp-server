@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "notes": "Declarative server configuration. Every entry is class source; applying a file renders its ${NAME} placeholders from --set or the environment. A default is allowed only where the value is a plugin-generated identity that carries no behaviour and is safe to share, never for a credential.",
+  "notes": "Declarative server configuration. Catalog entry generates the reserved native entry placeholders; other values resolve from --set, selected settings or the environment. Defaults are allowed only for approved plugin-generated telemetry identities, never for entry inputs or credentials.",
   "files": [
     {
       "path": "bukkit.yml",
@@ -69,8 +69,16 @@
     {
       "path": "plugins/Geyser-Spigot/config.yml",
       "class": "source",
-      "sha256": "f6403971168d3b029c6eff395f44391524d2cbe856ef461312f489567f9efddf",
+      "sha256": "4e4ae89eaa1d07150a97a5bfb967f06f70fa8b46c2250845991fb87616052d1e",
       "placeholders": [
+        {
+          "name": "GEYSER_SIGNAL_PORT",
+          "default": null
+        },
+        {
+          "name": "GEYSER_MEDIA_PORT",
+          "default": null
+        },
         {
           "name": "GEYSER_ADVERTISE_ADDRESS",
           "default": null
@@ -164,8 +172,12 @@
     {
       "path": "server.properties",
       "class": "source",
-      "sha256": "2af1d41f4a2fdb3be42db691bd2e8e6dc0b8a650a41ec574eae47efc53450b1e",
+      "sha256": "1c5092244120a994eed6fd5045499035f165e4bb3967ea17105242ece2bc84f9",
       "placeholders": [
+        {
+          "name": "PAPER_SERVER_PORT",
+          "default": null
+        },
         {
           "name": "MANAGEMENT_SERVER_SECRET",
           "default": null

@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 import uuid
 
 from tests import scratch
-from tests.test_instance_context import fixture, write_json
+from tests.test_instance_context import fixture, fixture_plan, write_json
 from tests.test_instance_readiness import PEER, PAPER_DONE, GEYSER_DONE
 from tests import native_instance_acceptance as harness
 from instance_context import Endpoint, EntryContract
@@ -35,7 +35,7 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.scratch = self.base / "scratch"
         self.root = self.scratch / "deployment"
         self.root.mkdir(parents=True)
-        self.catalog = fixture(self.root)
+        self.catalog = fixture(self.root, render_native=False)
         self.catalog["deployment_id"] = str(uuid.uuid4())
         self.profile = self.root / "profiles/test"
         self.profile.mkdir(parents=True)
@@ -56,14 +56,24 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.catalog["entry"].update({"java_target": "127.0.0.1:35565", "signalling_target": "127.0.0.1:29132",
                                        "media_target": "127.0.0.1:29132",
                                        "geyser_advertise_address": "candidate.example.com:34004"})
-        properties = self.root / "server/server.properties"
-        properties.write_bytes(properties.read_bytes().replace(b"server-port=25565", b"server-port=35565"))
-        geyser = self.root / "server/plugins/Geyser-Spigot/config.yml"
-        geyser.write_bytes(geyser.read_bytes().replace(b"port: 19132", b"port: 29132"))
-        geyser.write_bytes(geyser.read_bytes().replace(b"bedrock.example.com:34003", b"candidate.example.com:34004"))
-        settings = self.root / "settings/minecraft-server.json"
-        settings.write_bytes(settings.read_bytes().replace(b"bedrock.example.com:34003", b"candidate.example.com:34004"))
         self.save_catalog()
+        self.prepare_fixture()
+
+    def prepare_fixture(self, *, authorized=True):
+        """Explicit test setup, separate from the read-only runtime harness."""
+        deployment = self.load(authorized=authorized)
+        selected = deployment.select(for_start=False)
+        plan = fixture_plan(selected)
+        # Check the complete output set before the first fixture write. This is
+        # intentionally not an operator command or a production writer bypass.
+        for _, _, destination, _ in plan:
+            harness._within(destination, deployment.scratch_root)
+            if not destination.is_relative_to(selected.data_dir):
+                raise VerificationError("fixture output must stay inside the selected scratch instance")
+        deployment.reload()
+        for _, _, destination, payload in plan:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(payload)
 
     def save_catalog(self):
         write_json(self.root / "settings/instances.json", self.catalog)
@@ -96,6 +106,54 @@ class NativeAcceptanceTests(unittest.TestCase):
             owner.assert_not_called()
         self.assertEqual(before, self.tree_bytes())
         self.assertFalse((self.root / "var").exists())
+
+    def test_fixture_generation_requires_authorized_isolation_before_builder_or_writes(self):
+        before = self.tree_bytes()
+        source_key = str(Path("source/server/server.properties"))
+        with patch(__name__ + ".fixture_plan") as builder:
+            with self.assertRaisesRegex(VerificationError, "authorize-native-runtime"):
+                self.prepare_fixture(authorized=False)
+            builder.assert_not_called()
+            self.assertEqual(before, self.tree_bytes())
+            self.catalog["entry"]["java_target"] = "127.0.0.1:25565"
+            self.save_catalog()
+            changed = self.tree_bytes()
+            with self.assertRaisesRegex(VerificationError, "listener ports"):
+                self.prepare_fixture()
+            builder.assert_not_called()
+        self.assertEqual(changed, self.tree_bytes())
+        self.assertEqual(before[source_key], self.tree_bytes()[source_key])
+
+    def test_candidate_entry_generation_preserves_sources_and_runtime_check_never_renders(self):
+        from select_resource_pack import read_properties
+        from paper_profile import read_yaml
+        source_before = {path.relative_to(self.source): path.read_bytes()
+                         for path in self.source.rglob("*") if path.is_file()}
+        self.catalog["entry"]["media_target"] = "127.0.0.1:29133"
+        self.save_catalog()
+        self.prepare_fixture()
+        properties = read_properties(self.root / "server/server.properties")
+        bedrock = read_yaml(self.root / "server/plugins/Geyser-Spigot/config.yml")["bedrock"]
+        self.assertEqual("35565", properties["server-port"])
+        self.assertEqual(29132, bedrock["port"])
+        self.assertEqual(29133, bedrock["webrtc-port"])
+        self.assertEqual(["candidate.example.com:34004"], bedrock["signaling"]["advertise-addresses"])
+        self.assertEqual(source_before, {path.relative_to(self.source): path.read_bytes()
+                                        for path in self.source.rglob("*") if path.is_file()})
+        before = self.tree_bytes()
+        with patch("apply_config.build_selected_plan", side_effect=AssertionError("implicit rendering")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, harness.main(self.arguments("--authorize-native-runtime", "--check")))
+        self.assertEqual(before, self.tree_bytes())
+        # Installed drift must refuse; the check path must not silently repair it.
+        path = self.root / "server/server.properties"
+        path.write_bytes(path.read_bytes() + b"\nserver-port=25565\n")
+        drifted = self.tree_bytes()
+        with patch("apply_config.build_selected_plan", side_effect=AssertionError("implicit rendering")), \
+                patch.object(harness, "_java") as java, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(2, harness.main(self.arguments("--authorize-native-runtime", "--check")))
+            java.assert_not_called()
+        self.assertEqual(drifted, self.tree_bytes())
 
     def test_production_semantic_entry_still_refuses_candidate_admission(self):
         context = self.load().select()
@@ -246,6 +304,11 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.assertFalse(metadata["production_snapshot"])
         self.assertFalse(list(self.scratch.rglob("admission.json")))
         self.assertEqual(harness.LABEL, json.loads((snapshot / "provenance/candidate.json").read_text())["kind"])
+        catalog = json.loads((snapshot / "provenance/catalog.json").read_text())
+        self.assertEqual(self.catalog["entry"], catalog["entry"])
+        settings = json.loads((snapshot / "provenance/settings.json").read_text())
+        self.assertEqual("env:UNSET_INSTANCE_TEST_SECRET", settings["values"]["MANAGEMENT_SERVER_SECRET"])
+        self.assertNotIn("GEYSER_ADVERTISE_ADDRESS", settings["values"])
         self.load()  # This tool can resume its own non-admitted output tree.
 
     def test_candidate_always_fresh_without_retention_and_discloses_unapplied_policy(self):

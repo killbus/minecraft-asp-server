@@ -46,7 +46,10 @@ metacharacter checks and -pause behavior.
 
 Selected settings require schema1/values and optional resource_packs; backup
 refuses with migration guidance. Startup validates value-reference syntax but
-does not resolve unrelated credentials or apply templates. Pack policy has
+does not resolve unrelated credentials or apply templates. Reserved entry keys
+in current settings refuse; entry generation belongs only to explicit offline
+apply, as specified in config-bundle.md. The shared Properties bytes parser must
+preserve file-reader escaping/continuation/encoding/last-definition semantics. Pack policy has
 exactly default/worlds; each descriptor is null or exactly {url, sha1}. Missing
 world override inherits default; named null disables a pack. URLs are public HTTPS
 or loopback HTTP and SHA-1 is 40 hex characters. Reject unknown/duplicate keys,

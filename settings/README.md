@@ -15,7 +15,6 @@ and one backup policy. Each instance references a separate settings file using
 {
   "schema_version": 1,
   "values": {
-    "GEYSER_ADVERTISE_ADDRESS": "bedrock.example.com:34003",
     "MANAGEMENT_SERVER_SECRET": "env:MANAGEMENT_SERVER_SECRET"
   },
   "resource_packs": {
@@ -32,39 +31,60 @@ explicitly referenced by the catalog. Settings JSON is ignored by Git except
 
 ## Template values and shared entry
 
-`values` maps template placeholder names to strings. Uppercase names are not
-implicitly environment variables. A literal such as GEYSER_ADVERTISE_ADDRESS
-is inserted into the configuration; only `env:NAME` explicitly reads a process
-environment variable during rendering. Credentials should use these references.
-Missing referenced variables fail rendering. Startup/backup do not resolve
-unrelated credentials or reapply templates.
+`values` maps ordinary template placeholder names to strings. Uppercase names
+are not implicitly environment variables. Only `env:NAME` explicitly reads a
+process variable from a settings reference during rendering. Credentials use
+these references; missing referenced variables fail rendering. Startup/backup
+do not resolve unrelated credentials or reapply templates.
 
-`instances.json.entry` declares the shared endpoint contract. Instance values
-supply the rendering input, and installed Paper/Geyser configuration is checked
-against that contract. GEYSER_ADVERTISE_ADDRESS therefore intentionally appears
-in both entry and instance values today: entry does not inject rendering values.
-Keep both and the installed configuration consistent when changing the entry.
-Ports in entry are likewise checked against native configuration. This backup
-migration does not introduce automatic entry rendering.
+`instances.json.entry` is the sole source for four reserved template inputs:
 
-For a declared stopped root instance, explicit application is:
+| Entry member | Generated input | Native field |
+| --- | --- | --- |
+| `java_target` port | `PAPER_SERVER_PORT` | Paper `server-port` |
+| `signalling_target` port | `GEYSER_SIGNAL_PORT` | Geyser `bedrock.port` |
+| `media_target` port | `GEYSER_MEDIA_PORT` | Geyser `bedrock.webrtc-port` |
+| `geyser_advertise_address` | `GEYSER_ADVERTISE_ADDRESS` | Geyser advertised-address singleton |
+
+Remove these names from settings, `--set` and the rendering environment. Any
+presence refuses, including equal, empty and unused values. Listener binds,
+authentication and relay trust remain profile-owned. Native files are checked
+against entry at startup; changing entry does not implicitly rewrite them or
+external scene/frpc/HAProxy/media relay inputs.
+
+For a declared stopped instance, explicit application is:
 
 ```sh
-python -B scripts/apply_config.py --settings settings/minecraft-server.json --dry-run
-python -B scripts/apply_config.py --settings settings/minecraft-server.json
+python -B scripts/apply_config.py --instance legacy --dry-run
+python -B scripts/apply_config.py --instance legacy
+python -B scripts/apply_config.py --instance legacy --check
 ```
 
-Mutating apply/install must resolve the target to a declared v2 instance and
-match its selected settings/profile paths. An unmarked declared root can be
-prepared before adoption or native admission. Undeclared or nested roots refuse.
-Pure artifact check/dry-run remains read-only. Runtime startup and snapshot
-capture retain their separate admission requirements.
+Selected mode obtains settings/profile/destination paths from catalog2; do not
+combine it with raw path flags. Raw apply/check/dry-run still requires an exact
+catalog declaration and explicit selected `--settings`. Apply takes the canonical
+root lease. An unmarked declared root can be prepared before adoption, installed
+runtime or admission. Undeclared/nested roots refuse. Startup and current backup
+retain admission requirements. Previews create no files or leases.
 
-`--set NAME=VALUE` overrides values, then file values override environment, then
-manifest defaults apply, except the resource-pack policy below. Unknown template
-names and duplicate/unknown JSON keys refuse. Instance settings require schema1
-and values, with optional resource_packs. The old backup member is rejected:
-move policy into the deployment catalog and remove the duplicate section.
+For a generic bundle with no reserved entry inputs, use explicit
+`--artifact --check` or `--artifact --dry-run` with its raw paths. This is only
+read-only byte comparison: no catalog dependency, instance consistency claim or
+admission. It cannot apply or combine with `--instance`; a selected-mode error
+never falls back to artifact mode.
+
+Ordinary precedence is `--set` > settings > environment > allowed manifest
+default, except resource-pack policy below. Unknown settings names and duplicate/
+unknown JSON keys refuse. Settings require schema1/values and optional
+resource_packs. The retired backup member also refuses; its sole owner is
+catalog2.
+
+Before upgrading from duplicate entry settings, stop and back up with the prior
+matching code/profile/admission. New template hashes change the config-lock
+and invalidate old admission. Remove reserved inputs from every instance,
+explicitly apply/check each stopped instance, then regain exact-profile native
+admission before startup. Restore a matched code/profile/settings/native/admission
+set for rollback. See [the migration procedure](../docs/INSTANCE-SOP.md#migrate-entry-inputs).
 
 ## Resource packs
 

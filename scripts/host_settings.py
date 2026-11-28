@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlsplit
 
+from entry_config import reject_reserved_inputs
 from verify_runtime import VerificationError, require_text, unique_json_object
 
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -93,6 +94,10 @@ def read_host_settings(path):
     declared = settings.get("values")
     if not isinstance(declared, dict):
         raise VerificationError("settings must hold a `values` object")
+    try:
+        reject_reserved_inputs(declared, "settings values")
+    except ValueError as error:
+        raise VerificationError(str(error)) from error
     for name, value in declared.items():
         if not VARIABLE.fullmatch(name):
             raise VerificationError("settings values keys must be placeholder names")

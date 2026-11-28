@@ -95,9 +95,9 @@ declarative yml on a deployed host. They are tracked in this repository:
 
 ```text
 [ -f settings/minecraft-server.json ] || cp settings/minecraft-server.example.json settings/minecraft-server.json
-python -B scripts/apply_config.py --check --settings settings/minecraft-server.json
-python -B scripts/apply_config.py --dry-run --settings settings/minecraft-server.json
-python -B scripts/apply_config.py --settings settings/minecraft-server.json
+python -B scripts/apply_config.py --instance legacy --check
+python -B scripts/apply_config.py --instance legacy --dry-run
+python -B scripts/apply_config.py --instance legacy
 ```
 
 Run it only with the server stopped. `--check` exits 0 when the host already
@@ -105,12 +105,16 @@ matches, 1 when it differs, and 2 when the bundle is unsafe (hash drift, an
 instance path, a missing value). See
 [SINGLE-WORLD-SOP.md](./SINGLE-WORLD-SOP.md) for the active configuration and deployment contract.
 
-`settings/<host>.json` holds the public per-host coordinates. The `cp` above
+`settings/instances.json.entry` owns the ports and advertised address. Instance
+`settings/<host>.json` holds other values, secret references and resource packs.
+Remove reserved entry inputs from values/CLI/environment; see the
+[entry migration procedure](./INSTANCE-SOP.md#migrate-entry-inputs). A prepared
+catalog2 declaration is required for these commands. The `cp` above
 is the first deploy on a host only: the real file is gitignored, the tracked
 one is `settings/<host>.example.json`, and the snapshot in section 7 is the
 copy that survives. The credential is written as
 `env:MANAGEMENT_SERVER_SECRET` and exported in the shell, so the file holds no
-secret. Precedence is `--set` > settings > environment > manifest default;
+secret. Ordinary precedence is `--set` > settings > environment > manifest default;
 `--set` remains the one-off override. Never put the settings file in
 `config/` - every file there must mirror a `server/` path.
 
@@ -1326,7 +1330,7 @@ disagree:
 | frpc, the UDP tunnel in front of the media port | `proxy_protocol_version = v2` in that tunnel block (the INI form; a TOML config spells it `transport.proxyProtocolVersion = "v2"`) |
 | Geyser | `bedrock.signaling.advertise-addresses` names the relay: the frp entry and the media port; a host name is fine here, since Geyser resolves it when signalling starts |
 | Geyser | `advanced.bedrock.webrtc-proxy-protocol-relays: ["127.0.0.1"]` - the sender as this machine sees it, not the public node; addresses, subnets or a link to a plain-text list |
-| Geyser (already so) | `bedrock.webrtc-port: 0` puts the media port on `bedrock.port` (19132), which is the fixed ICE port the relay code requires |
+| Geyser | `bedrock.webrtc-port` is generated explicitly from `entry.media_target` (baseline 19132); installed zero shorthand remains equivalent only when the signalling port matches the media target |
 
 Once the relay is listed the SDP answer names only the relays, so every
 Bedrock client is steered through them - including one on the server's own

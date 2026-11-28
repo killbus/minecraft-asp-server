@@ -60,10 +60,20 @@ def unique_json_object(pairs):
 
 def read_lock(path):
     try:
-        with path.open(encoding="utf-8") as stream:
-            lock = json.load(stream, object_pairs_hook=unique_json_object)
-    except (OSError, UnicodeError, ValueError) as error:
+        payload = path.read_bytes()
+    except OSError as error:
         raise VerificationError(f"cannot read lock {path}: {error}") from error
+    return parse_lock(payload, label=str(path))
+
+
+def parse_lock(payload, label="<memory>"):
+    """Validate captured lock bytes with the same schema as the file reader."""
+    try:
+        if isinstance(payload, bytes):
+            payload = payload.decode("utf-8")
+        lock = json.loads(payload, object_pairs_hook=unique_json_object)
+    except (UnicodeError, ValueError) as error:
+        raise VerificationError(f"cannot read lock {label}: {error}") from error
     if not isinstance(lock, dict):
         raise VerificationError("lock must be a JSON object")
     if type(lock.get("schema_version")) is not int or lock["schema_version"] != 1:

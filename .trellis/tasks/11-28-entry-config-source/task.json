@@ -2,8 +2,8 @@
   "id": "entry-config-source",
   "name": "entry-config-source",
   "title": "Generate native entry configuration from the deployment catalog",
-  "description": "Plan catalog-owned entry rendering, reject duplicate inputs, preserve explicit offline apply and installed configuration checks.",
-  "status": "planning",
+  "description": "Implemented catalog-owned native entry generation, strict duplicate migration and explicit offline apply; independently reviewed and Linux candidate verified.",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -21,18 +21,21 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Reviewed design delivered after independent PASS and two corrections (pre-lease source snapshot and candidate fixture generation boundary). Implementation approval pending; status stays planning. Windows runtime tests paused; no product code, real settings/data/history or admission changed.",
+  "notes": "Approved design implemented and independently reviewed. Final Linux gate: 535 tests, 531 passed, 4 Windows-only skipped. Windows runtime tests paused; native admission and host rollout pending. No actual host settings/data/history/control changed.",
   "meta": {
-    "delivery": "design",
+    "delivery": "implementation_candidate",
     "baseline": "4acafb3",
     "related_task": "11-28-deployment-backup-policy",
     "windows_testing": "paused_by_user",
     "native_admission": "not_performed",
-    "implementation_approved": "false",
-    "review_status": "passed_design_after_two_corrections",
+    "implementation_approved": "true",
+    "review_status": "passed_implementation_linux",
     "artifact_mode": "explicit_read_only_comparison_without_catalog_claim",
     "review_date": "2026-11-28",
     "planning_validation": "passed_context_documents",
-    "acceptance": "implementation_windows_native_pending"
+    "acceptance": "windows_native_pending",
+    "implementation_approval_date": "2026-11-28",
+    "linux_tests": "535_run_531_passed_4_skipped",
+    "verification_date": "2026-11-29"
   }
 }

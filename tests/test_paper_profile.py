@@ -69,7 +69,7 @@ class PaperProfileTests(unittest.TestCase):
                      ("mode: builtin", "mode: hybrid"),
                      ("validate-bedrock-login: true", "validate-bedrock-login: false"),
                      ("bedrock.example.com:34003", "elsewhere.example.com:34003"),
-                     ("webrtc-port: 0", "webrtc-port: true"),
+                     ("webrtc-port: 19132", "webrtc-port: true"),
                      ('- "127.0.0.1"', '- "0.0.0.0/0"'),
                      ("use-direct-connection: true", "use-direct-connection: false"),
                      ("prefer-signaling-proxy-address: false", "prefer-signaling-proxy-address: true"))
@@ -95,13 +95,27 @@ class PaperProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "runtime is missing"):
             paper_profile.validate_semantics(self.context)
 
-    def test_selected_settings_coordinate_is_checked_even_when_native_file_matches(self):
+    def test_selected_settings_coordinate_is_rejected_even_when_native_file_matches(self):
         path = self.root / "settings/minecraft-server.json"
         settings = json.loads(path.read_text(encoding="utf-8"))
         settings["values"]["GEYSER_ADVERTISE_ADDRESS"] = "other.example.com:34003"
         path.write_text(json.dumps(settings), encoding="utf-8")
-        with self.assertRaisesRegex(VerificationError, "selected host"):
+        with self.assertRaisesRegex(VerificationError, "reserved entry input GEYSER_ADVERTISE_ADDRESS"):
             paper_profile.validate_semantics(instance_context.resolve_context(self.root))
+
+    def test_installed_media_zero_shorthand_keeps_the_same_critical_semantics(self):
+        original = paper_profile.validate_semantics(self.context)
+        path = self.root / "server/plugins/Geyser-Spigot/config.yml"
+        payload = path.read_text(encoding="utf-8")
+        self.assertIn("webrtc-port: 19132", payload)
+        path.write_text(payload.replace("webrtc-port: 19132", "webrtc-port: 0"), encoding="utf-8")
+        self.assertEqual(original.critical_sha256, paper_profile.validate_semantics(self.context).critical_sha256)
+
+    def test_pure_and_installed_semantics_share_critical_fingerprint(self):
+        payloads = {relative: (self.root / "server" / relative).read_bytes()
+                    for relative in paper_profile.NATIVE_CONFIG_PATHS}
+        pure = paper_profile.validate_rendered_semantics(payloads, self.context.entry)
+        self.assertEqual(paper_profile.validate_semantics(self.context).critical_sha256, pure.critical_sha256)
 
 
 if __name__ == "__main__":

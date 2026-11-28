@@ -193,26 +193,31 @@ the instance SOP. Then create its selected settings file only when absent:
 
 On Windows, use `if not exist settings\minecraft-server.json copy
 settings\minecraft-server.example.json settings\minecraft-server.json`.
-Edit `values` for the public Geyser UDP advertisement and deployment coordinates.
+Edit catalog `entry` for the advertised address and local target ports; remove
+reserved entry names from instance `values` and the rendering environment.
 Configure optional global or save-specific packs in `resource_packs`, as below.
 Supply `MANAGEMENT_SERVER_SECRET` through the host environment; the example
 contains `env:MANAGEMENT_SERVER_SECRET`, not a credential. Keep any existing
 host JSON instead of replacing it with the example during an update.
 
 ```sh
-python -B scripts/apply_config.py --settings settings/minecraft-server.json --dry-run
-python -B scripts/apply_config.py --settings settings/minecraft-server.json
-python -B scripts/apply_config.py --settings settings/minecraft-server.json --check
+python -B scripts/apply_config.py --instance legacy --dry-run
+python -B scripts/apply_config.py --instance legacy
+python -B scripts/apply_config.py --instance legacy --check
 ```
 
-`--set NAME=VALUE` overrides `values`, then settings override environment,
+For ordinary inputs, `--set NAME=VALUE` overrides `values`, then settings override environment,
 then declared defaults apply. When `resource_packs` exists, it owns pack selection:
 the renderer clears the canonical native pack and refuses a conflicting nonempty
 `--set PACK_URL`. Required values missing from every source fail
-before any write. `--dry-run` previews `CREATE`, `UPDATE` and `UNCHANGED`;
+before native replacement. `--dry-run` previews `CREATE`, `UPDATE` and `UNCHANGED`;
 `--check` exits `1` for differences and writes nothing. Invalid input exits `2`.
-Host JSON is ignored by git and backed up with the server. The renderer uses
-explicit --settings; startup reads the file selected by the catalog for its
+Publication failures may leave a partially updated bundle; explicitly reapply
+and check after correction. Before the entry-generation upgrade, stop/back up
+with the prior valid sources/admission; see the instance SOP migration procedure.
+Host JSON is ignored by git and backed up with the server. Selected application
+derives its settings path; raw application requires explicit matching --settings.
+Startup reads the file selected by the catalog for its
 optional pack policy without resolving unrelated env credentials. Restore
 the file only to its originating host.
 
@@ -236,7 +241,7 @@ Java packs are not automatically converted into Bedrock resource packs.
 Add `resource_packs` alongside `values` in your existing
 catalog-selected settings file (for example settings/minecraft-server.json).
 Both launchers select it through the catalog; explicit application uses
-`apply_config.py --settings settings/minecraft-server.json`. Keep existing values and credentials.
+`apply_config.py --instance legacy`. Keep ordinary values and credential references.
 The single host file stays ignored by Git and enters host-settings backups.
 The new example has `default: null` and empty `worlds`, so it offers no pack
 until configured.
@@ -247,7 +252,6 @@ For Painted only when starting `trials`:
 {
   "schema_version": 1,
   "values": {
-    "GEYSER_ADVERTISE_ADDRESS": "<your-existing-UDP-entry>:<port>",
     "MANAGEMENT_SERVER_SECRET": "env:MANAGEMENT_SERVER_SECRET"
   },
   "resource_packs": {

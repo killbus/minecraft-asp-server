@@ -1,66 +1,66 @@
 # Implementation plan: entry configuration source
 
-Planning only. Do not run `task.py start` or dispatch implementation until the
-user approves the final reviewed planning summary. Windows runtime tests remain
+The user approved the final reviewed planning summary on 2026-11-28.
+The approved contract is implemented; the task remains in progress. Windows runtime tests remain
 paused; native admission and actual host rollout are separate outstanding work.
 
 ## 1. Shared generation and semantic seams (AC1-AC4)
 
-- [ ] Add the four reserved names, pure projection and redacted conflict errors
+- [x] Add the four reserved names, pure projection and redacted conflict errors
   in neutral `scripts/entry_config.py`; shared settings decoder rejects retired
   keys before secret resolution. Keep stop/status's narrow loader unchanged.
-- [ ] Factor bytes parsing behind existing Properties/YAML file readers without
+- [x] Factor bytes parsing behind existing Properties/YAML file readers without
   changing their encoding, duplicate, escape or path behavior.
-- [ ] Extract pure native semantic evaluation; keep production admission/runtime
+- [x] Extract pure native semantic evaluation; keep production admission/runtime
   and candidate installed-reader gates. Remove only the duplicated settings
   address check. Add exact raw-template binding validation without secrets.
-- [ ] Have `validate_profile_bundle` require the supported four-file/token
+- [x] Have `validate_profile_bundle` require the supported four-file/token
   contract on captured template bytes. Prevent import cycles at local boundaries.
 
 ## 2. Selected renderer and coherent publication (AC4-AC7)
 
-- [ ] Add selected CLI and explicit raw-flag detection, mutually exclusive
+- [x] Add selected CLI and explicit raw-flag detection, mutually exclusive
   check/dry-run, exact raw preview adapter and explicit read-only artifact mode.
   Artifact mode is catalog-independent byte comparison, never fallback.
-- [ ] Preserve root/offline/original-checkout protection; use fresh yielded
+- [x] Preserve root/offline/original-checkout protection; use fresh yielded
   context and compare full selected sources/binding. Keep preparation before
   runtime/admission and stopped-B-while-A behavior.
-- [ ] Capture environment and initial sources before acquiring the write lease,
+- [x] Capture environment and initial sources before acquiring the write lease,
   including both locks and template bytes/membership; compare that baseline to
   the fresh guarded context/sources after lease acquisition and never silently
   refresh it. Hash/render identical template bytes;
   generated input is distinct from ordinary precedence. Validate all rendered
   native semantics before publication. Recheck sources and destinations as
   specified in design section 5; report partial-write boundary honestly.
-- [ ] Keep read-only paths free of leases, output/control directories and other
+- [x] Keep read-only paths free of leases, output/control directories and other
   writes; use the same selected plan. Keep sensitive values out of diagnostics.
 
 ## 3. Profiles, consumers and evidence (AC1, AC8-AC10)
 
-- [ ] Change root templates and derive lock hashes from exact reviewed bytes;
+- [x] Change root templates and derive lock hashes from exact reviewed bytes;
   declare the four tokens in their owners, no defaults. Preserve existing EOLs.
   Remove reserved input from the example settings; do not touch real settings.
-- [ ] Migrate operational fixtures to generated entry and complete-profile
+- [x] Migrate operational fixtures to generated entry and complete-profile
   templates. Ordinary generic renderer fixtures must opt into artifact mode;
   mutation fixtures must declare catalog2 and selected settings.
-- [ ] Candidate fixture preparation validates authorized candidate selection,
+- [x] Candidate fixture preparation validates authorized candidate selection,
   calls the internal no-write builder with its captured sources/environment and
   writes only isolated scratch through a separate test fixture writer. Include
   candidate entry in captured provenance; no new operator CLI/guard bypass or
   implicit rendering in runtime harness prepare/start/check.
-- [ ] Confirm production layout3 already captures required entry and add the
+- [x] Confirm production layout3 already captures required entry and add the
   old-layout3-with-retired-settings verification regression. No backup schema
   change, legacy core import, history conversion or admission regeneration.
 
 ## 4. Operator documentation and executable specs (AC10)
 
-- [ ] Update `docs/INSTANCE-SOP.md`, `docs/SINGLE-WORLD-SOP.md`, `docs/ASP-SOP.md`
+- [x] Update `docs/INSTANCE-SOP.md`, `docs/SINGLE-WORLD-SOP.md`, `docs/ASP-SOP.md`
   and applicable config/profile README examples; search all live invocation and
   ownership descriptions for stale advertised-address flags and fixed ports.
-- [ ] Document selected/raw/artifact commands, independent values/secret refs,
+- [x] Document selected/raw/artifact commands, independent values/secret refs,
   explicit external scene inputs, migration before lock invalidation and matched
   rollback. Do not present future versions or IPv6 parsing as native support.
-- [ ] Sync `.trellis/spec/backend/config-bundle.md`, `instance-lifecycle.md`,
+- [x] Sync `.trellis/spec/backend/config-bundle.md`, `instance-lifecycle.md`,
   `deployment-backup.md` and affected `single-world-start.md`/`frpc-scenes.md`
   only after implementation matches the contract. Correct the old blanket
   exit-2-means-no-write wording to include publication failures/control leases.
@@ -99,8 +99,8 @@ checks supplement the tests. These checks do not grant Windows/native admission.
 
 - [x] Converge PRD/design/plan, curate implement/check JSONL and validate them.
 - [x] Independent planning-only review; fix findings and re-review to PASS.
-- [ ] Deliver concrete final design and obtain subsequent implementation approval.
-- [ ] Start task, load current layer guidelines and dispatch bounded implementer
+- [x] Deliver concrete final design and obtain subsequent implementation approval.
+- [x] Start task, load current layer guidelines and dispatch bounded implementer
   work; each worker must preserve other workers' edits.
 - [ ] Independent whole-scope code review, required verification and spec sync;
   commit task-owned code/docs/tests and evidence, then record session status.
@@ -110,9 +110,11 @@ checks supplement the tests. These checks do not grant Windows/native admission.
 High-risk seams are shared settings decoding, semantic extraction, raw guard
 binding, source capture and old snapshot verification. No real-data rollback is
 performed in implementation. Planning evidence lives in `research/`; independent
-review records corrections there. Product files and executable specs remain
-unchanged during this design delivery.
+review records corrections there. Product files and executable specs are
+synchronized with the approved implementation candidate. See
+`research/implementation-review.md` and `research/verification.md` for review
+corrections, final Linux evidence and the outstanding acceptance boundary.
 
 Design review: [PASS after two corrections](research/design-review.md),
 2026-11-28. Both source-baseline ordering and candidate test-writer boundaries
-are now explicit in this plan and design. Implementation approval is pending.
+are now explicit in this plan and design. Implementation approval received on 2026-11-28.

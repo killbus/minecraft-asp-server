@@ -23,20 +23,17 @@ def write_json(path, document):
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
-def fixture(root):
+def fixture(root, *, render_native=True):
     """Build a source/schema fixture; it is not native acceptance evidence."""
     shutil.copytree(ROOT / "config", root / "config")
     for name in ("runtime.lock.json", "config.lock.json"):
         shutil.copyfile(ROOT / name, root / name)
     (root / "server/world").mkdir(parents=True)
     (root / "server/world/level.dat").write_bytes(b"fixture marker, not a real save")
-    shutil.copytree(ROOT / "config", root / "server", dirs_exist_ok=True)
-    path = root / "server/plugins/Geyser-Spigot/config.yml"
-    path.write_text(path.read_text(encoding="utf-8").replace("${GEYSER_ADVERTISE_ADDRESS}", "bedrock.example.com:34003"), encoding="utf-8")
+    (root / "server/plugins").mkdir(parents=True)
     (root / "server/plugins/Geyser-Spigot.jar").write_bytes(b"fixture; integrity verified separately")
     settings = {"schema_version": 1,
-                "values": {"GEYSER_ADVERTISE_ADDRESS": "bedrock.example.com:34003",
-                           "MANAGEMENT_SERVER_SECRET": "env:UNSET_INSTANCE_TEST_SECRET"},
+                "values": {"MANAGEMENT_SERVER_SECRET": "env:UNSET_INSTANCE_TEST_SECRET"},
                 "resource_packs": {"default": None, "worlds": {}}}
     write_json(root / "settings/minecraft-server.json", settings)
     catalog = json.loads((ROOT / "settings/instances.example.json").read_text(encoding="utf-8"))
@@ -44,7 +41,19 @@ def fixture(root):
     catalog["backup"] = backup_document()
     catalog["instances"]["legacy"]["java"] = str(root / "jdk/bin/java")
     write_json(root / "settings/instances.json", catalog)
+    if render_native:
+        selected = context.load_deployment(root).select(for_start=False)
+        for _, _, destination, payload in fixture_plan(selected):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(payload)
     return catalog
+
+
+def fixture_plan(selected):
+    """Use the real no-write builder with explicit disposable credentials."""
+    from apply_config import build_selected_plan, capture_sources
+    return build_selected_plan(selected, capture_sources(selected), {},
+                               {"UNSET_INSTANCE_TEST_SECRET": "fixture-management-secret"})
 
 
 def backup_document(**changes):
@@ -189,7 +198,7 @@ class InstanceContextTests(unittest.TestCase):
         self.catalog(catalog)
         path = self.root / "settings/minecraft-server.json"
         settings = json.loads(path.read_text(encoding="utf-8"))
-        settings["values"]["GEYSER_ADVERTISE_ADDRESS"] = "changed.example.com:34003"
+        settings["resource_packs"]["worlds"]["changed"] = None
         write_json(path, settings)
         with self.assertRaisesRegex(VerificationError, "settings changed"):
             context.validate_admission(selected)
@@ -211,6 +220,26 @@ class InstanceContextTests(unittest.TestCase):
         (self.root / "runtime.lock.json").write_bytes(selected.runtime_lock_path.read_bytes() + b"\n")
         with self.assertRaisesRegex(VerificationError, "stale"):
             context.validate_admission(selected)
+
+    def test_config_lock_change_allows_preparation_but_invalidates_start_and_backup(self):
+        import instance_backup
+        fixture(self.root)
+        write_admission(self.root)
+        selected = context.load_deployment(self.root).select(for_start=False)
+        admission = selected.admission_path.read_bytes()
+        selected.config_lock_path.write_bytes(selected.config_lock_path.read_bytes() + b"\n")
+        current = context.load_deployment(self.root).select(for_start=False)
+        before = {path.relative_to(self.root): path.read_bytes()
+                  for path in self.root.rglob("*") if path.is_file()}
+        self.assertTrue(all(status == "UNCHANGED" for status, *_ in fixture_plan(current)))
+        with self.assertRaisesRegex(VerificationError, "stale"):
+            context.load_deployment(self.root).select()
+        with self.assertRaisesRegex(VerificationError, "stale"):
+            instance_backup.capture_context_provenance(current, generation="fixture",
+                argv=("java", "-jar", "paper-server.jar"), implementation_revision="fixture")
+        self.assertEqual(admission, selected.admission_path.read_bytes())
+        self.assertEqual(before, {path.relative_to(self.root): path.read_bytes()
+                                  for path in self.root.rglob("*") if path.is_file()})
 
     def test_native_implicit_name_with_spaces_is_safe_but_path_or_reserved_name_is_not(self):
         fixture(self.root)

@@ -2,8 +2,8 @@
 
 See [instance-lifecycle.md](instance-lifecycle.md) for selected per-instance
 settings and canonical-root leases. Actual apply now takes an offline lease;
-read-only check/dry-run retain their no-write behavior and may inspect generic
-artifacts. Every mutating raw root must match a v2 declaration and its selected
+selected/raw check/dry-run retain no-write behavior and require a declaration.
+Generic read-only comparison requires explicit `--artifact`. Every mutating raw root must match a v2 declaration and its selected
 bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
 Offline preparation does not require admission or installed runtime; startup
 and current backup enforce separate evidence gates. Rendering grammar follows.
@@ -42,9 +42,11 @@ python -B scripts/apply_config.py \
     [--config-dir config] [--lock config.lock.json] [--server-dir server] \
     [--settings settings/<host>.json] [--set NAME=VALUE]... \
     [--dry-run | --check]
+python -B scripts/apply_config.py --instance ID [--dry-run | --check]
+python -B scripts/apply_config.py --artifact (--check | --dry-run) [raw paths]
 ```
 
-Values resolve as: `--set` first, then the settings file, then the process
+Ordinary values resolve as: `--set` first, then the settings file, then the process
 environment, then the manifest default, then refuse. When `resource_packs` is
 present it owns pack selection: canonical PACK_URL renders empty and a nonempty
 explicit PACK_URL override is refused. `--dry-run` and
@@ -75,7 +77,6 @@ Instance settings shape (required by catalog instances; optional for generic rea
 {
   "schema_version": 1,
   "values": {
-    "GEYSER_ADVERTISE_ADDRESS": "<public>:34003",
     "MANAGEMENT_SERVER_SECRET": "env:MANAGEMENT_SERVER_SECRET"
   },
   "resource_packs": {
@@ -85,15 +86,46 @@ Instance settings shape (required by catalog instances; optional for generic rea
 }
 ```
 
-Each catalog instance declares its settings path. The renderer receives that
-exact path explicitly with `--settings`; startup reads the selected instance's
-optional `resource_packs`, not a fixed global filename. `host_settings.py` owns
-common strict JSON/schema and raw value/reference validation. `values` names
-are template placeholders, not implicitly environment variables. Only `env:NAME`
-reads the environment during rendering. Startup/backup do not resolve unrelated
-credentials. Catalog `entry` is the shared endpoint constraint; it does not inject
-values. GEYSER_ADVERTISE_ADDRESS appears in both intentionally; installed native
-configuration is checked against entry at preflight.
+Each instance declares its settings path. `--instance ID` obtains all paths
+from the selected catalog and refuses explicit raw `--server-dir`, `--config-dir`,
+`--lock` or `--settings`. Raw apply/check/dry-run requires the exact declared
+settings path explicitly and resolves original-checkout registration. No invalid
+catalog/declaration falls back to artifact comparison.
+
+`host_settings.py` owns strict raw settings decoding without resolving secrets.
+Values names are template placeholders, not implicit environment variables;
+`env:NAME` explicitly resolves a reference during rendering only. Catalog entry
+is the sole source of these reserved generated values:
+
+| Source | Name | Effective native slot |
+| --- | --- | --- |
+| java_target.port | PAPER_SERVER_PORT | server.properties server-port |
+| signalling_target.port | GEYSER_SIGNAL_PORT | Geyser bedrock.port |
+| media_target.port | GEYSER_MEDIA_PORT | Geyser bedrock.webrtc-port |
+| geyser_advertise_address | GEYSER_ADVERTISE_ADDRESS | Geyser bedrock.signaling.advertise-addresses singleton |
+
+Each token must occur once across the bundle and be declared only in its owning
+file, with no default (omitted/null only). Parse raw templates with shared strict
+readers and require exact effective slots; a comment, shadowed/literal port or
+concatenated token is not mapping. Four native files are mandatory: properties,
+Paper global, Geyser and Spigot. Before replacement, parse their rendered bytes
+and validate the full coupled semantic contract through `paper_profile`'s pure
+evaluator. Listener binds, authentication and relay trust remain profile-owned.
+Generate explicit media port; installed zero shorthand remains semantically
+valid when its effective port matches entry. No new version/IPv6 admission is
+implied. External scene/frpc/HAProxy/relay inputs remain separately configured.
+
+Reserved names in settings, CLI or render environment refuse by presence,
+including equal/empty/unused names, before credential resolution. Source/key
+migration diagnostics must not echo values or secret-bearing YAML excerpts.
+Settings refusal applies to full current consumers; render-environment refusal
+is not added to startup/status/stop. Narrow stop/status ignores those settings.
+
+`--artifact` accepts only check/dry-run, cannot combine with instance selection,
+and refuses all reserved declarations/tokens/default references/inputs. It is
+catalog-independent byte comparison under existing path/native-state protections,
+not instance consistency or admission; it need not prove target non-membership
+in a catalog. It never applies. Both preview kinds create no files or leases.
 
 Backup policy belongs only to catalog2. The shared settings decoder rejects
 the retired backup member for every consumer. Settings decoding does not probe
@@ -171,7 +203,9 @@ Apply contract:
 4. no rendered value may contain `${` (else exit 2 sanity check)
 5. destination = `safe_path(server_dir, path)` from `verify_runtime`
 6. status is `CREATE`, `UPDATE`, or `UNCHANGED` from a byte comparison
-7. a changed file is written to `<name>.tmp.<pid>` and `os.replace`d
+7. exclusively create `<name>.tmp.<pid>` with `xb`, write and `os.replace`;
+   never truncate/remove a pre-existing temporary path; cleanup only a file
+   created by this operation
 8. any file in the tree absent from the manifest makes the run refuse
 9. any settings key no manifest entry declares makes the run refuse
 
@@ -181,8 +215,34 @@ carries no behaviour, so a fresh host may share it and an existing host is
 not churned. A credential never gets a default.
 
 Exit codes: `0` = applied (or `--check` clean), `1` = `--check` found a
-difference, `2` = refused, nothing written. Errors go to stderr as
-`ERROR: ...`, never as a traceback.
+difference, `2` = refusal or publication failure. Invalid planning inputs cause
+no native replacement; an offline writer may create lease control files. A later
+publication failure may leave partial output and requires explicit reapply/check.
+Errors go to stderr as `ERROR: ...`, without tracebacks or secret values.
+
+### Source capture and publication
+
+`capture_sources(context)` establishes an immutable catalog/settings/profile/
+runtime-lock/config-lock/template snapshot before acquiring the write lease.
+Hash and render identical captured bytes; compare template membership too.
+Profile descriptors likewise decode and hash one captured byte string; separate
+file reads can bind old parsed fields to a new digest and must not be used.
+`build_selected_plan(context, sources, values, environment)` is a no-write
+internal builder; freeze environment for a plan, separate generated inputs from
+ordinary precedence and recheck captured sources at completion. Compare the
+fresh context and every captured source after lease acquisition; identity or
+`validate_sources` alone does not cover lock/template changes. Refuse observed
+drift without refreshing the baseline. Keep the existing canonical root lease
+through all replacements; stopped B may be prepared while known owned A runs.
+Recheck sources and destination safety before each replacement. Per-file
+`os.replace` is not a bundle transaction or a lock on external source editors.
+
+Template/lock changes invalidate admission. Stop and back up with the prior
+valid source/admission set before upgrading. Offline apply can precede runtime,
+prepared save and admission; production startup/current backup retain gates.
+Startup/switch check installed semantics and never render. Rollback restores
+matched code/profile/settings/native/admission inputs. Layout3 preserves captured
+entry and unresolved settings; archived documents do not use current decoding.
 
 ### 4. Validation & Error Matrix
 
@@ -219,17 +279,22 @@ difference, `2` = refused, nothing written. Errors go to stderr as
 | Manifest entry, absent from the tree | `ERROR: ... missing from`, exit 2 |
 | `..`, absolute path, or symlink escape | `ERROR`, exit 2 |
 | Duplicate JSON key | `ERROR: duplicate JSON key`, exit 2 |
+| Reserved key in settings/CLI/render environment | Migration refusal, including equal/empty/unused inputs |
+| Missing/misplaced/defaulted reserved token or invalid native result | Refuse before native replacement |
+| Source changes after capture, including during lease acquisition | Refuse without refreshing captured input |
+| Explicit artifact with reserved inputs or mutation | Refuse; no operational fallback |
+| Later publication failure | Report possible partial apply; explicit reapply/check |
 
 ### 5. Good / Base / Bad Cases
 
 - Good: `--check` on an applied fixture exits 0 with every template `UNCHANGED`.
 - Base: a fresh host copies `settings/<host>.example.json` to
-  `settings/<host>.json`, edits the coordinates, and gets every template as `CREATE`;
-  `GEYSER_ADVERTISE_ADDRESS` comes from values, the credential from environment,
+  `settings/<host>.json`, edits catalog entry, and gets every template as `CREATE`;
+  all four entry values come from the catalog, the credential from environment,
   and resource_packs selects no pack until configured.
-- Good: `--settings settings/minecraft-server.json` with
-  `MANAGEMENT_SERVER_SECRET` exported renders the same bytes as three
-  `--set` flags, and the file itself holds no credential.
+- Good: `--instance legacy` resolves its exact settings/profile and renders
+  from entry plus an exported MANAGEMENT_SERVER_SECRET reference; the settings
+  file itself holds no credential.
 - Bad: adding `plugins/Multiverse-Core/worlds.yml` to `config/` so "the host
   gets the same worlds". Multiverse writes that file from the worlds it
   finds; a copied one declares worlds the host does not have and
@@ -281,6 +346,12 @@ difference, `2` = refused, nothing written. Errors go to stderr as
 - current snapshots capture selected settings plus catalog policy as hashed
   layout3 provenance, independent of environment credential resolution
 
+- selected/raw parity, explicit artifact boundary, no preview writes/control leases
+- all reserved conflicts before secrets, exact token mapping and rendered semantics
+- deterministic pre/post-lease lock/template/source changes and partial publication
+- old admission invalidation, pre-admission preparation and historical layout3
+  verification without applying current settings rules
+
 ### 7. Wrong vs Correct
 
 Wrong:
@@ -302,9 +373,10 @@ Correct:
 # Prepare catalog2 with exact declared root/settings first; see INSTANCE-SOP.
 git pull
 [ -f settings/minecraft-server.json ] || cp settings/minecraft-server.example.json settings/minecraft-server.json
-# edit the coordinates; the file stays untracked and lands in the next snapshot
-python -B scripts/apply_config.py --check --settings settings/minecraft-server.json
-python -B scripts/apply_config.py --settings settings/minecraft-server.json
+# edit catalog entry and ordinary instance values; remove reserved duplicates
+python -B scripts/apply_config.py --instance legacy --dry-run
+python -B scripts/apply_config.py --instance legacy
+python -B scripts/apply_config.py --instance legacy --check
 ```
 
 Wrong:
@@ -317,7 +389,8 @@ Correct:
 
 ```python
 temporary = destination.with_name(f"{destination.name}.tmp.{os.getpid()}")
-temporary.write_bytes(payload)
+with temporary.open("xb") as stream:
+    stream.write(payload)
 os.replace(temporary, destination)
 ```
 

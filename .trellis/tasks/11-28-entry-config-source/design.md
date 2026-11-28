@@ -1,6 +1,6 @@
 # Design: catalog-owned native entry generation
 
-Status: planning; proposed contract, not current runtime behavior.
+Status: approved on 2026-11-28; implemented candidate, Windows/native acceptance pending.
 Baseline: `4acafb3`. Requirements and acceptance IDs: [PRD](prd.md).
 
 ## 1. Ownership and native mapping
@@ -247,6 +247,7 @@ Candidate startup/check must not gain implicit config application.
 
 Use AC1-AC10 from the PRD as the design and implementation checklist. Scope is
 limited to source generation and preserved validation boundaries. Independent
-design review is recorded in `research/design-review.md`. Specs update only with
-the approved implementation; current specs' duplicate-input behavior is the
-baseline to be replaced, not permission to skip this planning gate.
+design review is recorded in `research/design-review.md`. Executable specs now
+describe the approved implementation. Independent implementation review and
+Linux verification are recorded in `research/implementation-review.md` and
+`research/verification.md`; neither grants Windows/native admission or host rollout.

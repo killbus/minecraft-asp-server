@@ -155,14 +155,20 @@ def offline_writer(root, *, runtime_lock=None, config_dir=None, config_lock=None
         from instance_inspect import assert_no_foreign_game
         assert_no_foreign_game(owned=owned_deployment_child(context))
         ensure_previous_exited(root / ".instance-control/launch.json")
-        if (config_dir is not None or config_lock is not None) and settings is None:
-            raise VerificationError(f"declared instance requires its selected settings: {context.settings_path}")
-        for provided, expected, label in (
-            (runtime_lock, context.runtime_lock_path, "runtime lock"),
-            (config_dir, context.config_dir, "config directory"),
-            (config_lock, context.config_lock_path, "config lock"),
-            (settings, context.settings_path, "settings"),
-        ):
-            if provided is not None and checked_path(provided, directory=label == "config directory") != expected:
-                raise VerificationError(f"declared instance requires its selected {label}: {expected}")
+        validate_selected_paths(context, runtime_lock=runtime_lock, config_dir=config_dir,
+                                config_lock=config_lock, settings=settings)
         yield context
+
+
+def validate_selected_paths(context, *, runtime_lock=None, config_dir=None, config_lock=None, settings=None):
+    """Bind raw writers and read-only previews to the same declared source paths."""
+    if (config_dir is not None or config_lock is not None) and settings is None:
+        raise VerificationError(f"declared instance requires its selected settings: {context.settings_path}")
+    for provided, expected, label in (
+        (runtime_lock, context.runtime_lock_path, "runtime lock"),
+        (config_dir, context.config_dir, "config directory"),
+        (config_lock, context.config_lock_path, "config lock"),
+        (settings, context.settings_path, "settings"),
+    ):
+        if provided is not None and checked_path(provided, directory=label == "config directory") != expected:
+            raise VerificationError(f"declared instance requires its selected {label}: {expected}")

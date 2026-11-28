@@ -1,5 +1,7 @@
 """Entrypoint routing and pre-sidecar refusal without launching a game JVM."""
 
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
@@ -7,9 +9,10 @@ import shutil
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 from tests import scratch
-from tests.test_instance_context import fixture
+from tests.test_instance_context import fixture, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -150,6 +153,31 @@ class EntryContractTests(unittest.TestCase):
         for arguments in cases:
             with self.subTest(arguments=arguments), self.assertRaises(VerificationError):
                 check_scene.validate_entry(self.context, *arguments)
+
+    def test_stop_and_status_ignore_retired_settings_and_render_environment(self):
+        import serverctl
+        from entry_config import RESERVED_ENTRY_NAMES
+        path = self.root / "settings/minecraft-server.json"
+        settings = json.loads(path.read_text(encoding="utf-8"))
+        settings["values"].update({name: "" for name in RESERVED_ENTRY_NAMES})
+        write_json(path, settings)
+        with self.assertRaisesRegex(VerificationError, "entry|reserved"):
+            instance_context.load_deployment(self.root)
+        before = {path.relative_to(self.root): path.read_bytes()
+                  for path in self.root.rglob("*") if path.is_file()}
+        with patch.object(serverctl, "REPOSITORY", self.root), \
+                patch.object(serverctl, "load_deployment", side_effect=AssertionError("full context during stop")), \
+                patch.object(serverctl, "request", return_value={"code": 0, "message": "stopped"}) as request, \
+                patch.dict(os.environ, {name: "" for name in RESERVED_ENTRY_NAMES}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(0, serverctl.main(["status"]))
+            self.assertEqual(0, serverctl.main(["stop"]))
+        request.assert_called_once()
+        self.assertEqual("stop", request.call_args.args[1])
+        self.assertEqual(self.context.deployment_id, request.call_args.args[0].deployment_id)
+        self.assertEqual(before, {path.relative_to(self.root): path.read_bytes()
+                                  for path in self.root.rglob("*") if path.is_file()})
+        self.assertFalse(self.context.control_dir.exists())
 
     def test_catalog_pack_assets_require_explicit_separate_directory(self):
         shared = self.root / "public-packs"

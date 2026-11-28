@@ -74,6 +74,23 @@ class RuntimeVerificationTests(unittest.TestCase):
         self.assertEqual(3, output.count("OK"))
         self.assertEqual("", errors)
 
+    def test_captured_lock_parser_matches_file_validation_without_disk_reads(self):
+        payload = self.lock_path.read_bytes()
+        expected = verifier.read_lock(self.lock_path)
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("captured parser read disk")):
+            self.assertEqual(expected, verifier.parse_lock(payload))
+            self.assertEqual(expected, verifier.parse_lock(payload.decode("utf-8")))
+        for malformed in (b"\xff", b"{", b'{"schema_version":1,"schema_version":1}',
+                          json.dumps({**self.lock, "schema_version": True}).encode(),
+                          json.dumps({**self.lock, "artifacts": []}).encode()):
+            with self.subTest(payload=malformed):
+                self.lock_path.write_bytes(malformed)
+                with self.assertRaises(verifier.VerificationError):
+                    verifier.read_lock(self.lock_path)
+                with patch.object(Path, "read_bytes", side_effect=AssertionError("captured parser read disk")), \
+                        self.assertRaises(verifier.VerificationError):
+                    verifier.parse_lock(malformed)
+
     def test_missing_file_is_drift(self):
         (self.server / "plugins/example.jar").unlink()
         code, output, errors = self.run_verifier()
