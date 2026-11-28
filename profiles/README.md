@@ -19,6 +19,13 @@ separators and ASCII escaping. Ordinary profile digests use the exact committed
 `profile.json`, `runtime.lock.json`, `config.lock.json`, all `config/` templates,
 and `admission.json`. Root admission lives at `profiles/legacy-root/admission.json`.
 
+`profiles/paper-26-2-b135/` provides the same pinned Paper 26.2 build 135 /
+Java 25 baseline as a complete ordinary bundle, so an instance such as `main`
+can use `instances/main/` and `settings/main.json` without the root adapter's
+fixed `legacy` name. Its locks and templates are copied from the root baseline;
+future changes must maintain the complete selected bundle. No admission is
+included: native acceptance remains required before production startup.
+
 No profile admission is shipped by this change. Unit fixtures cannot establish
 native Java/Bedrock compatibility, and existing standalone acceptance does not
 establish lifecycle readiness. Catalog startup refuses absent or stale admission.
