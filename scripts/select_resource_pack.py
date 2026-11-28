@@ -157,7 +157,7 @@ def write_properties(root, properties, output_path=None):
 
 def select(root, world=None, check=False, *, server_dir=None,
            settings_path=None, output_path=None):
-    """Select from explicit context paths; omitted paths preserve legacy callers."""
+    """Project selected paths; mutating public entrypoints hold the declared lease."""
     if world is not None:
         require_world(world)
     settings_dir = checked_path(root, "settings")
@@ -227,7 +227,8 @@ def main(argv=None):
         context = load_deployment(REPOSITORY).select(args.instance, args.world, for_start=False)
         with ExitStack() as guards:
             if not args.check and "resource_packs" in context.settings_document:
-                guards.enter_context(offline_writer(context.data_dir, settings=context.settings_path))
+                guards.enter_context(offline_writer(context.data_dir, settings=context.settings_path,
+                                                    repository=context.repository))
                 if load_deployment(REPOSITORY).select(args.instance, args.world, for_start=False) != context:
                     raise VerificationError("instance selection changed before pack projection")
             world, source, properties, output = select(

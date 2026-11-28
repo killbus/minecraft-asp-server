@@ -1,58 +1,58 @@
-# Implementation plan — awaiting reviewed design approval
+# Implementation plan — reviewed Linux candidate delivered
 
 ## 1. Unified contexts and policy
 
-- [ ] Add pure frozen BackupPolicy decoder/canonicalization and effective policy
+- [x] Add pure frozen BackupPolicy decoder/canonicalization and effective policy
   fingerprint. Resolve paths once at context boundaries.
-- [ ] Require catalog v2 operationally; remove implicit legacy runtime context
+- [x] Require catalog v2 operationally; remove implicit legacy runtime context
   and host-settings backup. Keep narrow v2-only status/stop control reference
   and independent profile/admission v1.
-- [ ] Derive namespaces, extend validate_sources, freeze/check owner policy.
+- [x] Derive namespaces, extend validate_sources, freeze/check owner policy.
   Reject retired env at clients and owner mutations; stop/status independent.
-- [ ] Require registered or uniquely declared v2 raw-writer context, allowing
+- [x] Require registered or uniquely declared v2 raw-writer context, allowing
   offline preparation before runtime/admission. Keep exact old root marker
   rebind only for explicit offline adoption.
 
 ## 2. Lifecycle, gateway and snapshot core
 
-- [ ] Shared serverctl/wrapper/raw dispatcher: live-owner IPC before root lease,
+- [x] Shared serverctl/wrapper/raw dispatcher: live-owner IPC before root lease,
   fail closed on uncertain evidence, offline deployment-then-root leases through
   copy/prune. Guard internal direct-copy capability.
-- [ ] Manual backup selects/captures/checks one fresh context under leases;
+- [x] Manual backup selects/captures/checks one fresh context under leases;
   refuse declaration/binding drift. Keep outgoing generation evidence separate.
-- [ ] Policy drives cold/switch/manual, revalidation/recovery and same-selection,
+- [x] Policy drives cold/switch/manual, revalidation/recovery and same-selection,
   preserving preflight-before-interruption and fresh required snapshot.
-- [ ] Emit layout3 with hashed catalog2 policy/bases; assert options/request
+- [x] Emit layout3 with hashed catalog2 policy/bases; assert options/request
   correspondence by operation. Core inventory/verification/pruning only current.
-- [ ] Leave old/unknown history untouched without old-format decoding, freshness
+- [x] Leave old/unknown history untouched without old-format decoding, freshness
   credit or pruning. Preserve creation-owned partial cleanup safety.
 
 ## 3. Historical tool and consumers
 
-- [ ] Standalone standard-library legacy_backup.py: explicit-path read-only flat
+- [x] Standalone standard-library legacy_backup.py: explicit-path read-only flat
   and layout2 verifier/report. No core dependency, mutation/locks/restore/prune.
-- [ ] Remove instance_legacy_backup runtime copier and obsolete destination/
+- [x] Remove instance_legacy_backup runtime copier and obsolete destination/
   cleanup entrypoints. Move current path/tree primitives from backup_settings
   to neutral ownership; historical parsing only in standalone script.
-- [ ] Update scenes, pack selection/serving, install/apply and wrappers. Pure
+- [x] Update scenes, pack selection/serving, install/apply and wrappers. Pure
   artifact checks may remain generic without implicit runtime contexts.
-- [ ] Candidate/source v2 before scratch writes; shared frozen policy/mirror
+- [x] Candidate/source v2 before scratch writes; shared frozen policy/mirror
   semantics; always fresh, no prune, cold/keep explicitly unapplied. Separate
   captured policy from actual path/source-isolation safety rechecks.
 
 ## 4. Examples, docs and executable specs
 
-- [ ] Catalog v2 example; minecraft-server example only values/resource_packs.
+- [x] Catalog v2 example; minecraft-server example only values/resource_packs.
   No actual host configuration generated.
-- [ ] SOP: prior-release stop/backup, two migration source cases, reconciliation,
+- [x] SOP: prior-release stop/backup, two migration source cases, reconciliation,
   root adoption, history locations, retired env, policy restart, admission
   blocker, rollback after marker adoption and standalone history verification.
-- [ ] Current docs stop advertising no-catalog operation or old cleanup. Keep
+- [x] Current docs stop advertising no-catalog operation or old cleanup. Keep
   explicitly historical docs labeled. Restore requires v2 before running again.
-- [ ] After verified implementation, sync lifecycle/startup/config/scene specs.
-  Planning delivery does not change live executable contracts.
+- [x] After verified implementation, sync lifecycle/startup/config/scene specs.
+  Executable contracts now match the implemented candidate.
 
-## 5. Required tests after implementation approval
+## 5. Required tests — Linux complete; Windows/native pending
 
 | Group | Required observations |
 | --- | --- |
@@ -82,10 +82,10 @@ Record any recurring known baseline website-helper error separately.
 
 ## 6. Gates and rollback points
 
-- [ ] Independent design re-review, fix findings, converge PRD, deliver final
+- [x] Independent design re-review, fix findings, converge PRD, deliver final
   summary and obtain subsequent implementation approval.
-- [ ] Only then task.py start, Trellis implementer and independent code checker.
-- [ ] Fix findings, justified regressions and required gate; sync specs, commit
+- [x] Only then task.py start, Trellis implementer and independent code checker.
+- [x] Fix findings, justified regressions and required gate; sync specs, commit
   coherent code/docs/tests/evidence and journal.
 - [ ] Windows/native admission remain pending. Archive only when acceptance is
   satisfied; an implementation candidate does not imply rollout.
@@ -94,3 +94,6 @@ High-risk files: context/guard, dispatcher/lifecycle, snapshot inventory/
 provenance, legacy verifier, candidate harness and raw writers. Keep old
 release/configuration for migration. No real-data migration or rollback during
 implementation.
+
+Final evidence: research/verification.md and research/implementation-review.md.
+User implementation approval followed the design PASS on 2026-11-28.

@@ -4,7 +4,8 @@
 
 Applies to `serverctl.py`, instance context/process/lifecycle/backup modules,
 Paper semantic checks, launch/backup wrappers, offline writers and server-owning
-scenes. This supersedes the no-catalog clause in `single-world-start.md`.
+scenes. Every operational deployment requires catalog v2, including one server.
+Backup policy/evidence: [deployment-backup.md](deployment-backup.md).
 Velocity has additional performance cost and remains deferred; Geyser-Spigot
 runs inside the selected Paper JVM. No proxy/lobby JVM is provisioned.
 
@@ -29,7 +30,7 @@ and Linux or Windows are required. Catalog semantic checks use pinned
 ## 3. Contracts
 
 `instance_context.py` owns strict catalog/profile/admission decoding and frozen
-resolved paths. Missing catalog selects implicit legacy. Present malformed,
+resolved paths. Missing/v1 catalog requires offline migration. Malformed,
 unreadable, linked or incomplete catalog refuses without fallback. The exact
 root-profile adapter is only `legacy`, `profile: "."`, `directory: "server"`.
 Other profiles contain complete locks/templates; no YAML inheritance exists.
@@ -50,8 +51,12 @@ production registration. Candidate paths stay inside scratch; links/hardlinks
 and special files refuse. `--check` is read-only and never executes Java.
 The production `validate_semantics()` admission gate remains intact; the harness
 uses the shared private semantic reader only after its isolation checks.
-Candidate snapshots require a held canonical root lease and a separate labelled
-envelope, never production admission or layout-2 evidence. Observations keep
+Both source and candidate require v2 before scratch writes. Candidate snapshots
+require a held canonical root lease and a separate labelled envelope, never
+production admission or layout3 evidence. They use the shared frozen policy and
+mirror outcomes, always copy fresh even when cold backups are disabled, never
+prune, and label keep/cold enable/interval as unapplied. Captured destinations
+are rechecked against current candidate and source protected paths. Observations keep
 manual native acceptance pending. Test-owner status/stop use a private immutable
 root/control binding, independent of later runtime or source validation failures.
 
@@ -63,13 +68,16 @@ No create-then-assign fallback exists. Durable launch intent/creation identity
 is stored at both deployment and instance scope. Incomplete evidence refuses
 replacement even when an owner lock is free. PID reuse grants no authority.
 
-`instance_guard.py` resolves registered raw paths back to their catalog.
+`instance_guard.py` resolves registered raw paths back to their catalog and
+unmarked paths to an exact declared v2 root. Undeclared/nested paths refuse.
 Install/apply and mutating standalone pack selection take the same root lease,
 including unmarked roots. A raw directory below a registered instance refuses
 before creating a second lease. Managed apply must explicitly supply the
 declared settings path; omitted settings cannot fall back to environment input.
-Per-root launch evidence is checked even when no identity marker exists. Managed
+Per-root launch evidence is checked even when no identity marker exists. Declared
 adoption is explicit and offline; it does not move data or render templates.
+Preparation may precede installed runtime/admission; startup and current backup
+retain their evidence gates. Pure artifact check/dry-run may remain generic.
 An old implicit legacy marker can be rebound only to its exact same-root
 catalog adapter. Other deployment identities refuse.
 
@@ -77,7 +85,8 @@ The Python owner holds stdin/output and authenticated bounded loopback IPC.
 Shutdown drains bounded IPC handlers before process exit so a successful stop
 reply reaches its caller. Background startup compares the full process creation
 identity, never only the PID, before accepting a ready state.
-Control state/provenance is private (POSIX permissions, Windows DACL). Only
+Control state/provenance is private (POSIX permissions, Windows DACL). IPC
+requests/responses bind owner identity, generation and deployment UUID. Only
 lifecycle verbs cross IPC. Console input is serialized and generation-bound;
 transition-time input cannot reach the next instance. Stop timeouts retain
 ownership and never force-kill. Windows owner crash containment is a distinct
@@ -89,7 +98,11 @@ listeners against the outgoing process identity and validates outgoing snapshot
 sources/destinations before interruption. It completes preflight,
 announces/saves/stops, confirms exit, makes a fresh outgoing snapshot,
 then starts and verifies the target. Snapshot skip/interval cannot bypass this
-gate, including a malformed interval value. Target failure permits one recovery
+gate. Retired backup environment variables refuse mutations even when set to
+`0`. Policy/bases are frozen for the owner lifetime; same-selection and prepared
+transitions revalidate them. Only safe policy edits permit a captured outgoing
+snapshot to retain its old policy; topology drift refuses copy/prune/cleanup.
+Target failure permits one recovery
 of the original generation after confirmed target exit. Source/installed semantic
 drift refuses recovery. Successful
 recovery returns failure to the switch caller and keeps foreground run alive.
@@ -100,24 +113,32 @@ Readiness requires fresh Paper/Geyser startup events, continued process identity
 Minecraft status with the configured PROXY header and owned Java/signalling/media
 listeners. This proves local readiness, not public client login.
 
-Catalog snapshots use `<base>/<instance>/<UTC timestamp>/` with namespace
-`OWNER.json` and a namespace lease. Layout 2 separates `data/`, `provenance/`,
-`snapshot.json`, `manifest.sha256` and completion-last `COMPLETE`. The outgoing
-generation's captured sources enter its snapshot. Manual snapshots are labeled
-`offline-observed`. Namespace/snapshot files restrict access to the operator on
-POSIX and Windows; permission-setting failure cannot publish `COMPLETE`.
-Retention checks identity and containment, and cannot prune
-historical flat snapshots or another instance/deployment.
+Current snapshots use `<base>/<instance>/<UTC timestamp>/` with namespace
+`OWNER.json` and a namespace lease. Layout3 separates `data/`, `provenance/`,
+`snapshot.json`, `manifest.sha256` and completion-last `COMPLETE`; provenance
+records catalog2 policy and resolved bases. The outgoing generation's captured
+sources enter its snapshot. Manual snapshots are labelled `offline-observed`
+and capture one fresh coherent context. Namespace/snapshot files restrict
+access to the operator on POSIX and Windows. Retention/freshness count only
+verified owned layout3; old/unknown/foreign history stays untouched. Old flat
+and layout2 verification belongs only to standalone `legacy_backup.py`.
 
-Implicit legacy keeps flat `MANIFEST.txt` snapshots and startup warning/interval
-behavior. The shared Python copy core runs under an already-held root lease;
-wrappers never re-enter that lease or accept an environment bypass. Explicit
-`--world` still requires a native marker; omitted legacy world preserves first
-boot. Managed starts require prepared saves. All modes preserve authentication
-and UUID configuration; installed Floodgate alone does not imply active use.
-Legacy backup wrappers explicitly pass their shell path format. Git Bash on
-Windows retains literal shell paths, while CMD retains its metacharacter refusal;
-the Python copy core does not infer command-shell restrictions from the OS.
+All manual routes share `dispatch_backup(context)`. A live owner receives
+authenticated IPC before any selected root lease. Failed/uncertain IPC refuses;
+offline copy holds deployment then root leases through publication and pruning.
+The internal direct-copy function requires both canonical held leases.
+No-catalog startup, first-boot fallback and legacy core copying are removed.
+Native saves must be prepared; explicit and implicit world selection both need
+a native marker. Authentication/UUID configuration remains instance-owned;
+installed Floodgate alone does not imply active use.
+
+`load_control_reference()` is v2-only and reads duplicate-free valid JSON,
+deployment UUID, control directory and timeouts independently of broken backup,
+settings or backup media. Status/stop ignore retired backup environment variables.
+Stop itself does not take a backup. Stop/backup with the previous release before
+upgrading a live no-catalog/v1 deployment. After root adoption, identity rollback
+requires an explicit compatible prior catalog or separate offline review;
+never delete markers to force implicit operation.
 
 Scenes preflight before sidecars, forward selection, and leave entry services
 running during switch. Scene down authenticates stop and waits for owner-pane
@@ -136,15 +157,18 @@ Catalog pack assets are outside instance roots and use immutable URLs.
 | Target failed and original recovered | `SWITCH_FAILED_RECOVERED`, switch exit 1 |
 | Source drift during recovery | Refuse automatic recovery |
 | Namespace identity mismatch/link/overlap | Refuse before destination copy or pruning |
-| Implicit legacy automatic switch | Refuse with explicit adoption guidance |
+| Missing/v1 catalog | Refuse with migration guidance, including stop/status |
+| Changed policy during switch/manual | Refuse; stop/edit/start a new owner |
+| Broken backup/settings with valid v2 control fields | Status/stop still route to authenticated owner |
 
 Lifecycle exit codes: 0 success, 1 runtime failure, 2 invalid/unsafe preflight,
 3 busy. Foreground run propagates the final child exit after startup.
-Legacy backup wrappers preserve failure exit 1; busy is 3.
+Backup wrappers return 1 for local validation/copy failure, propagate owner IPC
+lifecycle codes (including invalid-policy 2), and report busy as 3.
 
 ## 5. Good/base/bad cases
 
-- Base: no catalog, run existing `server/` with its root locks/settings.
+- Base: catalog2 declares `legacy` at `server/`, one shared policy and explicit settings.
 - Good: prepare independent complete roots, admit exact builds, adopt offline,
   then switch with a player reconnect and outgoing snapshot.
 - Bad: point both instances at one writable save/plugin database.
@@ -166,7 +190,9 @@ immutability, admission drift and safe YAML. Lifecycle/switch suites cover
 ordered stop/snapshot/start, stop timeout, snapshot failure, one recovery,
 source drift, same-root switching, console/IPC generation isolation and retries.
 Snapshot tests cover manifests, namespaces, mirrors, freshness, retention and
-captured sources. Entrypoint suites cover actual CMD/Bash arguments, exits,
+captured sources, coherent manual observation, mixed historical inventory and
+policy/topology drift. `test_deployment_backup_policy.py` exercises real Services,
+shared dispatch, lease ordering and narrow control routing. Entrypoint suites cover actual CMD/Bash arguments, exits,
 scene teardown and stable sidecar composition. Public Java/Bedrock login,
 UUID/inventory/save/pack/real-IP and reconnect require separate native evidence.
 

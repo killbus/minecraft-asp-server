@@ -1,10 +1,10 @@
 # Single-world Paper startup
 
-For the lifecycle owner, isolated catalog instances, admission gates and version-2
-snapshots, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This document retains the native
-single-save preparation and legacy flat-snapshot recipes. Startup now delegates
-to the Python owner on Linux/Windows; catalog mode additionally requires reviewed
-native profile admission, which is not supplied by the implementation delivery.
+For lifecycle ownership, required catalog v2, deployment backup policy,
+layout3 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
+page covers native save preparation and resource packs within that model.
+Every server requires reviewed profile admission; no no-catalog first-boot
+fallback is available. Native admission is not supplied by helper tests.
 
 This branch runs one Paper 26.2 build 135 process with one selected primary
 native save. Stop the process, select a save, then start again. Its normal
@@ -15,13 +15,14 @@ Nether and End dimensions remain part of that game's world family.
 1. Stop the scene with `scripts/scenes/frpc-shared-tcp.sh down` (or `frpc.sh
    down` for the plain scene). For direct startup, enter `stop` in the console.
    Wait for Java to exit, then run `scripts/backup.sh` or `scripts\backup.cmd`.
-   Check the snapshot's `COMPLETE` marker and `MANIFEST.txt` before updating.
-2. Fetch the published test branch and update it without replacing local work:
+   Verify the snapshot's COMPLETE/manifest and format before updating. During
+   no-catalog/v1 migration, perform stop/backup with the previous release first.
+2. Fetch the published main branch and update it without replacing local work:
 
    ```sh
    git fetch origin
-   git switch feat/single-world-start
-   git pull --ff-only origin feat/single-world-start
+   git switch main
+   git pull --ff-only origin main
    ```
 
 3. Review the stopped runtime with `python -B scripts/verify_runtime.py`.
@@ -57,9 +58,9 @@ newer save with an older snapshot without first preserving the newer state.
    scripts\start.cmd --world Puzzle-2 -pause
    ```
 
-Without `--world`, startup uses Paper's normal `server.properties`
-`level-name` behavior, including world creation when the default is absent.
-Explicit selection is for existing saves only: a missing `level.dat` refuses
+Without `--world`, startup selects the declared instance's prepared
+server.properties level-name. Both implicit and explicit save selection require
+an existing native save: a missing `level.dat` refuses
 startup before backup or Java. A name must contain only ASCII letters,
 digits, underscores and hyphens. Paths, spaces, extra arguments and repeated
 `--world` flags are refused. The explicit save directory and its `level.dat`
@@ -74,9 +75,9 @@ Paper uses and may update the canonical file. Repeat `--world` on each start
 to make the intended selection explicit. Switching requires a graceful stop.
 Do not start a second process against this directory.
 
-Java 25+ is required. Bash uses `JAVA` or `java` on PATH. CMD uses `JAVA` when
-set to the full Java executable path, otherwise the existing local Scoop JDK
-25 path. The existing heap settings remain in `scripts/start.*`.
+The root profile requires Java 25 exactly. Each catalog instance declares its
+Java executable; reviewed profile JVM arguments supply heap/GC settings. Shell
+JAVA/default paths do not override instance selection.
 
 ## Prepare a complete native save
 
@@ -183,7 +184,8 @@ plugin instance state and host settings are protected. Review host-specific
 configuration changes before applying: source configuration is deliberately
 replaced, so manual edits to those files must be reconciled first.
 
-On first deployment only:
+First create/review a v2 catalog declaring the root instance as described in
+the instance SOP. Then create its selected settings file only when absent:
 
 ```sh
 [ -f settings/minecraft-server.json ] || cp settings/minecraft-server.example.json settings/minecraft-server.json
@@ -210,8 +212,8 @@ the renderer clears the canonical native pack and refuses a conflicting nonempty
 before any write. `--dry-run` previews `CREATE`, `UPDATE` and `UNCHANGED`;
 `--check` exits `1` for differences and writes nothing. Invalid input exits `2`.
 Host JSON is ignored by git and backed up with the server. The renderer uses
-explicit `--settings`; startup reads `settings/minecraft-server.json` for its
-optional pack policy without resolving unrelated `env:` credentials. Restore
+explicit --settings; startup reads the file selected by the catalog for its
+optional pack policy without resolving unrelated env credentials. Restore
 the file only to its originating host.
 
 The default template uses `level-name=world`; applying it sets that default.
@@ -220,9 +222,9 @@ selection. There is no settings or environment world registry.
 
 ## Native resource packs and production scenes
 
-For legacy host files without `resource_packs`, `PACK_URL` renders Paper's native `resource-pack` property
+For instance settings without `resource_packs`, `PACK_URL` renders Paper's native `resource-pack` property
 for the active process. Choose `"PACK_URL": ""` explicitly to offer no pack, or set a public
-`https://<entry-host>:<port>/packs/<file>.zip` URL. The key remains required;
+`https://<entry-host>:<port>/public-packs/<file>.zip` URL. The key remains required;
 `--set PACK_URL=` explicitly clears it for one apply. Plain HTTP is allowed
 only for loopback testing (`127.0.0.1`, `localhost`, `[::1]`). The template uses
 `require-resource-pack=false`; SHA-1, ID and prompt remain empty. For cached
@@ -232,8 +234,8 @@ Java packs are not automatically converted into Bedrock resource packs.
 ### Global or save-specific pack policy
 
 Add `resource_packs` alongside `values` in your existing
-`settings/minecraft-server.json`. Both direct launchers read that section
-automatically; deployment continues using the same file with
+catalog-selected settings file (for example settings/minecraft-server.json).
+Both launchers select it through the catalog; explicit application uses
 `apply_config.py --settings settings/minecraft-server.json`. Keep existing values and credentials.
 The single host file stays ignored by Git and enters host-settings backups.
 The new example has `default: null` and empty `worlds`, so it offers no pack
@@ -252,7 +254,7 @@ For Painted only when starting `trials`:
     "default": null,
     "worlds": {
       "trials": {
-        "url": "https://<your-existing-entry-host>:<port>/packs/pack-a.zip",
+        "url": "https://<your-existing-entry-host>:<port>/public-packs/pack-a.zip",
         "sha1": "<40 hexadecimal characters from the served ZIP>"
       }
     }
@@ -264,12 +266,12 @@ Compute the digest from the exact file being served, not from a differently
 repacked original download:
 
 ```sh
-sha1sum server/packs/pack-a.zip
+sha1sum public-packs/pack-a.zip
 python3 -B scripts/select_resource_pack.py --world trials --check
 python3 -B scripts/select_resource_pack.py --world world --check
 ```
 
-Windows equivalent: `Get-FileHash -Algorithm SHA1 server/packs/pack-a.zip` and
+Windows equivalent: `Get-FileHash -Algorithm SHA1 public-packs/pack-a.zip` and
 `python -B scripts/select_resource_pack.py --world trials --check`.
 
 With the section present, `apply_config.py` always renders an empty canonical
@@ -278,9 +280,9 @@ With the section present, `apply_config.py` always renders an empty canonical
 ignored under this policy, while a conflicting nonempty `--set PACK_URL` fails.
 Without the section, startup retains native properties and does not apply
 deployment values itself. Removing a policy does not automatically clear an
-older canonical pack setting, so inspect that file when reverting to legacy mode.
-The no-policy path leaves native first-run properties creation and implicit
-`level-name` handling to Paper; the explicit `--world NAME` validation is unchanged.
+older canonical pack setting, so inspect that file when returning to canonical
+pack configuration. A prepared native save is required with or without pack
+policy; removing resource_packs does not enable implicit deployment operation.
 
 If you already created `settings/resource-packs.json` from the earlier version,
 move its `default` and `worlds` into this section, leaving schema_version only
@@ -298,13 +300,12 @@ Names refer to the selected primary save (`--world`, otherwise `level-name`),
 not dimensions within it. The selected pack covers that running game's Nether
 and End too. Changing selection still requires stop/start; no additional scene
 argument is needed. An invalid host document refuses Java startup. Python 3 is
-needed when the host file exists, including legacy files without the new section.
-Without a host file the native launcher path does not require Python.
-Scene sidecars may already be running when that validation fails;
-use the helper's `--check` before scene startup to inspect the selection.
+required by all lifecycle launchers. The catalog and selected settings are
+required; server-owning scene preflight precedes sidecar launch. Use --check
+before startup to inspect the selection.
 
 Startup projects the URL and mandatory SHA-1 into
-`.tmp/startup/server.properties`, clears legacy pack hash/ID fields, and passes
+`.tmp/startup/<instance>/server.properties`, clears legacy pack hash/ID fields, and passes
 Paper `--config` for that file. Paper derives a stable ID from the URL. Native
 required/prompt flags and other canonical properties remain effective. Neither
 the save nor canonical properties are modified by this projection. Paper may
@@ -324,7 +325,7 @@ Changing the URL also changes the native default ID and can require one new
 download; keep the URL stable while the content is unchanged.
 
 To distinguish these cases, observe the packs sidecar's access log during a
-reconnect. A new `GET /packs/pack-a.zip` with a full `200` transfer is download
+reconnect. A new `GET /public-packs/pack-a.zip` with a full `200` transfer is download
 evidence. Client `latest.log` may instead say `Returning cached file since
 actual hash matches requested` followed by `Reloading ResourceManager`.
 Repeated entries in the client's `downloads/log.json` alone do not prove HTTP
@@ -333,12 +334,14 @@ Geyser does not turn this ZIP into a Bedrock pack.
 
 ### Serving packs through the existing entry
 
-Place regenerable pack ZIPs under `server/packs/` and retain their source and
-hash separately. The packs server strips `/packs/` and serves this directory.
+Place regenerable pack ZIPs in an explicit shared directory such as
+`public-packs/`, outside every instance/source/control root, and retain source
+and hashes separately. The packs server strips `/public-packs/` for this directory.
+The old server/packs default lies inside instance data and refuses.
 The shared scene owns it with `--serve-packs`, or forwards to an independently
 managed server with `--packs 127.0.0.1:8000`. These modes are mutually exclusive.
-Owned serving derives the prefix from the served directory name (`/packs/`
-by default). For an external backend, `MUX_PACKS_PREFIX` selects its prefix;
+Owned serving derives the prefix from the served directory name (`/public-packs/`
+in this example). For an external backend, `MUX_PACKS_PREFIX` selects its prefix;
 use the same prefix in the public URL and backend server configuration.
 
 For production, keep frpc manifests/configs, binaries, combined certificate/key
@@ -349,7 +352,7 @@ provider frpc can own TCP entries. Point TCP frpc at HAProxy `127.0.0.1:25566`,
 not directly at Paper. A typical preview is:
 
 ```sh
-scripts/scenes/frpc-shared-tcp.sh up --scene /path/to/production.scene \
+MUX_PACKS_DIR=public-packs scripts/scenes/frpc-shared-tcp.sh up --scene /path/to/production.scene \
   --tls-cert /path/to/entry-combined.pem --proxy-protocol \
   --serve-packs --packs-port 8000 --world Adventure_A --dry-run
 ```
@@ -363,7 +366,7 @@ scene cannot select a world. Omit the option to retain the existing default.
 The shared scene starts frpc sidecars, then HAProxy, then its packs sidecar
 when requested, and starts Paper only after prerequisites are ready. TCP traffic
 enters the shared frontend: Java goes to Paper, TLS goes through termination,
-and decrypted HTTP is inspected before routing `/packs/` to the pack server
+and decrypted HTTP is inspected before routing `/public-packs/` to the pack server
 or signaling to Geyser. The TLS frontend waits for decrypted HTTP bytes before
 making that routing decision.
 NetherNet media uses the separate UDP tunnel to Geyser `19132`.
@@ -373,8 +376,10 @@ The tracked configuration enables Paper `proxies.proxy-protocol` and Geyser
 TCP `transport.proxyProtocolVersion = "v2"`. The generated LAN frontend at
 `0.0.0.0:25564` accepts ordinary Java connections and supplies the header to
 Paper; use `MUX_LAN_JAVA` to choose another LAN bind. Direct Java clients must
-use that frontend while Paper expects PROXY. A custom `--haproxy-config` owns
-the entire configuration, including any LAN frontend and pack routes.
+use that frontend while Paper expects PROXY. Server-owning catalog scenes require
+generated HAProxy configuration and reject custom --haproxy-config, whose routing
+semantics cannot be validated by this release. Generic serverless entry usage
+remains a separate composition concern.
 
 `status` reports mux and certificate state; `attach` opens the scene. Use the
 same `FRPC_SESSION` for non-default sessions. Certificate renewal remains an
@@ -386,73 +391,36 @@ launcher while the scene still owns Paper.
 
 ## Backups and restore
 
-Add a `backup` member alongside `values` and `resource_packs` in the existing
-`settings/minecraft-server.json`:
-
-```json
-"backup": {
-  "targets": ["backups"]
-}
-```
-
-Targets are resolved from the repository root, independent of the calling
-directory; `"backups"` selects `<repository>/backups`. Absolute paths and spaces
-are supported. Add further paths to the array for independent mirrors. The
-first target is primary: its failure fails the backup. A later mirror failure
-warns unless `BACKUP_REQUIRE_ALL=1` requires every copy to succeed.
-
-The scripts read this fixed host file using Python 3, without resolving
-deployment credentials. The destination list is no longer defined in scripts.
-Move old `BACKUP_ROOT` / `BACKUP_TARGETS` values into this array and remove those
-environment overrides; nonempty legacy overrides are refused with migration
-guidance. Old script-relative `../backups` becomes repository-relative `backups`.
-Missing settings or `backup.targets` refuses backup instead of choosing a default.
-Paths overlapping snapshot sources, duplicate/nested targets, links/junctions
-and invalid destination types are rejected before copying or pruning.
-CMD backup paths containing `! % & ^ | < > ( ) "` are refused; choose a
-destination without those characters. This also applies to its source paths.
-Native Windows reserved names, alternate data streams and components ending in
-a dot or space are also refused. POSIX paths retain their native naming rules.
-
-Preview resolved targets without creating or pruning anything:
+Backup policy belongs only to the top-level backup object in catalog v2, shared
+by every declared instance. Instance settings contain values/resource_packs,
+not destinations. See [INSTANCE-SOP.md](INSTANCE-SOP.md) for the complete policy,
+owner lifetime, namespace identity, migration and restore procedure.
 
 ```sh
-python3 -B scripts/backup_settings.py --format sh
+python -B scripts/serverctl.py list
+python -B scripts/serverctl.py backup legacy
+scripts/backup.sh --instance legacy
 ```
 
-On Windows, use `python -B scripts/backup_settings.py --format cmd`.
+CMD/debug wrappers use the same gateway. Selected instance must be stopped;
+a different owned instance may run. Policy has explicit targets, keep,
+require_all and cold_start enabled/min_interval_minutes. Switch/manual snapshots
+are always fresh; stop alone does not snapshot. Retired environment overrides
+are errors, including ASP_SKIP_BACKUP, KEEP and ALLOW_ONLINE.
 
-Pre-start backups retain the existing 60-minute minimum interval and retention
-policy. `ASP_SKIP_BACKUP=1` remains the compatibility override. To force a
-fresh pre-start copy, set `BACKUP_MIN_INTERVAL=0`. To back up while stopped:
+Current layout3 copies contain all native saves and non-regenerable player/
+plugin/identity state, with selected launch/offline provenance. Runtime JARs,
+libraries and known caches remain reinstallable exclusions. Do not restore
+control/IPC state as server data or overwrite a running instance.
+
+Old flat/layout2 snapshots remain untouched and excluded from current retention
+and freshness. Verify them using the separate read-only script:
 
 ```sh
-scripts/backup.sh
+python -B scripts/legacy_backup.py /path/to/old/snapshot --json
 ```
 
-```bat
-scripts\backup.cmd
-```
-
-`KEEP` still defaults to five complete snapshots per target. The launcher keeps
-its existing warning-and-continue behavior if a pre-start backup fails; confirm
-a successful explicit backup before a deployment operation that needs one.
-
-Every top-level directory containing a `level.dat` file is copied under its
-original name, including inactive saves and any native sibling dimensions.
-Server and plugin configuration/data retain the existing backup scope.
-The repository's `settings/` contents are included except `*.example.json`;
-`SETTINGS_DIR` overrides the source. Keep this directory limited to host settings.
-JARs, libraries, logs, `session.lock`, `level.dat_old` and the documented
-Geyser/SkinsRestorer caches and regenerable `server/packs/` remain excluded.
-There is no world registry. Save names must not collide with the configuration,
-plugin or snapshot-settings directories (`config`, `plugins`, `settings`);
-backups refuse such a tree instead of mixing state.
-`backup-debug.cmd` delegates to the same Windows backup with tracing enabled.
-
-Backups refuse a detected `paper-server.jar` process unless `ALLOW_ONLINE=1`
-is explicitly set; that override cannot guarantee a consistent snapshot.
-Detection is conservative across matching processes on the host. Use a
-completed snapshot with its `COMPLETE` marker and verify `MANIFEST.txt` before
-restoring complete save trees while stopped. Select the restored primary
-name with `--world`. Preserve a separate copy of the previous state first.
+The script does not copy, delete or restore anything, and current core never
+imports it. Flat snapshots have MANIFEST.txt and no deployment identity; their
+historical restore layout differs from current data/provenance. Preserve current
+state before any manual restore and migrate configuration to v2 before running.

@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "deployment_id": "48d4bd9e-bb81-4904-865b-1c255cb26a28",
   "default_instance": "legacy",
   "control_dir": "var/instance-control",
@@ -21,5 +21,16 @@
     "announce": 10,
     "stop": 120,
     "ready": 180
+  },
+  "backup": {
+    "targets": [
+      "backups"
+    ],
+    "keep": 5,
+    "require_all": false,
+    "cold_start": {
+      "enabled": true,
+      "min_interval_minutes": 60
+    }
   }
 }

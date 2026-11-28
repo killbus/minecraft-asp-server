@@ -5,3 +5,4 @@
 {"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Trace one policy through context, lifecycle, backup, evidence and wrappers."}
 {"file": ".trellis/tasks/11-28-deployment-backup-policy/research/current-evidence.md", "reason": "Concise current repository anchors and user-directed supersession: catalog2/layout3 only, raw writer closure, dispatch, migration, standalone history and admission constraints."}
 {"file": ".trellis/tasks/11-28-deployment-backup-policy/research/review-resolutions.md", "reason": "User corrections and resolved independent design findings; no legacy core compatibility, shared backup dispatch and coherent manual capture."}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Implemented shared catalog2 policy, layout3-only core, standalone history, coherent dispatch/capture and explicit migration contracts."}

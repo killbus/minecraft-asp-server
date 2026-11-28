@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve server/packs at /packs/ over plain HTTP.
+"""Serve the declared deployment's external public packs at /packs/ over HTTP.
 
 The shared mux forwards a request path unchanged, so a client asking for
 /packs/pack-a.zip reaches this process with that same path.  Serving
@@ -29,17 +29,16 @@ def validate_directory(repository, directory=None):
     from verify_runtime import VerificationError
 
     deployment = load_deployment(repository)
-    if deployment.catalog_path is not None and directory is None:
+    if directory is None:
         raise VerificationError("catalog pack serving requires an explicit shared --directory")
-    raw = Path(directory) if directory is not None else Path("server/packs")
+    raw = Path(directory)
     selected = checked_path(raw if raw.is_absolute() else Path(repository) / raw)
     if not selected.is_dir():
         raise VerificationError(f"pack directory does not exist: {selected}")
-    if deployment.catalog_path is not None:
-        protected = next(iter(deployment.instances.values())).protected_paths
-        for path in protected:
-            if overlaps(selected, path):
-                raise VerificationError(f"shared pack directory overlaps instance/source/control data: {selected}")
+    protected = next(iter(deployment.instances.values())).protected_paths
+    for path in (*protected, *deployment.backup_bases):
+        if overlaps(selected, path):
+            raise VerificationError(f"shared pack directory overlaps instance/source/control/backup data: {selected}")
     for path in selected.rglob("*"):
         checked_path(path, directory=path.is_dir())
     return selected

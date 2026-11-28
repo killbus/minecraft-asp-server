@@ -2,8 +2,8 @@
   "id": "deployment-backup-policy",
   "name": "deployment-backup-policy",
   "title": "Centralize deployment backup policy and migrate single-server operation",
-  "description": "Design catalog-v2-only operation and deployment backup policy, with independent current snapshots and standalone historical verification.",
-  "status": "planning",
+  "description": "Implemented catalog2 deployment backup policy, current layout3 snapshots, explicit migration and standalone historical verification; Linux candidate verified.",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -21,16 +21,19 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "Reviewed design delivered: user-directed no-catalog migration and standalone historical verifier; D1-D3 and follow-up clarifications resolved; independent re-review PASS. Awaiting approval of latest planning summary before implementation. Windows tests paused; native admission pending.",
+  "notes": "Approved design implemented and independently reviewed. Linux full gate 524 tests: 520 passed, 4 Windows-only skipped. Windows tests paused; native admission and actual host rollout pending. No real settings/data/history changed.",
   "meta": {
-    "delivery": "design",
+    "delivery": "implementation_candidate",
     "baseline": "6581d90",
     "related_task": "11-28-single-jvm-instances",
     "windows_testing": "paused_by_user",
     "native_admission": "pending_related_task",
-    "implementation_approved": "false",
-    "review_status": "passed_design_only",
+    "implementation_approved": "true",
+    "review_status": "passed_implementation_linux",
     "legacy_operation": "migrate_no_fallback",
-    "historical_backups": "standalone_read_only_legacy_script"
+    "historical_backups": "standalone_read_only_legacy_script",
+    "implementation_approval_date": "2026-11-28",
+    "linux_tests": "524_run_520_passed_4_skipped",
+    "acceptance": "windows_native_pending"
   }
 }

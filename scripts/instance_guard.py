@@ -9,7 +9,7 @@ import json
 import os
 from pathlib import Path
 
-from backup_settings import checked_path
+from safe_paths import checked_path
 from verify_runtime import VerificationError, unique_json_object
 from instance_process import (Lease, ensure_previous_exited, root_lease_path,
                               deployment_lease_path, atomic_json, alive)
@@ -59,6 +59,21 @@ def registered_context(root):
         return context
     except (OSError, ValueError, TypeError, KeyError) as error:
         raise VerificationError(f"cannot resolve registered instance at {root}: {error}") from error
+
+
+def declared_context(root, repository=None):
+    """Resolve a registered origin or exactly one explicit unmarked declaration."""
+    root = checked_path(root)
+    registered = registered_context(root)
+    if registered is not None:
+        return registered
+    from instance_context import load_deployment
+    repository = Path(repository) if repository is not None else Path(__file__).absolute().parents[1]
+    deployment = load_deployment(repository)
+    matches = [context for context in deployment.instances.values() if context.data_dir == root]
+    if len(matches) != 1:
+        raise VerificationError("raw directory must be exactly one declared catalog v2 instance; nested and undeclared roots refuse")
+    return matches[0]
 
 
 def bind_identity(context):
@@ -114,8 +129,6 @@ def adopt_context(context):
 
 def owned_deployment_child(context):
     """Allow another owned instance while still refusing unknown game processes."""
-    if context is None or not context.managed:
-        return None
     from instance_context import read_json
     state_path = context.control_dir / "state.json"
     if not state_path.exists():
@@ -128,24 +141,28 @@ def owned_deployment_child(context):
 
 
 @contextmanager
-def offline_writer(root, *, runtime_lock=None, config_dir=None, config_lock=None, settings=None):
-    """Lease unmarked roots too; registered raw paths cannot bypass selection."""
+def offline_writer(root, *, runtime_lock=None, config_dir=None, config_lock=None, settings=None, repository=None):
+    """Lease only declared roots, including pre-admission offline preparation."""
+    from backup_policy import reject_backup_environment
+    reject_backup_environment()
     root = checked_path(root)
     _refuse_registered_ancestor(root)
+    selected = declared_context(root, repository)
     with Lease(root_lease_path(root)):
-        context = registered_context(root)
+        context = declared_context(root, repository)
+        if identity_for(context) != identity_for(selected) or context.catalog_instance != selected.catalog_instance:
+            raise VerificationError("instance declaration changed before offline write")
         from instance_inspect import assert_no_foreign_game
         assert_no_foreign_game(owned=owned_deployment_child(context))
         ensure_previous_exited(root / ".instance-control/launch.json")
-        if context is not None:
-            if context.managed and (config_dir is not None or config_lock is not None) and settings is None:
-                raise VerificationError(f"registered instance requires its selected settings: {context.settings_path}")
-            for provided, expected, label in (
-                (runtime_lock, context.runtime_lock_path, "runtime lock"),
-                (config_dir, context.config_dir, "config directory"),
-                (config_lock, context.config_lock_path, "config lock"),
-                (settings, context.settings_path, "settings"),
-            ):
-                if provided is not None and checked_path(provided, directory=label == "config directory") != expected:
-                    raise VerificationError(f"registered instance requires its selected {label}: {expected}")
+        if (config_dir is not None or config_lock is not None) and settings is None:
+            raise VerificationError(f"declared instance requires its selected settings: {context.settings_path}")
+        for provided, expected, label in (
+            (runtime_lock, context.runtime_lock_path, "runtime lock"),
+            (config_dir, context.config_dir, "config directory"),
+            (config_lock, context.config_lock_path, "config lock"),
+            (settings, context.settings_path, "settings"),
+        ):
+            if provided is not None and checked_path(provided, directory=label == "config directory") != expected:
+                raise VerificationError(f"declared instance requires its selected {label}: {expected}")
         yield context

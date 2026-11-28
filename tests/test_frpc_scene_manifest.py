@@ -19,6 +19,7 @@ import subprocess
 import unittest
 
 from tests import scratch
+from tests.test_instance_context import declare
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -74,13 +75,14 @@ def install_scene_fixture(root, scene_directory=None):
     scenes.mkdir(parents=True, exist_ok=True)
     scripts.mkdir(parents=True, exist_ok=True)
     (root / "server").mkdir(exist_ok=True)
+    declare(root)
     for name in ("frpc.sh", "frpc-shared-tcp.sh"):
         destination = scenes / name
         destination.write_text((ROOT / "scripts/scenes" / name).read_text(encoding="utf-8"),
                                encoding="utf-8", newline="\n")
         destination.chmod(0o755)
     for name in ("instance_context.py", "host_settings.py", "verify_runtime.py",
-                 "backup_settings.py", "select_resource_pack.py"):
+                 "safe_paths.py", "backup_policy.py", "select_resource_pack.py"):
         shutil.copyfile(ROOT / "scripts" / name, scripts / name)
     (scripts / "check_scene.py").write_text('''\
 import argparse
@@ -93,7 +95,10 @@ parser.add_argument("--instance")
 parser.add_argument("--world")
 args, _ = parser.parse_known_args()
 try:
-    load_deployment(Path(__file__).resolve().parents[1]).select(args.instance, args.world)
+    from instance_context import _save_marker
+    selected = load_deployment(Path(__file__).resolve().parents[1]).select(args.instance, args.world, for_start=False)
+    if args.world is not None:
+        _save_marker(selected.data_dir, args.world, explicit=True)
 except (VerificationError, OSError) as error:
     print(f"ERROR: {error}", file=sys.stderr)
     sys.exit(2)

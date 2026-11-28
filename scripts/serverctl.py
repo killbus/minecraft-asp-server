@@ -12,7 +12,8 @@ import sys
 import threading
 import time
 
-from instance_context import load_deployment, read_json
+from instance_context import load_deployment, load_control_reference, read_json
+from backup_policy import policy_document, policy_fingerprint, reject_backup_environment
 from instance_lifecycle import ControlServer, Owner, preflight, request
 from instance_private import private_directory
 from instance_process import LeaseBusy, ProcessSafetyError, alive, ensure_previous_exited, process_identity
@@ -180,10 +181,19 @@ def background_start(deployment, instance, world):
 
 
 def _status(deployment):
+    # ControlReference intentionally has no policy/settings. Reuse the same
+    # process-evidence gate as backup dispatch so missing state cannot conceal
+    # a live IPC owner, and a dead owner cannot conceal a surviving child.
+    from backup_instance import _live_owner
+    if _live_owner(deployment):
+        return request(deployment, "status")
     path = deployment.control_dir / "state.json"
     if not path.exists():
+        ensure_previous_exited(deployment.control_dir / "launch.json")
         return {"code": 0, "status": {"phase": "STOPPED", "instance": None, "child": None}}
     state = read_json(path)
+    if not isinstance(state, dict) or state.get("deployment_id") != deployment.deployment_id:
+        raise ProcessSafetyError("owner status belongs to a different deployment or has invalid identity")
     if alive(state["owner"]):
         return request(deployment, "status")
     try:
@@ -213,18 +223,22 @@ def main(argv=None):
         command.add_argument("--check", dest="command_check", action="store_true")
     try:
         args = parser.parse_args(argv)
-        deployment = load_deployment(REPOSITORY)
+        deployment = (load_control_reference(REPOSITORY) if args.action in ("status", "stop")
+                      else load_deployment(REPOSITORY))
+        if args.action not in ("list", "status", "stop"):
+            reject_backup_environment()
         instance, world = getattr(args, "instance", None), getattr(args, "world", None)
         if args.check or getattr(args, "command_check", False):
             if args.action not in ("run", "start", "switch"):
                 raise VerificationError("--check supports run/start/switch only")
-            if args.action == "switch" and deployment.catalog_path is None:
-                raise VerificationError("switch requires explicit catalog adoption")
             context = deployment.select(instance, world)
             preflight(context)
             result = {"code": 0, "message": "preflight passed", "instance": context.instance_id}
         elif args.action == "list":
             result = {"code": 0, "default_instance": deployment.default_instance,
+                      "backup": policy_document(deployment.backup_policy),
+                      "backup_resolved_targets": [str(path) for path in deployment.backup_bases],
+                      "backup_policy_fingerprint": policy_fingerprint(deployment.backup_policy, deployment.backup_bases),
                       "instances": [{"id": name, "directory": str(context.data_dir),
                                      "version": context.minecraft_version, "managed": context.managed}
                                     for name, context in deployment.instances.items()]}
@@ -240,14 +254,8 @@ def main(argv=None):
             adopt_context(context)
             result = {"code": 0, "message": "offline instance identity adopted", "instance": context.instance_id}
         elif args.action == "backup":
-            ipc = deployment.control_dir / "ipc.json"
-            if ipc.exists() and alive(read_json(ipc)["owner"]):
-                result = request(deployment, "backup", instance)
-            else:
-                # Offline backup does not need deployment exclusivity: a
-                # stopped B can be copied while an independent owner runs A.
-                from backup_instance import backup_selected
-                return backup_selected(deployment.select(instance, for_start=False))
+            from backup_instance import dispatch_backup
+            result = dispatch_backup(deployment.select(instance, for_start=False))
         else:
             result = request(deployment, args.action, instance, world)
         print(json.dumps(result, ensure_ascii=False))

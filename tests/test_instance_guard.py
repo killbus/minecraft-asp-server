@@ -12,6 +12,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).absolute().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from tests import scratch
+from tests.test_instance_context import fixture
 from instance_context import load_deployment
 from instance_guard import adopt_context, bind_identity, offline_writer, registered_context
 from instance_inspect import assert_no_foreign_game
@@ -23,13 +24,13 @@ from verify_runtime import VerificationError
 class GuardTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(scratch.directory("instance-guard-"))
-        (self.root / "server").mkdir()
+        fixture(self.root)
         self.context = load_deployment(self.root).select(for_start=False)
 
     def test_unmarked_writer_takes_same_root_lease(self):
         with Lease(root_lease_path(self.context.data_dir)):
             with self.assertRaises(LeaseBusy):
-                with offline_writer(self.context.data_dir):
+                with offline_writer(self.context.data_dir, repository=self.root):
                     self.fail("writer entered a live root")
 
     def test_marker_resolves_original_checkout_and_rejects_mismatch(self):
@@ -47,7 +48,7 @@ class GuardTests(unittest.TestCase):
             bind_identity(self.context)
         (self.context.data_dir / ".instance-control/launch.json").write_text("{}")
         with self.assertRaises(ProcessSafetyError):
-            with offline_writer(self.context.data_dir):
+            with offline_writer(self.context.data_dir, repository=self.root):
                 self.fail("unknown launch evidence ignored")
 
     def test_nested_raw_root_cannot_bypass_registered_parent_or_adopt_another_identity(self):
@@ -70,12 +71,11 @@ class GuardTests(unittest.TestCase):
         control.mkdir()
         (control / "launch.json").write_text("{}")
         with self.assertRaises(ProcessSafetyError):
-            with offline_writer(self.context.data_dir):
+            with offline_writer(self.context.data_dir, repository=self.root):
                 self.fail("removing the identity marker bypassed durable launch evidence")
 
     def test_catalog_apply_requires_explicit_selected_settings(self):
         from tests.test_instance_context import fixture
-        fixture(self.root)
         selected = load_deployment(self.root).select(for_start=False)
         adopt_context(selected)
         with self.assertRaisesRegex(VerificationError, "selected settings"):
@@ -89,7 +89,6 @@ class GuardTests(unittest.TestCase):
     def test_pack_projection_cli_cannot_write_while_instance_is_owned(self):
         import select_resource_pack as selection
         from tests.test_instance_context import fixture
-        fixture(self.root)
         selected = load_deployment(self.root).select(for_start=False)
         adopt_context(selected)
         with patch.object(selection, "REPOSITORY", self.root), \

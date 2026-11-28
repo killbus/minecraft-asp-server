@@ -13,7 +13,9 @@ and delivery for deployment-owned policy, instance-owned data and lifecycle
 triggers. During review the user explicitly required no-catalog single-server
 operation to migrate rather than remain compatible, and historical backup
 support to live in a standalone legacy script outside core. These decisions
-supersede the initial draft's compatibility proposal. This is planning only.
+supersede the initial draft's compatibility proposal. The user subsequently
+approved implementation; the reviewed Linux candidate is delivered. Windows
+and native acceptance remain pending (research/verification.md).
 
 Baseline: main at `6581d90`; related task: `11-28-single-jvm-instances`.
 Current targets come from each settings document while retention/mirror/cold

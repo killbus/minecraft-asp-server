@@ -22,7 +22,7 @@ normal stop; a timeout keeps the owner and IPC alive for explicit recovery.
 Control-root native-observations.json records local lifecycle observations only.
 All client/save/UUID/IP/pack/reconnect/sidecar checks remain pending for manual
 review. Candidate snapshots use the production data collector but their own
-clearly labeled envelope; they are NOT production layout-2 snapshot evidence.
+clearly labeled envelope; they are NOT production snapshot evidence.
 No admission.json is created anywhere, including provenance and snapshots.
 """
 
@@ -45,10 +45,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from instance_context import (Admission, EVIDENCE_CATEGORIES, READINESS_ADAPTER,
                               _save_marker, checked_path, freeze, load_deployment,
                               overlaps, read_json, Timeouts, validate_profile_bundle)
+from backup_policy import policy_document, reject_backup_environment
 from instance_backup import CapturedProvenance, _collect_data, _write_new
 from instance_guard import identity_for
 from instance_inspect import assert_no_foreign_game
-from instance_lifecycle import (ControlServer, Owner, Prepared, Services, _backup_options,
+from instance_lifecycle import (ControlServer, Owner, Prepared, Services,
                                 _java, _runtime, implementation_revision, request)
 from instance_private import private_directory, protect
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, atomic_json,
@@ -93,11 +94,6 @@ def _source_paths(source):
         paths.extend(context.protected_paths)
         paths.extend((context.data_dir, context.profile_dir, context.settings_path))
         paths.extend(context.backup_bases)
-        # Implicit legacy contexts intentionally do not decode backup targets.
-        if not context.managed:
-            for raw in context.settings_document.get("backup", {}).get("targets", ()):
-                path = Path(raw)
-                paths.append(checked_path(path if path.is_absolute() else source.repository / path))
     return paths
 
 
@@ -155,7 +151,8 @@ def control_deployment(root, source_root, scratch_root, *, authorized=False):
     _within(control, scratch_root)
     if overlaps(control, source_root):
         raise VerificationError("candidate control binding overlaps source")
-    return SimpleNamespace(control_dir=control, timeouts=Timeouts(stop=3600, ready=3600, announce=300))
+    return SimpleNamespace(control_dir=control, deployment_id=record["deployment_id"],
+                           timeouts=Timeouts(stop=3600, ready=3600, announce=300))
 
 
 @dataclass(frozen=True)
@@ -243,7 +240,7 @@ def load_candidate(root, source_root, scratch_root, *, authorized=False):
             raise VerificationError("candidate contains launch evidence without a test-only binding")
     for path in paths:
         _within(path, scratch_root)
-    _backup_options(True)
+    reject_backup_environment()
     candidate = CandidateDeployment(declared, source_root, scratch_root)
     record_path = root / ".native-acceptance.json"
     if record_path.exists() and read_json(record_path) != _control_record(candidate):
@@ -256,9 +253,11 @@ def _capture(context, generation, argv):
                "runtime.lock.json": context.runtime_lock_path.read_bytes(),
                "config.lock.json": context.config_lock_path.read_bytes(),
                "settings.json": context.settings_path.read_bytes(),
-               "catalog.json": _json_bytes({"deployment_id": context.deployment_id,
+               "catalog.json": _json_bytes({"schema_version": 2, "deployment_id": context.deployment_id,
                                              "instance_id": context.instance_id,
-                                             "instance": dict(context.catalog_instance)})}
+                                             "instance": dict(context.catalog_instance),
+                                             "backup": policy_document(context.backup_policy),
+                                             "backup_resolved_targets": [str(base) for base in context.backup_bases]})}
     for path in context.config_dir.rglob("*"):
         if path.is_file():
             sources["config/" + path.relative_to(context.config_dir).as_posix()] = path.read_bytes()
@@ -271,6 +270,11 @@ class CandidateServices(Services):
 
     def __init__(self, deployment):
         self.deployment = deployment
+
+    def cold_backup_enabled(self, context):
+        # Native acceptance always observes a fresh copy; declared production
+        # startup skipping/interval and retention are explicitly unapplied.
+        return True
 
     def prepare(self, deployment, instance, world, owned=None, *, execute_java=True):
         fresh = deployment.reload()
@@ -308,8 +312,23 @@ class CandidateServices(Services):
         protect(destination)
 
     def validate_snapshot(self, prepared):
-        self.deployment.reload()
-        _backup_options(True)
+        fresh = self.deployment.reload()
+        reject_backup_environment()
+        original = prepared.context
+        current = fresh.select(original.instance_id, for_start=False)
+        source = load_deployment(self.deployment.source_root)
+        # Captured outgoing data may use its original policy after a policy-only
+        # edit. Never let an old destination turn into a newly protected path.
+        fields = ("deployment_id", "catalog_path", "control_dir", "catalog_instance", "entry",
+                  "timeouts", "data_dir", "protected_paths", "catalog_layout")
+        if any(getattr(current, name) != getattr(original, name) for name in fields):
+            raise VerificationError("candidate topology changed after capture")
+        for base in original.backup_bases:
+            _within(base, self.deployment.scratch_root)
+            if any(overlaps(base, protected) for protected in current.protected_paths):
+                raise VerificationError("captured backup base overlaps current candidate protected paths")
+            if any(overlaps(base, protected) for protected in _source_paths(source)):
+                raise VerificationError("captured backup base overlaps current source deployment")
         _collect_data(prepared.context.data_dir)
         for base in prepared.context.backup_bases:
             namespace = checked_path(base / prepared.context.instance_id)
@@ -328,38 +347,57 @@ class CandidateServices(Services):
         self.validate_snapshot(prepared)
         files, directories = _collect_data(prepared.context.data_dir)
         results = []
-        for base in prepared.context.backup_bases:
-            namespace = base / prepared.context.instance_id
-            with Lease(base / f".{prepared.context.instance_id}.candidate.lock"):
-                self.validate_snapshot(prepared)
-                private_directory(namespace)
-                marker = namespace / "CANDIDATE-OWNER.json"
-                atomic_json(marker, {"kind": LABEL, "deployment_id": prepared.context.deployment_id,
-                                     "instance_id": prepared.context.instance_id})
-                protect(marker)
-                destination = private_directory(namespace / ("candidate-" + str(uuid.uuid4())))
-                for name in sorted(directories):
-                    private_directory(destination / "data" / name)
-                manifest = {}
-                for prefix, entries in (("data", ((name, path.read_bytes()) for name, path in files.items())),
-                                        ("provenance", prepared.provenance.files)):
-                    for name, payload in entries:
-                        path = destination / prefix / name
-                        private_directory(path.parent)
-                        _write_new(path, payload)
-                        digest = hashlib.sha256(payload).hexdigest()
-                        if fingerprint(path) != digest:
-                            raise VerificationError("candidate snapshot verification failed")
-                        manifest[f"{prefix}/{name}"] = digest
-                _write_new(destination / "candidate-snapshot.json", _json_bytes({
-                    "kind": LABEL, "production_snapshot": False, "generation": prepared.generation,
-                    "deployment_id": prepared.context.deployment_id, "instance_id": prepared.context.instance_id,
-                    "implementation_revision": prepared.provenance.implementation_revision,
-                    "argv": list(prepared.provenance.argv), "world": prepared.context.world, "sha256": manifest}))
-                _write_new(destination / "COMPLETE", b"candidate-only; not production admission or snapshot evidence\n")
-                results.append(str(destination))
+        failures = []
+        primary_failed = False
+        for index, base in enumerate(prepared.context.backup_bases):
+            # Recheck isolation/topology before each destination. Safety failure
+            # is never downgraded to an optional mirror I/O warning.
+            self.validate_snapshot(prepared)
+            try:
+                results.append(self._copy_snapshot(prepared, base, files, directories))
+            except (OSError, ProcessSafetyError, VerificationError) as error:
+                failures.append(f"{base}: {error}")
+                primary_failed = primary_failed or index == 0
+        if failures:
+            detail = "; ".join(failures)
+            if primary_failed or prepared.context.backup_policy.require_all:
+                raise VerificationError("candidate snapshot failed: " + detail)
+            print("WARN: optional candidate snapshot mirror failed: " + detail, file=sys.stderr)
         return results
 
+    def _copy_snapshot(self, prepared, base, files, directories):
+        namespace = base / prepared.context.instance_id
+        with Lease(base / f".{prepared.context.instance_id}.candidate.lock"):
+            self.validate_snapshot(prepared)
+            private_directory(namespace)
+            marker = namespace / "CANDIDATE-OWNER.json"
+            atomic_json(marker, {"kind": LABEL, "deployment_id": prepared.context.deployment_id,
+                                 "instance_id": prepared.context.instance_id})
+            protect(marker)
+            destination = private_directory(namespace / ("candidate-" + str(uuid.uuid4())))
+            for name in sorted(directories):
+                private_directory(destination / "data" / name)
+            manifest = {}
+            for prefix, entries in (("data", ((name, path.read_bytes()) for name, path in files.items())),
+                                    ("provenance", prepared.provenance.files)):
+                for name, payload in entries:
+                    path = destination / prefix / name
+                    private_directory(path.parent)
+                    _write_new(path, payload)
+                    digest = hashlib.sha256(payload).hexdigest()
+                    if fingerprint(path) != digest:
+                        raise VerificationError("candidate snapshot verification failed")
+                    manifest[f"{prefix}/{name}"] = digest
+            _write_new(destination / "candidate-snapshot.json", _json_bytes({
+                "kind": LABEL, "production_snapshot": False, "generation": prepared.generation,
+                "deployment_id": prepared.context.deployment_id, "instance_id": prepared.context.instance_id,
+                "declared_backup_policy": policy_document(prepared.context.backup_policy),
+                "policy_application": {"always_fresh": True, "retention_applied": False,
+                                       "cold_start_applied": False},
+                "implementation_revision": prepared.provenance.implementation_revision,
+                "argv": list(prepared.provenance.argv), "world": prepared.context.world, "sha256": manifest}))
+            _write_new(destination / "COMPLETE", b"candidate-only; not production admission or snapshot evidence\n")
+            return str(destination)
 
 class AcceptanceOwner(Owner):
     def __init__(self, deployment, services=None):

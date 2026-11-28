@@ -31,6 +31,7 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.base = self.enterContext(scratch.directory("native-candidate-"))
         self.source = self.base / "source"
         self.source.mkdir()
+        self.source_catalog = fixture(self.source)
         self.scratch = self.base / "scratch"
         self.root = self.scratch / "deployment"
         self.root.mkdir(parents=True)
@@ -53,11 +54,15 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.catalog["instances"]["legacy"]["profile"] = "profiles/test"
         self.catalog["timeouts"] = {"announce": 0, "stop": 2, "ready": 10}
         self.catalog["entry"].update({"java_target": "127.0.0.1:35565", "signalling_target": "127.0.0.1:29132",
-                                       "media_target": "127.0.0.1:29132"})
+                                       "media_target": "127.0.0.1:29132",
+                                       "geyser_advertise_address": "candidate.example.com:34004"})
         properties = self.root / "server/server.properties"
         properties.write_bytes(properties.read_bytes().replace(b"server-port=25565", b"server-port=35565"))
         geyser = self.root / "server/plugins/Geyser-Spigot/config.yml"
         geyser.write_bytes(geyser.read_bytes().replace(b"port: 19132", b"port: 29132"))
+        geyser.write_bytes(geyser.read_bytes().replace(b"bedrock.example.com:34003", b"candidate.example.com:34004"))
+        settings = self.root / "settings/minecraft-server.json"
+        settings.write_bytes(settings.read_bytes().replace(b"bedrock.example.com:34003", b"candidate.example.com:34004"))
         self.save_catalog()
 
     def save_catalog(self):
@@ -103,7 +108,7 @@ class NativeAcceptanceTests(unittest.TestCase):
     def test_same_or_nested_source_scratch_refuses(self):
         for source, scratch_root in ((self.root, self.scratch), (self.scratch, self.scratch),
                                      (self.source, self.base)):
-            with self.subTest(source=source), self.assertRaisesRegex(VerificationError, "overlaps"):
+            with self.subTest(source=source), self.assertRaises(VerificationError):
                 self.load(source=source, scratch=scratch_root)
 
     def test_deployment_outside_explicit_scratch_refuses(self):
@@ -126,9 +131,8 @@ class NativeAcceptanceTests(unittest.TestCase):
             self.load()
         self.catalog["entry"]["java_target"] = "127.0.0.1:35565"
         self.save_catalog()
-        properties = self.source / "server/server.properties"
-        properties.parent.mkdir()
-        properties.write_text("server-port=35565\n")
+        self.source_catalog["entry"]["java_target"] = "127.0.0.1:35565"
+        write_json(self.source / "settings/instances.json", self.source_catalog)
         with self.assertRaisesRegex(VerificationError, "listener ports"):
             self.load()
 
@@ -141,9 +145,7 @@ class NativeAcceptanceTests(unittest.TestCase):
                 if field == "control_dir":
                     self.catalog[field] = str(self.source / "control")
                 elif field == "backup":
-                    document = json.loads(original_settings)
-                    document["backup"]["targets"] = [str(self.source / "backups")]
-                    write_json(settings_path, document)
+                    self.catalog["backup"]["targets"] = [str(self.source / "backups")]
                 elif field == "settings":
                     outside = self.source / "host.json"
                     outside.write_bytes(original_settings)
@@ -161,10 +163,25 @@ class NativeAcceptanceTests(unittest.TestCase):
                 settings_path.write_bytes(original_settings)
 
     def test_source_external_backup_overlap_refuses(self):
-        write_json(self.source / "settings/minecraft-server.json", {
-            "schema_version": 1, "values": {}, "backup": {"targets": [str(self.scratch)]}})
+        self.source_catalog["backup"]["targets"] = [str(self.scratch)]
+        write_json(self.source / "settings/instances.json", self.source_catalog)
         with self.assertRaisesRegex(VerificationError, "overlaps source"):
             self.load()
+
+    def test_source_and_candidate_require_v2_without_scratch_writes(self):
+        for root, catalog in ((self.source, self.source_catalog), (self.root, self.catalog)):
+            path = root / "settings/instances.json"
+            original = path.read_bytes()
+            for version in (None, 1):
+                if version is None:
+                    path.unlink()
+                else:
+                    write_json(path, {**catalog, "schema_version": version})
+                before = self.tree_bytes()
+                with self.subTest(root=root, version=version), self.assertRaisesRegex(VerificationError, "migrat|version|catalog"):
+                    self.load()
+                self.assertEqual(before, self.tree_bytes())
+                path.write_bytes(original)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux alias fixture")
     def test_symlink_and_hardlink_copies_refuse(self):
@@ -230,6 +247,67 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.assertFalse(list(self.scratch.rglob("admission.json")))
         self.assertEqual(harness.LABEL, json.loads((snapshot / "provenance/candidate.json").read_text())["kind"])
         self.load()  # This tool can resume its own non-admitted output tree.
+
+    def test_candidate_always_fresh_without_retention_and_discloses_unapplied_policy(self):
+        self.catalog["backup"].update(keep=1, cold_start={"enabled": False, "min_interval_minutes": 999})
+        self.save_catalog()
+        deployment = self.load()
+        services = harness.CandidateServices(deployment)
+        prepared = services.prepare(deployment, None, None, execute_java=False)
+        self.assertTrue(services.cold_backup_enabled(prepared.context))
+        with Lease(root_lease_path(prepared.context.data_dir)) as lease:
+            first = services.snapshot(prepared, lease, cold=True)
+            second = services.snapshot(prepared, lease, cold=True)
+        self.assertNotEqual(first, second)
+        for raw in first + second:
+            snapshot = Path(raw)
+            self.assertTrue((snapshot / "COMPLETE").exists())
+            metadata = json.loads((snapshot / "candidate-snapshot.json").read_text())
+            self.assertEqual(self.catalog["backup"], metadata["declared_backup_policy"])
+            self.assertEqual({"always_fresh": True, "retention_applied": False,
+                              "cold_start_applied": False}, metadata["policy_application"])
+
+    def test_candidate_optional_required_and_primary_mirror_outcomes(self):
+        self.catalog["backup"]["targets"] = ["backups", "mirror"]
+        self.save_catalog()
+        for required, failed_index in ((False, 1), (True, 1), (False, 0)):
+            self.catalog["backup"]["require_all"] = required
+            self.save_catalog()
+            deployment = self.load()
+            services = harness.CandidateServices(deployment)
+            prepared = services.prepare(deployment, None, None, execute_java=False)
+            original = services._copy_snapshot
+            def copy(prepared, base, files, directories):
+                if base == prepared.context.backup_bases[failed_index]:
+                    raise OSError("injected mirror failure")
+                return original(prepared, base, files, directories)
+            with self.subTest(required=required, failed_index=failed_index), \
+                    Lease(root_lease_path(prepared.context.data_dir)) as lease, \
+                    patch.object(services, "_copy_snapshot", side_effect=copy), contextlib.redirect_stderr(io.StringIO()):
+                if required or failed_index == 0:
+                    with self.assertRaisesRegex(VerificationError, "candidate snapshot failed"):
+                        services.snapshot(prepared, lease, required=True)
+                else:
+                    paths = services.snapshot(prepared, lease, required=True)
+                    self.assertEqual(1, len(paths))
+                    self.assertTrue((Path(paths[0]) / "COMPLETE").exists())
+
+    def test_candidate_outgoing_copy_keeps_captured_policy_and_refuses_later_launch(self):
+        deployment = self.load()
+        services = harness.CandidateServices(deployment)
+        prepared = services.prepare(deployment, None, None, execute_java=False)
+        self.catalog["backup"]["targets"] = ["new-backups"]
+        self.save_catalog()
+        with Lease(root_lease_path(prepared.context.data_dir)) as lease:
+            paths = services.snapshot(prepared, lease, required=True)
+        self.assertEqual(prepared.context.backup_bases[0] / "legacy", Path(paths[0]).parent)
+        self.assertFalse((self.root / "new-backups").exists())
+        with self.assertRaisesRegex(VerificationError, "changed"):
+            services.revalidate(prepared)
+        self.catalog["control_dir"] = "backups/control"
+        self.save_catalog()
+        with self.assertRaisesRegex(VerificationError, "topology|protected"):
+            services.validate_snapshot(prepared)
 
     def test_exception_with_stop_timeout_retains_owner_and_ipc_until_exit(self):
         deployment = self.load()

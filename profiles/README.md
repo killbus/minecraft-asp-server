@@ -45,15 +45,18 @@ or matching artifact checksum does not prove version compatibility.
 `settings/instances.example.json` illustrates the catalog, not a deployable host
 configuration. Choose a new stable deployment UUID for an unrelated deployment,
 set its real Java executable and public address, and prepare separate host
-settings with `backup.targets` for every instance. Related checkouts share the
+settings containing values/resource_packs for every instance, and one complete
+backup policy in catalog v2. Related checkouts share the
 same UUID and control directory. Never copy the example UUID to unrelated hosts.
-Catalog profiles share public entry targets, and currently use the admitted
-direct-Paper/NetherNet forwarding and authentication contract. Schema rejection
-never falls back to the implicit legacy configuration.
+Catalog profiles share public entry targets and use the admitted direct-Paper/
+NetherNet forwarding/authentication contract. Missing, malformed and v1 catalogs
+refuse with migration guidance; there is no implicit operating fallback.
 
-Missing catalog retains the legacy first-boot path and does not need admission.
-An explicit `--world` always requires an existing native `level.dat`. Catalog
-starts require prepared native saves even when the world is selected implicitly
+Every server requires an explicit v2 catalog, including the root adapter.
+Offline preparation/adoption can precede admission, but startup and snapshot
+capture keep their admission/source requirements. Stop and back up with the
+previous release before migrating. An explicit `--world` requires an existing
+native `level.dat`. Starts require prepared native saves even when selected
 from `server.properties`; selection never upgrades, imports or downgrades saves.
 
 All catalog paths resolve from the deployment root. IDs use lowercase ASCII

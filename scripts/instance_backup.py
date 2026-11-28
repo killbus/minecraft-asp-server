@@ -2,7 +2,7 @@
 
 This module never acquires the instance lease again, discovers processes, stops
 servers, or reads environment credentials. Namespace leases protect the separate
-backup disks. Legacy flat snapshots remain the legacy wrappers' responsibility.
+backup disks. Historical snapshots are handled only by legacy_backup.py.
 """
 
 from contextlib import ExitStack
@@ -19,7 +19,9 @@ import time
 from typing import Callable, Mapping, Sequence
 from uuid import UUID
 
-from backup_settings import validate_tree, WINDOWS_DEVICE
+from safe_paths import validate_tree, WINDOWS_DEVICE
+from backup_policy import (BackupPolicy, decode_backup_policy, policy_document,
+                           reject_backup_environment, snapshot_options, validate_recorded_bases)
 from instance_context import checked_path, overlaps
 from instance_private import private_directory, protect
 from instance_process import Lease, ProcessSafetyError, atomic_json
@@ -63,6 +65,10 @@ class SnapshotRequest:
     backup_bases: tuple[Path, ...]
     protected_paths: tuple[Path, ...]
     provenance: CapturedProvenance
+    policy: BackupPolicy
+    operation: str = "manual"
+    context: object | None = None
+    source_check: Callable | None = None
 
 
 @dataclass(frozen=True)
@@ -104,7 +110,7 @@ def _read_json(path):
 
 def _read_file(path):
     path = checked_path(path, directory=False)
-    if not stat.S_ISREG(path.stat().st_mode):
+    if not stat.S_ISREG(path.stat().st_mode) or path.stat().st_nlink != 1:
         raise VerificationError(f"snapshot source must be a regular file: {path}")
     return path.read_bytes()
 
@@ -119,7 +125,7 @@ def _relative(name):
 
 def _identities(deployment_id, instance_id):
     try:
-        valid_uuid = str(UUID(deployment_id)) == deployment_id
+        valid_uuid = str(UUID(deployment_id)) == deployment_id and UUID(deployment_id).int != 0
     except (ValueError, TypeError, AttributeError):
         valid_uuid = False
     if not valid_uuid:
@@ -136,8 +142,9 @@ def capture_provenance(*, sources: Mapping[str, Path | bytes], generation: str |
 
     ``sources`` names are relative to provenance/: profile.json, admission.json,
     runtime.lock.json, config.lock.json, settings.json, and config/<template>.
-    ``catalog_mapping`` contains only schema_version, deployment_id, instance_id,
-    instance, and optional entry; never pass the full host catalog or IPC state.
+    ``catalog_mapping`` contains schema_version, deployment_id, instance_id,
+    instance, backup, backup_resolved_targets and optional entry; never pass the
+    full host catalog or IPC state.
     """
     if generation is None:
         if offline_verifier is None:
@@ -152,24 +159,7 @@ def capture_provenance(*, sources: Mapping[str, Path | bytes], generation: str |
         raise VerificationError("provenance requires an implementation revision")
     if not argv or any(not isinstance(arg, str) or "\x00" in arg for arg in argv):
         raise VerificationError("provenance argv must contain literal strings")
-    required = {"schema_version", "deployment_id", "instance_id", "instance"}
-    if not required <= catalog_mapping.keys() or catalog_mapping.keys() - required - {"entry"}:
-        raise VerificationError("capture only the selected catalog mapping, without IPC or other instances")
-    _identities(catalog_mapping["deployment_id"], catalog_mapping["instance_id"])
-    if type(catalog_mapping["schema_version"]) is not int or catalog_mapping["schema_version"] != 1:
-        raise VerificationError("selected catalog mapping schema_version must be 1")
-    instance = catalog_mapping["instance"]
-    if not isinstance(instance, dict) or set(instance) != {"profile", "directory", "settings", "java"}:
-        raise VerificationError("selected catalog instance must contain only profile/directory/settings/java")
-    if any(not isinstance(value, str) for value in instance.values()):
-        raise VerificationError("selected catalog instance fields must be strings")
-    if "entry" in catalog_mapping:
-        entry = catalog_mapping["entry"]
-        if not isinstance(entry, dict) or set(entry) != {
-                "java_target", "signalling_target", "media_target", "geyser_advertise_address"}:
-            raise VerificationError("selected catalog entry has unexpected fields")
-        if any(not isinstance(value, str) for value in entry.values()):
-            raise VerificationError("selected catalog entry fields must be strings")
+    _validate_catalog_mapping(catalog_mapping)
     if not REQUIRED_SOURCES <= sources.keys():
         raise VerificationError("provenance is missing a profile, admission, lock or selected settings source")
     captured, names = [], set()
@@ -186,10 +176,40 @@ def capture_provenance(*, sources: Mapping[str, Path | bytes], generation: str |
                               tuple(captured))
 
 
+def _validate_catalog_mapping(catalog_mapping):
+    required = {"schema_version", "deployment_id", "instance_id", "instance", "backup", "backup_resolved_targets"}
+    if not isinstance(catalog_mapping, dict):
+        raise VerificationError("selected catalog mapping must be an object")
+    if not required <= catalog_mapping.keys() or catalog_mapping.keys() - required - {"entry"}:
+        raise VerificationError("capture only the selected catalog mapping, without IPC or other instances")
+    _identities(catalog_mapping["deployment_id"], catalog_mapping["instance_id"])
+    if type(catalog_mapping["schema_version"]) is not int or catalog_mapping["schema_version"] != 2:
+        raise VerificationError("selected catalog mapping schema_version must be 2")
+    policy = decode_backup_policy(catalog_mapping["backup"])
+    validate_recorded_bases(catalog_mapping["backup_resolved_targets"], policy)
+    instance = catalog_mapping["instance"]
+    if not isinstance(instance, dict) or set(instance) != {"profile", "directory", "settings", "java"}:
+        raise VerificationError("selected catalog instance must contain only profile/directory/settings/java")
+    if any(not isinstance(value, str) for value in instance.values()):
+        raise VerificationError("selected catalog instance fields must be strings")
+    if "entry" in catalog_mapping:
+        entry = catalog_mapping["entry"]
+        if not isinstance(entry, dict) or set(entry) != {
+                "java_target", "signalling_target", "media_target", "geyser_advertise_address"}:
+            raise VerificationError("selected catalog entry has unexpected fields")
+        if any(not isinstance(value, str) for value in entry.values()):
+            raise VerificationError("selected catalog entry fields must be strings")
+    return policy
+
+
 def capture_context_provenance(context, *, generation, argv, implementation_revision):
     """Capture a resolved context before launch, or verify an offline observation."""
     if context.catalog_path is None:
         raise VerificationError("catalog provenance requires an explicitly adopted instance")
+    from instance_context import validate_sources, validate_profile_bundle, validate_admission
+    validate_sources(context)
+    validate_profile_bundle(context)
+    validate_admission(context)
     sources = {"profile.json": context.profile_bytes, "admission.json": context.admission_path,
                "runtime.lock.json": context.runtime_lock_path,
                "config.lock.json": context.config_lock_path, "settings.json": context.settings_path}
@@ -205,27 +225,37 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
         if any(status != "OK" for status, _, _ in results):
             raise VerificationError("offline-observed installed runtime differs from its lock")
 
-    return capture_provenance(
+    result = capture_provenance(
         sources=sources, generation=generation, effective_save=context.world,
         argv=argv, implementation_revision=implementation_revision,
-        catalog_mapping={"schema_version": 1, "deployment_id": context.deployment_id,
+        catalog_mapping={"schema_version": 2, "deployment_id": context.deployment_id,
                          "instance_id": context.instance_id,
                          "instance": dict(context.catalog_instance),
+                         "backup": policy_document(context.backup_policy),
+                         "backup_resolved_targets": [str(path) for path in context.backup_bases],
                          "entry": {"java_target": str(context.entry.java_target),
                                    "signalling_target": str(context.entry.signalling_target),
                                    "media_target": str(context.entry.media_target),
                                    "geyser_advertise_address": context.entry.geyser_advertise_address}},
         offline_verifier=installed if generation is None else None)
+    validate_sources(context)
+    validate_profile_bundle(context)
+    validate_admission(context)
+    for name, source in sources.items():
+        if not isinstance(source, bytes) and _read_file(source) != dict(result.files)[name]:
+            raise VerificationError("provenance sources changed during capture")
+    return result
 
 
-def snapshot_request(context, provenance):
+def snapshot_request(context, provenance, *, operation="manual", source_check=None):
     """Project an already resolved catalog context; inputs are BASE destinations."""
     if context.catalog_path is None:
-        raise VerificationError("snapshot v2 requires an explicitly adopted catalog instance")
+        raise VerificationError("snapshot v3 requires an explicitly adopted catalog instance")
     if context.world is not None and context.world != provenance.effective_save:
         raise VerificationError("snapshot effective save does not match the selected context")
     return SnapshotRequest(context.deployment_id, context.instance_id, context.data_dir,
-                           tuple(context.backup_bases), tuple(context.protected_paths), provenance)
+                           tuple(context.backup_bases), tuple(context.protected_paths), provenance,
+                           context.backup_policy, operation, context, source_check)
 
 
 def _owner(request):
@@ -263,16 +293,17 @@ def validate_request(request):
     _identities(request.deployment_id, request.instance_id)
     if not isinstance(request.provenance, CapturedProvenance):
         raise VerificationError("snapshot requires captured generation or offline-observed provenance")
-    if os.environ.get("ALLOW_ONLINE") == "1":
-        raise VerificationError("catalog snapshots refuse ALLOW_ONLINE=1")
-    for name in ("BACKUP_ROOT", "BACKUP_TARGETS", "SETTINGS_DIR"):
-        if os.environ.get(name):
-            raise VerificationError(f"catalog snapshots refuse conflicting {name}; use selected settings")
+    reject_backup_environment()
+    if request.context is not None:
+        from instance_context import validate_snapshot_layout
+        validate_snapshot_layout(request.context)
+    if request.source_check is not None:
+        request.source_check()
     server = checked_path(request.server_dir)
     if not server.is_dir():
         raise VerificationError(f"snapshot instance directory does not exist: {server}")
     jar = checked_path(server / "paper-server.jar", directory=False)
-    if not stat.S_ISREG(jar.stat().st_mode):
+    if not stat.S_ISREG(jar.stat().st_mode) or jar.stat().st_nlink != 1:
         raise VerificationError("snapshot instance requires a regular paper-server.jar")
     names = set()
     for name, payload in request.provenance.files:
@@ -283,13 +314,16 @@ def validate_request(request):
     if not REQUIRED_SOURCES | {"catalog.json"} <= names:
         raise VerificationError("snapshot requires complete captured provenance")
     mapping = json.loads(dict(request.provenance.files)["catalog.json"], object_pairs_hook=unique_json_object)
+    policy = _validate_catalog_mapping(mapping)
+    if policy != request.policy or mapping["backup_resolved_targets"] != [str(path) for path in request.backup_bases]:
+        raise VerificationError("captured backup policy/targets do not match snapshot request")
     if (mapping.get("deployment_id") != request.deployment_id
             or mapping.get("instance_id") != request.instance_id):
         raise VerificationError("captured provenance belongs to a different instance/deployment")
     protected = [server, *(checked_path(path, directory=Path(path).is_dir())
                           for path in request.protected_paths)]
     if not request.backup_bases:
-        raise VerificationError("configure selected instance backup.targets before running backup")
+        raise VerificationError("configure deployment backup.targets before running backup")
     bases, namespaces = [], []
     for raw in request.backup_bases:
         raw = Path(raw)
@@ -315,7 +349,7 @@ def _collect_data(server):
 
     def add_file(path):
         path = checked_path(path, directory=False)
-        if not stat.S_ISREG(path.stat().st_mode):
+        if not stat.S_ISREG(path.stat().st_mode) or path.stat().st_nlink != 1:
             raise VerificationError(f"snapshot source must be a regular file: {path}")
         name = path.relative_to(server).as_posix()
         _relative(name)
@@ -392,7 +426,7 @@ def _write_new(path, payload):
 
 def _metadata(request, stamp):
     provenance = request.provenance
-    return {"layout_version": 2, "deployment_id": request.deployment_id,
+    return {"layout_version": 3, "deployment_id": request.deployment_id,
             "instance_id": request.instance_id, "effective_save": provenance.effective_save,
             "generation": provenance.generation, "provenance_source": provenance.source,
             "implementation_revision": provenance.implementation_revision, "created_at": stamp,
@@ -404,26 +438,39 @@ def _metadata(request, stamp):
 def _payload_files(snapshot):
     validate_tree(snapshot)
     result = {}
-    for directory, _, filenames in os.walk(snapshot, onerror=_raise):
+    aliases = set()
+    for directory, subdirectories, filenames in os.walk(snapshot, onerror=_raise):
+        for name in subdirectories + filenames:
+            relative = (Path(directory) / name).relative_to(snapshot).as_posix()
+            _relative(relative)
+            if relative.casefold() in aliases:
+                raise VerificationError("snapshot contains aliased paths")
+            aliases.add(relative.casefold())
+            if (relative not in {"data", "provenance", "snapshot.json", "manifest.sha256", "COMPLETE"}
+                    and not relative.startswith(("data/", "provenance/"))):
+                raise VerificationError("snapshot has an unexpected envelope path")
+            if name in subdirectories and relative in {"snapshot.json", "manifest.sha256", "COMPLETE"}:
+                raise VerificationError("snapshot envelope metadata must be files")
         for name in filenames:
             path = Path(directory) / name
             relative = path.relative_to(snapshot).as_posix()
             if relative not in {"manifest.sha256", "COMPLETE"}:
                 _relative(relative)
-                if not stat.S_ISREG(path.stat().st_mode):
+                if not stat.S_ISREG(path.stat().st_mode) or path.stat().st_nlink != 1:
                     raise VerificationError(f"snapshot payload is not a regular file: {path}")
                 result[relative] = path
     return result
 
 
 def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_complete=True):
-    """Validate v2 identity, exact manifest coverage and every payload digest."""
+    """Validate current identity, exact manifest coverage and policy evidence."""
     snapshot = checked_path(snapshot)
     if require_complete:
-        _read_file(snapshot / "COMPLETE")
+        if _read_file(snapshot / "COMPLETE") != b"":
+            raise VerificationError("snapshot COMPLETE marker must be empty")
     metadata = _read_json(snapshot / "snapshot.json")
-    if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 2:
-        raise VerificationError("missing or unknown snapshot layout; legacy flat restore remains separate")
+    if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 3:
+        raise VerificationError("core verifies layout 3 only; use standalone legacy_backup.py for historical snapshots")
     if set(metadata) != {"layout_version", "deployment_id", "instance_id", "effective_save",
                         "generation", "provenance_source", "implementation_revision", "created_at",
                         "argv", "source_sha256"}:
@@ -435,6 +482,8 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_c
             or not isinstance(metadata["argv"], list) or not metadata["argv"]
             or any(not isinstance(arg, str) or "\x00" in arg for arg in metadata["argv"])):
         raise VerificationError("snapshot metadata values are invalid")
+    if metadata["created_at"] != snapshot.name:
+        raise VerificationError("snapshot timestamp differs from its directory")
     generation = metadata["generation"]
     if generation is not None and (not isinstance(generation, str) or not generation.strip()):
         raise VerificationError("snapshot generation is invalid")
@@ -475,6 +524,12 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_c
             raise VerificationError("unknown snapshot provenance source")
         if entries.get(f"provenance/{name}") != digest:
             raise VerificationError(f"snapshot provenance digest mismatch: {name}")
+    if {name.removeprefix("provenance/") for name in entries if name.startswith("provenance/")} != set(sources):
+        raise VerificationError("snapshot provenance source set differs from metadata")
+    mapping = _read_json(snapshot / "provenance/catalog.json")
+    _validate_catalog_mapping(mapping)
+    if any(mapping[name] != metadata[name] for name in ("deployment_id", "instance_id")):
+        raise VerificationError("snapshot catalog provenance identity mismatch")
     return metadata
 
 
@@ -516,15 +571,22 @@ def _copy_target(request, namespace, stamp, files, directories):
         _write_new(snapshot / "manifest.sha256", manifest.encode("utf-8"))
         verify_snapshot(snapshot, deployment_id=request.deployment_id,
                         instance_id=request.instance_id, require_complete=False)
+        validate_request(request)
         _write_new(snapshot / "COMPLETE", b"")
         return snapshot
     except (OSError, ProcessSafetyError, VerificationError, ValueError):
         # Never remove an unsafe/linked tree even when this operation created it.
-        _remove_snapshot(namespace, snapshot, request)
+        try:
+            _remove_snapshot(namespace, snapshot, request)
+        except (OSError, ProcessSafetyError, VerificationError, ValueError):
+            pass  # Preserve both uncertain output and the original failure.
         raise
 
 
 def _remove_snapshot(namespace, snapshot, request):
+    if request.context is not None:
+        from instance_context import validate_snapshot_layout
+        validate_snapshot_layout(request.context)
     _check_namespace(namespace, request)
     namespace, snapshot = checked_path(namespace), checked_path(snapshot)
     if snapshot.parent != namespace or not STAMP.fullmatch(snapshot.name):
@@ -544,34 +606,47 @@ def _owned_snapshots(namespace, request):
         metadata_path = checked_path(child / "snapshot.json", directory=False)
         if not metadata_path.exists():
             continue  # Unknown contents are never inferred to belong to this writer.
-        metadata = _read_json(metadata_path)
-        if metadata.get("layout_version") != 2:
+        try:
+            metadata = _read_json(metadata_path)
+        except (ValueError, UnicodeError):
+            continue
+        except VerificationError:
+            # Malformed metadata is unidentified history, never a deletion candidate.
+            _read_file(metadata_path)
+            continue
+        if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 3:
             continue
         if (metadata.get("deployment_id") != request.deployment_id
                 or metadata.get("instance_id") != request.instance_id):
-            raise VerificationError(f"snapshot identity conflicts with its namespace: {child}")
+            continue  # Foreign history never becomes a deletion candidate.
         marker = checked_path(child / "COMPLETE", directory=False)
         if marker.exists():
             verify_snapshot(child, deployment_id=request.deployment_id, instance_id=request.instance_id)
             complete.append(child)
         else:
-            partial.append(child)
+            # An abandoned partial is not verified evidence and is never pruned.
+            verify_snapshot(child, deployment_id=request.deployment_id, instance_id=request.instance_id)
     return complete, partial
 
 
-def create_snapshot(request, *, required=False, min_interval=0, keep=5, require_all=False):
-    """Copy independent mirrors and retain only owned v2 snapshots.
+def create_snapshot(request, *, required=None, min_interval=None, keep=None, require_all=None):
+    """Copy independent mirrors and retain only verified owned layout3 snapshots.
 
     The caller must hold the selected instance root lease and prove its process
-    exited. ``required=True`` is the switch gate: interval and startup skip
-    environment variables cannot suppress it. A failed primary or required
+    exited. Switch operations always require a fresh copy; nonempty retired
+    backup environment variables refuse the operation. A failed primary or required
     mirror produces result.success=False; successful copies remain available.
     Invalid paths/ownership and busy namespace leases raise before copying.
     """
-    if type(keep) is not int or keep < 1:
-        raise VerificationError("snapshot keep must be a positive integer")
-    if type(min_interval) is not int or min_interval < 0:
-        raise VerificationError("snapshot min_interval must be nonnegative integer minutes")
+    decode_backup_policy(policy_document(request.policy))
+    expected = snapshot_options(request.policy, request.operation)
+    if request.operation == "cold" and not request.policy.cold_enabled:
+        raise VerificationError("cold-start backup is disabled by captured policy")
+    supplied = {"required": required, "min_interval": min_interval, "keep": keep, "require_all": require_all}
+    for name, value in supplied.items():
+        if value is not None and (type(value) is not type(expected[name]) or value != expected[name]):
+            raise VerificationError(f"snapshot {name} differs from captured policy/operation")
+    required, min_interval, keep, require_all = (expected[name] for name in supplied)
     namespaces = validate_request(request)
     files, directories = _collect_data(checked_path(request.server_dir))
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -598,9 +673,12 @@ def create_snapshot(request, *, required=False, min_interval=0, keep=5, require_
         paths, failures = [], list(unavailable.values())
         for namespace, (complete, partial) in inventories.items():
             try:
+                validate_request(request)
                 snapshot = _copy_target(request, namespace, stamp, files, directories)
                 paths.append(snapshot)
-                for old in sorted([snapshot, *complete], reverse=True)[keep:] + partial:
+                validate_request(request)
+                for old in sorted([snapshot, *complete], reverse=True)[keep:]:
+                    verify_snapshot(old, deployment_id=request.deployment_id, instance_id=request.instance_id)
                     _remove_snapshot(namespace, old, request)
             except (OSError, ProcessSafetyError, VerificationError, ValueError) as error:
                 failures.append(TargetFailure(namespace, str(error)))

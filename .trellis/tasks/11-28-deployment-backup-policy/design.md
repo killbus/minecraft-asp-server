@@ -1,8 +1,10 @@
 # Deployment backup policy and migration design
 
-Status: independent re-review PASS; ready for user design approval. Planning
-only; executable specs and product code retain current behavior until approved
-implementation. See research/design-review.md for findings and final verdict.
+Status: design re-review PASS and user implementation approval received. The
+implementation and executable specs now follow this design; independent code
+review and Linux verification pass. Windows/native acceptance remains pending.
+See research/design-review.md, research/implementation-review.md and
+research/verification.md.
 
 ## 1. One deployment model
 

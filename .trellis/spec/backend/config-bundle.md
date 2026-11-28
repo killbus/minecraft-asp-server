@@ -2,8 +2,11 @@
 
 See [instance-lifecycle.md](instance-lifecycle.md) for selected per-instance
 settings and canonical-root leases. Actual apply now takes an offline lease;
-read-only check/dry-run retain their no-write behavior. Registered raw roots
-must use their declared bundle/settings. The rendering grammar below remains.
+read-only check/dry-run retain their no-write behavior and may inspect generic
+artifacts. Every mutating raw root must match a v2 declaration and its selected
+bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
+Offline preparation does not require admission or installed runtime; startup
+and current backup enforce separate evidence gates. Rendering grammar follows.
 
 > Executable contract for tracking `server/` configuration as source and
 > applying it to a host.
@@ -66,7 +69,7 @@ Manifest shape:
 `path` is server-relative POSIX. `sha256` describes the template as
 committed, placeholders and all. `default` is optional.
 
-Settings shape, also optional:
+Instance settings shape (required by catalog instances; optional for generic read-only rendering):
 
 ```json
 {
@@ -78,28 +81,25 @@ Settings shape, also optional:
   "resource_packs": {
     "default": null,
     "worlds": {}
-  },
-  "backup": {
-    "targets": ["backups"]
   }
 }
 ```
 
-A settings file holds per-host coordinates: public values that differ between
-hosts. It is named after the host and passed explicitly with `--settings`;
-the renderer never discovers host settings implicitly. Direct launchers read
-fixed `settings/minecraft-server.json` for its optional `resource_packs` section,
-as specified in `single-world-start.md`. `scripts/host_settings.py` owns common
-JSON/schema validation and raw value/reference validation for all consumers.
-Only the renderer resolves `values` env references. Startup must not require
-unrelated deployment secrets. Other renderer filenames are not startup inputs.
-Backup also reads the fixed host file and consumes only `backup.targets` without
-resolving credentials. Shared decoding checks backup shape and path-string syntax;
-only the backup consumer performs destination filesystem checks. Rendering or
-pack selection must not require backup disks to be accessible.
-Host coordinates live outside `config/`, because
-`config/` is a byte-for-byte mirror of `server/` and a settings file has no
-destination path.
+Each catalog instance declares its settings path. The renderer receives that
+exact path explicitly with `--settings`; startup reads the selected instance's
+optional `resource_packs`, not a fixed global filename. `host_settings.py` owns
+common strict JSON/schema and raw value/reference validation. `values` names
+are template placeholders, not implicitly environment variables. Only `env:NAME`
+reads the environment during rendering. Startup/backup do not resolve unrelated
+credentials. Catalog `entry` is the shared endpoint constraint; it does not inject
+values. GEYSER_ADVERTISE_ADDRESS appears in both intentionally; installed native
+configuration is checked against entry at preflight.
+
+Backup policy belongs only to catalog2. The shared settings decoder rejects
+the retired backup member for every consumer. Settings decoding does not probe
+backup disks; operational writers validate the complete declared deployment.
+Host coordinates live outside `config/`, because `config/` mirrors native
+configuration and a settings file has no destination path.
 
 Git tracks `settings/<host>.example.json` only. `settings/<host>.json` is
 gitignored, so `git pull` on a host never has to merge a coordinate the
@@ -108,15 +108,11 @@ deployment. That untracked-ness makes the file instance state: it is part of
 the server snapshot described in `docs/SINGLE-WORLD-SOP.md`, and that
 snapshot's copy is restored only onto the host it came from.
 
-The file requires `schema_version` and `values`, with optional `resource_packs`
-and `backup`.
+The file requires `schema_version` and `values`, with optional `resource_packs`.
+The old `backup` member is rejected with migration guidance.
 No other keys are accepted. `resource_packs` has exactly `default` and `worlds`;
 each descriptor is null or exactly `{url, sha1}`, with a valid public HTTPS or
 loopback HTTP URL and 40-hex SHA-1. See the startup spec for selection semantics.
-`backup` has exactly `targets`, a nonempty array of nonblank literal path strings
-without controls or template/environment references. Relative targets are
-repository-root-relative. Absence is compatible with rendering/startup but
-refused by backup execution. See the snapshot contract for target safety.
 `values` keys
 are placeholder names, not paths. A key no template declares is refused, so a
 typo cannot sit silent. A credential is never a literal: it is written
@@ -208,10 +204,11 @@ difference, `2` = refused, nothing written. Errors go to stderr as
 | Settings file absent or unreadable | `ERROR: cannot read settings ...`, exit 2 |
 | Settings JSON is malformed or a key repeats | `ERROR: settings are not valid JSON ...`, exit 2 |
 | Settings lack `schema_version: 1` or a `values` object | `ERROR: settings must ...`, exit 2 |
-| Settings hold a key other than `schema_version`/`values`/`resource_packs`/`backup` | `ERROR: settings hold an unknown key ...`, exit 2 |
+| Settings hold a key other than `schema_version`/`values`/`resource_packs` | `ERROR: settings hold an unknown key ...`, exit 2 |
 | Invalid resource_packs section | Refuse before rendering/writing |
-| Invalid backup section | Refuse before rendering/writing |
-| Valid backup section | Render values without consuming or inspecting destinations |
+| Any instance-settings backup section | Refuse; move complete policy to catalog2 |
+| Missing/v1 catalog or undeclared mutating root | Refuse before writes |
+| Exact declared unmarked root, no admission yet | Offline preparation allowed under canonical lease |
 | resource_packs exists, PACK_URL omitted or set by host/environment | Render empty canonical native pack |
 | resource_packs exists, nonempty explicit --set PACK_URL | Refuse conflicting ownership |
 | Settings value is blank other than exact empty `PACK_URL`, or holds `${` | `ERROR: settings value ...`, exit 2 |
@@ -277,11 +274,12 @@ difference, `2` = refused, nothing written. Errors go to stderr as
 - policy clears native PACK_URL even if omitted or populated in values/env;
   unused legacy env reference is not resolved; conflicting CLI override refused
 - unknown/malformed resource_packs fields refused consistently by both consumers
-- backup shape rejected consistently; valid backup targets remain inert during
-  rendering and pack selection, including an unavailable destination disk
+- retired instance-settings backup rejected consistently by every consumer
+- raw mutations require exact v2 declaration/settings/profile under lease; no
+  registration/admission required for preparation, no unmarked-root escape
 - named-save manifest injection and native save/configuration root collision refusal
-- backup snapshots `settings/*.json`, omits `*.example.json`, and lists the
-  copied file in `MANIFEST.txt`
+- current snapshots capture selected settings plus catalog policy as hashed
+  layout3 provenance, independent of environment credential resolution
 
 ### 7. Wrong vs Correct
 
@@ -300,6 +298,8 @@ git add settings/minecraft-server.json
 Correct:
 
 ```text
+# Stop and back up with the prior release before a catalog migration.
+# Prepare catalog2 with exact declared root/settings first; see INSTANCE-SOP.
 git pull
 [ -f settings/minecraft-server.json ] || cp settings/minecraft-server.example.json settings/minecraft-server.json
 # edit the coordinates; the file stays untracked and lands in the next snapshot

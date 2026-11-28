@@ -6,12 +6,14 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 from pathlib import Path
 import sys
 import unittest
 from unittest.mock import patch
 
 from tests import scratch
+from tests.test_instance_context import declare
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -34,6 +36,8 @@ class ApplyConfigTests(unittest.TestCase):
         self.server.mkdir()
         self.lock_path = self.directory / "config.lock.json"
         self.settings_path = self.directory / "settings.json"
+        declare(self.directory, settings=self.settings_path)
+        self.enterContext(patch("instance_guard.__file__", str(self.directory / "scripts/instance_guard.py")))
         self.files = []
         self.environment = patch.dict(os.environ)
         self.environment.start()
@@ -74,6 +78,8 @@ class ApplyConfigTests(unittest.TestCase):
         )
 
     def run_tool(self, *args):
+        if "--settings" not in args:
+            args = ("--settings", str(self.settings_path), *args)
         output, errors = io.StringIO(), io.StringIO()
         with redirect_stdout(output), redirect_stderr(errors):
             code = apply_config.main(
@@ -320,6 +326,8 @@ class ApplyConfigTests(unittest.TestCase):
         for origin in ("settings", "cli", "environment"):
             with self.subTest(origin=origin):
                 self.save_settings({"PACK_URL": "" if origin == "settings" else "https://host/a.zip"})
+                if origin == "environment":
+                    self.save_settings({})
                 os.environ["PACK_URL"] = "" if origin == "environment" else "https://env/a.zip"
                 arguments = [] if origin == "environment" else ["--settings", str(self.settings_path)]
                 if origin == "cli":
@@ -364,9 +372,8 @@ class ApplyConfigTests(unittest.TestCase):
     def test_settings_file_that_is_absent_is_refused(self):
         self.add("server.properties", b"port=1\n")
         self.save()
-        self.assert_refused(
-            "cannot read settings", "--settings", str(self.directory / "nope.json")
-        )
+        self.settings_path.unlink()
+        self.assert_refused("cannot read settings", "--settings", str(self.settings_path))
 
     def test_settings_unknown_top_level_key_is_refused(self):
         self.add("server.properties", b"url=${PACK_URL}\n", [{"name": "PACK_URL"}])
@@ -708,14 +715,22 @@ class RepositoryConfigTests(unittest.TestCase):
                             "MANAGEMENT_SERVER_SECRET": "env:MANAGEMENT_SERVER_SECRET",
                         },
                         "resource_packs": {"default": None, "worlds": {}},
-                        "backup": {"targets": ["unavailable-backup-mount/snapshots"]},
                     }
                 ),
                 encoding="utf-8",
             )
             original_settings = settings.read_bytes()
+            shutil.copytree(self.repository / "config", temporary / "config")
+            shutil.copyfile(self.repository / "config.lock.json", temporary / "config.lock.json")
+            declare(temporary, settings=settings)
+            from instance_context import load_deployment
+            from instance_guard import bind_identity
+            from instance_process import Lease, root_lease_path
+            with Lease(root_lease_path(server)):
+                bind_identity(load_deployment(temporary).select(for_start=False))
             with patch.dict(os.environ, {"MANAGEMENT_SERVER_SECRET": "fixture-secret"}):
-                arguments = ["--server-dir", str(server), "--settings", str(settings)]
+                arguments = ["--server-dir", str(server), "--settings", str(settings),
+                             "--config-dir", str(temporary / "config"), "--lock", str(temporary / "config.lock.json")]
                 code, _, errors = self.run_tool(*arguments)
                 self.assertEqual(0, code, errors)
                 code, output, errors = self.run_tool(

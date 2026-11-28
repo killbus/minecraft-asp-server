@@ -37,11 +37,29 @@ def fixture(root):
     settings = {"schema_version": 1,
                 "values": {"GEYSER_ADVERTISE_ADDRESS": "bedrock.example.com:34003",
                            "MANAGEMENT_SERVER_SECRET": "env:UNSET_INSTANCE_TEST_SECRET"},
-                "resource_packs": {"default": None, "worlds": {}},
-                "backup": {"targets": ["backups"]}}
+                "resource_packs": {"default": None, "worlds": {}}}
     write_json(root / "settings/minecraft-server.json", settings)
     catalog = json.loads((ROOT / "settings/instances.example.json").read_text(encoding="utf-8"))
+    catalog["schema_version"] = 2
+    catalog["backup"] = backup_document()
     catalog["instances"]["legacy"]["java"] = str(root / "jdk/bin/java")
+    write_json(root / "settings/instances.json", catalog)
+    return catalog
+
+
+def backup_document(**changes):
+    return {"targets": ["backups"], "keep": 5, "require_all": False,
+            "cold_start": {"enabled": True, "min_interval_minutes": 60}, **changes}
+
+
+def declare(root, *, settings=None):
+    """Declare a non-started root for isolated writer/renderer fixtures."""
+    path = settings or root / "settings/minecraft-server.json"
+    if not path.exists():
+        write_json(path, {"schema_version": 1, "values": {}})
+    catalog = json.loads((ROOT / "settings/instances.example.json").read_text(encoding="utf-8"))
+    catalog.update(schema_version=2, backup=backup_document())
+    catalog["instances"]["legacy"].update(settings=str(path), java=str(root / "java"))
     write_json(root / "settings/instances.json", catalog)
     return catalog
 
@@ -69,17 +87,15 @@ class InstanceContextTests(unittest.TestCase):
     def catalog(self, document):
         write_json(self.root / "settings/instances.json", document)
 
-    def test_missing_catalog_preserves_legacy_first_boot_without_locks_settings_or_world(self):
+    def test_missing_catalog_requires_explicit_migration_without_creating_state(self):
         self.enterContext(patch.dict(os.environ, {"JAVA": "test-java"}))
-        result = context.resolve_context(self.root)
-        self.assertFalse(result.managed)
-        self.assertEqual("test-java", result.java)
-        self.assertIsNone(result.world)
-        self.assertEqual(self.root / ".tmp/startup/server.properties", result.generated_properties_path)
-        self.assertFalse(result.control_dir.exists())
-        self.assertEqual(result.deployment_id, context.load_deployment(self.root).deployment_id)
+        with self.assertRaisesRegex(VerificationError, "migrat|catalog"):
+            context.resolve_context(self.root)
+        self.assertEqual([], list(self.root.iterdir()))
 
     def test_explicit_legacy_world_requires_real_regular_marker(self):
+        fixture(self.root)
+        write_admission(self.root)
         with self.assertRaisesRegex(VerificationError, "marker"):
             context.resolve_context(self.root, world="trials")
         (self.root / "server/trials").mkdir(parents=True)
@@ -210,16 +226,14 @@ class InstanceContextTests(unittest.TestCase):
                 context.resolve_context(self.root)
 
     def test_backup_cannot_overlap_any_instance_or_settings_control_source(self):
-        fixture(self.root)
-        path = self.root / "settings/minecraft-server.json"
-        settings = json.loads(path.read_text(encoding="utf-8"))
+        catalog = fixture(self.root)
         for target in ("server/nested", "settings/sub", "var", "config", "profiles/x", ".", "backups/../server"):
-            settings["backup"]["targets"] = [target]
-            write_json(path, settings)
+            catalog["backup"]["targets"] = [target]
+            self.catalog(catalog)
             with self.subTest(target=target), self.assertRaisesRegex(VerificationError, "overlap"):
                 context.load_deployment(self.root)
-        settings["backup"]["targets"] = ["backups", "backups/nested"]
-        write_json(path, settings)
+        catalog["backup"]["targets"] = ["backups", "backups/nested"]
+        self.catalog(catalog)
         with self.assertRaisesRegex(VerificationError, "duplicate or contain"):
             context.load_deployment(self.root)
 

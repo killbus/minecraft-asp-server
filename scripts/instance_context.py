@@ -17,6 +17,7 @@ from typing import Mapping
 import uuid
 
 from host_settings import read_host_settings, require_world
+from backup_policy import BackupPolicy, decode_backup_policy
 from verify_runtime import VerificationError, fingerprint, read_lock, require_text, unique_json_object
 
 
@@ -50,7 +51,7 @@ def baseline_profile():
 
 def checked_path(path, directory=True):
     """Check lexical ancestors before canonicalization, including Windows aliases."""
-    from backup_settings import checked_path as backup_checked_path
+    from safe_paths import checked_path as backup_checked_path
 
     text = str(path)
     require_text(text, "path")
@@ -218,7 +219,7 @@ class InstanceContext:
     repository: Path
     deployment_id: str
     instance_id: str
-    catalog_path: Path | None
+    catalog_path: Path
     profile_dir: Path
     profile_path: Path | None
     profile_document: Mapping
@@ -241,8 +242,10 @@ class InstanceContext:
     backup_targets: tuple
     backup_bases: tuple
     protected_paths: tuple
-    entry: EntryContract | None
+    entry: EntryContract
     timeouts: Timeouts
+    backup_policy: BackupPolicy
+    catalog_layout: Mapping
     world: str | None = None
     explicit_world: bool = False
     admission: Admission | None = None
@@ -264,12 +267,14 @@ class InstanceContext:
 class DeploymentContext:
     repository: Path
     deployment_id: str
-    catalog_path: Path | None
+    catalog_path: Path
     default_instance: str
     control_dir: Path
-    entry: EntryContract | None
+    entry: EntryContract
     timeouts: Timeouts
     instances: Mapping
+    backup_policy: BackupPolicy
+    backup_bases: tuple
 
     def select(self, instance=None, world=None, for_start=True):
         name = _id(instance if instance is not None else self.default_instance)
@@ -281,7 +286,7 @@ class DeploymentContext:
         if not for_start:
             return replace(context, world=world, explicit_world=world is not None)
         selected = world
-        if context.managed and selected is None:
+        if selected is None:
             from select_resource_pack import read_properties
             properties = checked_path(context.data_dir / "server.properties", directory=False)
             if not properties.is_file():
@@ -289,12 +294,9 @@ class DeploymentContext:
             selected = read_properties(properties).get("level-name", "world")
         if selected is not None:
             _save_marker(context.data_dir, selected, explicit=world is not None)
-        if context.managed:
-            _validate_instance_tree(context.data_dir)
-            validate_profile_bundle(context)
-            admission = validate_admission(context)
-        else:
-            admission = None
+        _validate_instance_tree(context.data_dir)
+        validate_profile_bundle(context)
+        admission = validate_admission(context)
         return replace(context, world=selected, explicit_world=world is not None, admission=admission)
 
 
@@ -352,48 +354,57 @@ def _profile(root, value, name, raw_directory):
     return directory, path, document, payload, admission
 
 
-def _legacy(root, catalog):
-    if catalog is not None:
-        raise VerificationError(f"explicit catalog does not exist: {catalog}")
-    settings_path = checked_path(root / "settings/minecraft-server.json", directory=False)
-    settings = read_host_settings(settings_path) if settings_path.exists() else {"schema_version": 1, "values": {}}
-    profile = baseline_profile()
-    payload = canonical_json(profile)
-    identity = str(uuid.uuid5(uuid.NAMESPACE_URL, root.as_posix().casefold()))
-    control = checked_path(root / "var/instance-control")
-    data = checked_path(root / "server")
-    output = checked_path(root / ".tmp/startup/server.properties", directory=False)
-    # Legacy startup does not require accessible backup disks or even a backup policy.
-    context = InstanceContext(root, identity, "legacy", None, root, None, freeze(profile), payload,
-                              hashlib.sha256(payload).hexdigest(), root / "runtime.lock.json",
-                              root / "config.lock.json", root / "config", root / "profiles/legacy-root/admission.json",
-                              data, settings_path, freeze(settings), freeze({}),
-                              os.environ.get("JAVA") or (r"D:\Applications\Scoop\apps\temurin25-jdk\current\bin\java.exe"
-                                                       if os.name == "nt" else "java"),
-                              BASELINE_JVM_ARGS, 25, "26.2", output, control, (), (),
-                              (data, root / "settings", control, root / "config", root / "runtime.lock.json",
-                               root / "config.lock.json", root / "profiles", output.parent), None, Timeouts())
-    return DeploymentContext(root, identity, None, "legacy", control, None, Timeouts(), freeze({"legacy": context}))
-
-
-def load_deployment(root, catalog_path=None):
+def _catalog_document(root, catalog_path):
     root = checked_path(root)
-    explicit_catalog = catalog_path is not None
     catalog = _path(root, str(catalog_path or "settings/instances.json"), "catalog", directory=False)
     if not catalog.exists():
-        return _legacy(root, catalog if explicit_catalog else None)
+        raise VerificationError("settings/instances.json schema_version 2 is required; stop/backup with the prior release, then migrate the deployment offline")
     document = read_json(catalog)
-    _object(document, ("schema_version", "deployment_id", "default_instance", "control_dir", "entry", "instances"),
-            ("timeouts",), "catalog")
-    _version(document, "catalog")
+    if not isinstance(document, dict) or type(document.get("schema_version")) is not int or document["schema_version"] != 2:
+        raise VerificationError("catalog schema_version must be integer 2; stop/backup with the prior release, then migrate offline")
+    return root, catalog, document
+
+
+def _control_fields(root, document):
     try:
-        identity = str(uuid.UUID(document["deployment_id"]))
+        identity = str(uuid.UUID(document.get("deployment_id")))
         if identity != document["deployment_id"] or uuid.UUID(identity).int == 0:
             raise ValueError("use a nonzero canonical lowercase UUID")
     except (ValueError, TypeError, AttributeError) as error:
         raise VerificationError(f"deployment_id must be a stable UUID: {error}") from error
+    control = _path(root, document.get("control_dir"), "control_dir")
+    timeout_values = document.get("timeouts", {})
+    _object(timeout_values, (), ("announce", "stop", "ready"), "timeouts")
+    for key, value in timeout_values.items():
+        minimum, maximum = (0, 300) if key == "announce" else (1, 3600)
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise VerificationError(f"timeouts.{key} must be integer {minimum}..{maximum}")
+    return identity, control, Timeouts(**timeout_values)
+
+
+@dataclass(frozen=True)
+class ControlReference:
+    repository: Path
+    catalog_path: Path
+    deployment_id: str
+    control_dir: Path
+    timeouts: Timeouts
+
+
+def load_control_reference(root, catalog_path=None):
+    """Only control coordinates: damaged policy/settings must not prevent stop."""
+    root, catalog, document = _catalog_document(root, catalog_path)
+    identity, control, timeouts = _control_fields(root, document)
+    return ControlReference(root, catalog, identity, control, timeouts)
+
+
+def load_deployment(root, catalog_path=None):
+    root, catalog, document = _catalog_document(root, catalog_path)
+    _object(document, ("schema_version", "deployment_id", "default_instance", "control_dir", "entry", "instances", "backup"),
+            ("timeouts",), "catalog")
+    identity, control, timeouts = _control_fields(root, document)
+    policy = decode_backup_policy(document["backup"])
     default = _id(document["default_instance"], "default_instance")
-    control = _path(root, document["control_dir"], "control_dir")
     raw_entry = document["entry"]
     _object(raw_entry, ("java_target", "signalling_target", "media_target", "geyser_advertise_address"), label="entry")
     entry = EntryContract(*(parse_endpoint(raw_entry[name], name, local=True)
@@ -403,13 +414,6 @@ def load_deployment(root, catalog_path=None):
         raise VerificationError("Java target collides with signalling or a reserved entry listener")
     if any(endpoint.port in {25566, 25567, 25564, 8000} for endpoint in (entry.signalling_target, entry.media_target)):
         raise VerificationError("Geyser target collides with a reserved entry listener")
-    timeout_values = document.get("timeouts", {})
-    _object(timeout_values, (), ("announce", "stop", "ready"), "timeouts")
-    for key, value in timeout_values.items():
-        minimum, maximum = (0, 300) if key == "announce" else (1, 3600)
-        if type(value) is not int or not minimum <= value <= maximum:
-            raise VerificationError(f"timeouts.{key} must be integer {minimum}..{maximum}")
-    timeouts = Timeouts(**timeout_values)
     if not isinstance(document["instances"], dict) or not document["instances"]:
         raise VerificationError("instances must be a nonempty object")
     instances = {}
@@ -427,7 +431,8 @@ def load_deployment(root, catalog_path=None):
                                   profile_dir / "config.lock.json", profile_dir / "config", admission,
                                   data, settings_path, freeze(settings), freeze(declaration), java,
                                   tuple(profile["jvm_args"]), profile["java_major"], profile["minecraft_version"],
-                                  output, control, (), (), (), entry, timeouts)
+                                  output, control, (), (), (), entry, timeouts, policy,
+                                  freeze({key: value for key, value in document.items() if key != "backup"}))
         instances[name] = context
     if default not in instances:
         raise VerificationError("default_instance does not name a declared instance")
@@ -437,16 +442,11 @@ def load_deployment(root, catalog_path=None):
                                      *[context.data_dir for context in instances.values()],
                                      *[context.settings_path for context in instances.values()],
                                      *[context.config_dir for context in instances.values()]]))
-    all_bases = []
+    bases = _backup_bases(root, policy, protected)
     for name, context in instances.items():
-        bases = _backup_bases(root, context, protected)
-        for base in bases:
-            if any(overlaps(base, other) and base != other for other in all_bases):
-                raise VerificationError("backup bases across instances may be shared exactly, but must not nest or alias")
-        all_bases.extend(bases)
         namespaces = tuple(checked_path(base / name) for base in bases)
         instances[name] = replace(context, backup_bases=bases, backup_targets=namespaces, protected_paths=protected)
-    return DeploymentContext(root, identity, catalog, default, control, entry, timeouts, freeze(instances))
+    return DeploymentContext(root, identity, catalog, default, control, entry, timeouts, freeze(instances), policy, bases)
 
 
 def _validate_layout(root, catalog, control, instances):
@@ -468,12 +468,9 @@ def _validate_layout(root, catalog, control, instances):
         data_roots.append(context.data_dir)
 
 
-def _backup_bases(root, context, protected):
-    backup = context.settings_document.get("backup")
-    if backup is None:
-        raise VerificationError(f"catalog instance {context.instance_id} requires backup.targets")
+def _backup_bases(root, policy, protected):
     result = []
-    for raw in backup["targets"]:
+    for raw in policy.targets:
         path = _path(root, raw, "backup target")
         for source in protected:
             if overlaps(path, source):
@@ -558,16 +555,35 @@ def validate_sources(context):
         actual_settings = freeze(read_host_settings(checked_path(context.settings_path, directory=False)))
         if actual_settings != context.settings_document:
             raise VerificationError("host settings changed after instance selection")
-    elif context.managed or context.settings_document != freeze({"schema_version": 1, "values": {}}):
+    else:
         raise VerificationError("host settings disappeared after instance selection")
-    if context.managed:
-        # Re-decode the full catalog so unknown/duplicate keys and edits to another
-        # protected instance cannot evade containment checks at use time.
-        actual = load_deployment(context.repository, context.catalog_path).instances.get(context.instance_id)
-        if actual is None or any(getattr(actual, name) != getattr(context, name) for name in (
-                "deployment_id", "catalog_instance", "entry", "timeouts", "control_dir", "protected_paths",
-                "backup_bases", "profile_sha256", "settings_document")):
-            raise VerificationError("catalog changed after instance selection")
+    # Re-decode the full catalog so unknown/duplicate keys and edits to another
+    # protected instance cannot evade containment checks at use time.
+    actual = load_deployment(context.repository, context.catalog_path).instances.get(context.instance_id)
+    if actual is None or any(getattr(actual, name) != getattr(context, name) for name in (
+            "deployment_id", "catalog_instance", "entry", "timeouts", "control_dir", "protected_paths",
+            "backup_policy", "backup_bases", "profile_sha256", "settings_document", "catalog_layout")):
+        raise VerificationError("catalog changed after instance selection")
+
+
+def validate_policy_binding(previous, current):
+    if any(getattr(previous, name) != getattr(current, name) for name in (
+            "repository", "catalog_path", "deployment_id", "control_dir", "backup_policy", "backup_bases")):
+        raise VerificationError("deployment ownership or backup policy changed; stop and restart the owner explicitly")
+
+
+def validate_snapshot_layout(context):
+    """Permit safe policy-only edits for an outgoing captured generation."""
+    fresh = load_deployment(context.repository, context.catalog_path)
+    current = fresh.instances.get(context.instance_id)
+    if current is None or any(getattr(context, name) != getattr(current, name) for name in (
+            "deployment_id", "control_dir", "data_dir", "catalog_instance", "entry", "timeouts", "protected_paths", "catalog_layout")):
+        raise VerificationError("catalog topology changed before captured snapshot")
+    for base in context.backup_bases:
+        checked_path(base)
+        if any(overlaps(base, path) for path in current.protected_paths):
+            raise VerificationError("captured backup base now overlaps a protected path")
+    return current
 
 
 def resolve_context(root, instance=None, world=None):

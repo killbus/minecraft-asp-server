@@ -42,6 +42,7 @@ import instance_lifecycle
 from instance_lifecycle import Prepared, RuntimeFailure
 from instance_process import alive, atomic_json, launch, process_identity
 from verify_runtime import VerificationError
+from backup_policy import decode_backup_policy
 
 
 class Deployment:
@@ -51,6 +52,9 @@ class Deployment:
         self.catalog_path = root / "catalog.json"
         self.default_instance = "a"
         self.deployment_id = "90364093-9ae5-4f52-99cd-acf656f347b4"
+        self.backup_policy = decode_backup_policy({"targets": ["backups"], "keep": 5,
+            "require_all": False, "cold_start": {"enabled": False, "min_interval_minutes": 60}})
+        self.backup_bases = (root / "backups",)
         self.timeouts = SimpleNamespace(announce=0, stop=5, ready=2)
         self.instances = {"a": self.select("a")}
 
@@ -62,6 +66,7 @@ class Deployment:
             data_dir=root / "data", control_dir=self.control_dir,
             catalog_path=self.catalog_path, timeouts=self.timeouts, managed=True,
             world=world or "world", minecraft_version="fixture-only",
+            backup_policy=self.backup_policy, backup_bases=self.backup_bases,
         )
 
 
@@ -87,6 +92,9 @@ class Readiness:
 
 
 class Services:
+    def cold_backup_enabled(self, context):
+        return context.backup_policy.cold_enabled
+
     def prepare(self, deployment, instance, world, owned=None):
         return preflight(deployment.select(instance, world), owned)
 
@@ -117,6 +125,7 @@ class Services:
 
 
 instance_context.load_deployment = lambda *args, **kwargs: Deployment()
+instance_context.load_control_reference = lambda *args, **kwargs: Deployment()
 instance_lifecycle.Services = Services
 instance_lifecycle.preflight = preflight
 
@@ -126,7 +135,7 @@ if "_owner" in sys.argv and (root / "stale-owner").exists():
     stale = dict(process_identity(os.getpid()))
     stale["created"] += "-earlier-generation"
     atomic_json(root / "control/state.json", {
-        "owner": stale, "phase": "RUNNING", "instance": "a", "world": "world",
+        "owner": stale, "deployment_id": Deployment().deployment_id, "phase": "RUNNING", "instance": "a", "world": "world",
         "child": None, "last_failure": None,
     })
     time.sleep(0.8)
@@ -188,7 +197,7 @@ class InstanceBackgroundTests(unittest.TestCase):
         (bootstrap / "sitecustomize.py").write_text(textwrap.dedent(BOOTSTRAP), encoding="utf-8")
         (self.root / "fixture_child.py").write_text(textwrap.dedent(CHILD), encoding="utf-8")
         self.environment = dict(os.environ, INSTANCE_BACKGROUND_FIXTURE_ROOT=str(self.root),
-                                PYTHONPATH=str(bootstrap), ASP_SKIP_BACKUP="1")
+                                PYTHONPATH=str(bootstrap))
         self.controller = self.root / "scripts/serverctl.py"
         self.addCleanup(self.stop_fixture)
 

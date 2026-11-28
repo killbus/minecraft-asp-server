@@ -4,6 +4,14 @@ Instance selection and Python-owner teardown extend this contract; see
 [instance-lifecycle.md](instance-lifecycle.md). Scenes preflight the selected
 instance and authenticate lifecycle stop before waiting for owner completion.
 A failed stop must leave the scene intact. Switch does not restart sidecars.
+Server-owning scenes require catalog2; missing/v1 refuses before sidecars.
+Serverless/deferred composition and the --config scene syntax remain supported.
+Server-owning catalog scenes reject custom --haproxy-config; generic custom
+configuration semantics below do not bypass that preflight restriction.
+Selected settings contain values/resource_packs only; deployment backup policy
+is shared through the catalog. Stop uses the narrow v2 control reference even
+when backup/settings are damaged. Shared pack assets need an explicit directory
+outside instance/source/control paths; server/packs is no longer suitable.
 
 > Executable contract for the optional Linux frpc/tmux composition layer.
 
@@ -170,7 +178,9 @@ contract:
   fires fall through to Geyser. That limitation is documented, not fixed by
   restructuring the accept line;
 - the backend sees the forwarded path unchanged, so the pack server must serve
-  `server/packs/` under the same prefix (`scripts/serve_packs.py`).
+  an explicit shared directory outside instance/source/control roots under the
+  same prefix (`scripts/serve_packs.py`). With owned serving,
+  `MUX_PACKS_DIR=public-packs` derives `/public-packs/`; align public URLs.
 
 ### 3. Contracts
 

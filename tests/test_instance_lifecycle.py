@@ -18,6 +18,8 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from instance_lifecycle import ControlServer, Owner, Prepared, RuntimeFailure, Services, request
 from instance_process import Lease, LeaseBusy, ProcessSafetyError, alive, launch, root_lease_path
+from backup_policy import decode_backup_policy
+from tests.test_instance_context import backup_document
 from verify_runtime import VerificationError
 
 HELPER = Path(__file__).parent / "fixtures" / "instance_process_helper.py"
@@ -41,6 +43,9 @@ class FakeDeployment:
         self.repository = root
         self.control_dir = root / "control"
         self.catalog_path = root / "catalog.json"
+        self.deployment_id = "90364093-9ae5-4f52-99cd-acf656f347b4"
+        self.backup_policy = decode_backup_policy(backup_document())
+        self.backup_bases = (root / "backups",)
         self.timeouts = SimpleNamespace(announce=0, stop=10, ready=15)
         self.instances = {}
         for name in ("a", "b"):
@@ -49,6 +54,7 @@ class FakeDeployment:
             self.instances[name] = SimpleNamespace(
                 instance_id=name, data_dir=data, control_dir=self.control_dir,
                 timeouts=self.timeouts, managed=True, repository=root, world="world",
+                backup_policy=self.backup_policy, backup_bases=self.backup_bases,
             )
 
     def select(self, instance=None, world=None, for_start=True):
@@ -57,6 +63,9 @@ class FakeDeployment:
 
 
 class HelperServices:
+    def cold_backup_enabled(self, context):
+        return context.backup_policy.cold_enabled
+
     def __init__(self):
         self.events = []
         self.children = []
@@ -208,7 +217,8 @@ class LifecycleTests(unittest.TestCase):
                     time.sleep(0.05)
                 else:
                     self.fail("foreground owner did not become ready")
-                declaration = SimpleNamespace(control_dir=separate / "control", timeouts=self.deployment.timeouts)
+                declaration = SimpleNamespace(control_dir=separate / "control", timeouts=self.deployment.timeouts,
+                                              deployment_id=self.deployment.deployment_id)
                 # RUNNING is durably published before the initial transaction
                 # releases its mutation lock; a concurrent caller may get busy.
                 deadline = time.monotonic() + 5
@@ -237,26 +247,28 @@ class LifecycleTests(unittest.TestCase):
         with self.assertRaises(LeaseBusy):
             Lease(root_lease_path(self.deployment.instances["a"].data_dir)).acquire()
 
-    def test_no_catalog_switch_refuses_before_side_effects(self):
-        identity = self.start()
-        self.deployment.catalog_path = None
-        result = self.owner.execute("switch", "b")
-        self.assertEqual(2, result["code"])
-        self.assertTrue(alive(identity))
-        self.assertEqual(1, len(self.services.children))
+    def test_cold_disabled_does_not_remove_required_switch_snapshot(self):
+        self.deployment.backup_policy = replace(self.deployment.backup_policy, cold_enabled=False)
+        for context in self.deployment.instances.values():
+            context.backup_policy = self.deployment.backup_policy
+        outgoing = self.start()
+        self.assertNotIn(("cold-backup", "a"), self.services.events)
+        self.assertEqual(0, self.owner.execute("switch", "b")["code"])
+        self.assertFalse(alive(outgoing))
+        self.assertIn(("snapshot", "a"), self.services.events)
 
 
 class RecoveryPackTests(unittest.TestCase):
-    def test_switch_snapshot_ignores_even_invalid_startup_interval(self):
-        context = SimpleNamespace(managed=True)
+    def test_switch_snapshot_rejects_retired_environment_before_copy(self):
+        context = SimpleNamespace(managed=True, data_dir=Path("/fixture"), backup_policy=decode_backup_policy(backup_document()))
         prepared = Prepared(context, (), "generation", None, "captured", None)
         snapshot = SimpleNamespace(success=True, failures=[], paths=[])
         with patch.dict(os.environ, {"BACKUP_MIN_INTERVAL": "invalid"}), \
                 patch("instance_backup.snapshot_request", return_value="request"), \
                 patch("instance_backup.create_snapshot", return_value=snapshot) as create:
-            self.assertEqual([], Services().snapshot(prepared, None, required=True))
-        self.assertEqual(0, create.call_args.kwargs["min_interval"])
-        self.assertTrue(create.call_args.kwargs["required"])
+            with self.assertRaisesRegex(VerificationError, "BACKUP_MIN_INTERVAL|environment"):
+                Services().snapshot(prepared, SimpleNamespace(held=True, path=root_lease_path(context.data_dir)), required=True)
+        create.assert_not_called()
 
     def test_captured_default_world_controls_recovery_pack_after_native_level_name_changes(self):
         from tests import scratch

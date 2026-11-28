@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from tests.test_instance_context import declare
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY / "scripts"))
@@ -36,12 +37,12 @@ class ResourcePackSelectionTests(unittest.TestCase):
             b"management-server-secret=keep-me\r\n")
         self.policy = self.root / "settings/minecraft-server.json"
         self.policy.parent.mkdir()
+        declare(self.root)
         self.output = self.root / ".tmp/startup/server.properties"
         self.before = self.properties.read_bytes()
 
     def write_policy(self, default=None, worlds=None):
         policy = {"schema_version": 1, "values": {},
-                  "backup": {"targets": ["unavailable-backup-mount/snapshots"]},
                   "resource_packs": {"default": default, "worlds": worlds or {}}}
         self.policy.write_text(json.dumps(policy), encoding="utf-8")
 
@@ -130,10 +131,12 @@ class ResourcePackSelectionTests(unittest.TestCase):
         self.assertIsNone(selection.select(self.root)[3])
         self.assertEqual(previous, self.output.read_bytes())
 
-    def test_missing_host_settings_has_native_exit_status(self):
-        with patch.object(selection, "REPOSITORY", self.root), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(3, selection.main([]))
-            self.assertEqual(0, selection.main(["--check"]))
+    def test_missing_declared_settings_refuses_without_projection(self):
+        self.policy.unlink()
+        with patch.object(selection, "REPOSITORY", self.root), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(2, selection.main([]))
+            self.assertEqual(2, selection.main(["--check"]))
         self.assertFalse(self.output.exists())
 
     def test_legacy_startup_does_not_read_native_properties(self):
@@ -169,7 +172,7 @@ class ResourcePackSelectionTests(unittest.TestCase):
         self.assertEqual("", stderr.getvalue())
         for value in ("UNSET_CREDENTIAL", "UNSET_LEGACY_PACK", "sensitive-text-not-for-output"):
             self.assertNotIn(value, stdout.getvalue())
-        self.assertEqual(PACK_DEFAULT["url"], selection.read_properties(self.output)["resource-pack"])
+        self.assertEqual(PACK_DEFAULT["url"], selection.read_properties(self.root / ".tmp/startup/legacy/server.properties")["resource-pack"])
 
     def test_standalone_policy_requires_migration_even_without_host_settings(self):
         legacy = self.policy.with_name("resource-packs.json")

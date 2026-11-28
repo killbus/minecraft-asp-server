@@ -12,6 +12,7 @@ from pathlib import Path
 
 from scripts import install_runtime
 from tests import scratch
+from tests.test_instance_context import declare
 
 
 PAYLOAD = b"runtime-bytes"
@@ -54,6 +55,12 @@ class InstallRuntimeTests(unittest.TestCase):
         self.server_dir = self.directory / "server"
         self.server_dir.mkdir()
         self.lock = self.directory / "runtime.lock.json"
+        declare(self.directory)
+        from instance_context import load_deployment
+        from instance_guard import bind_identity
+        from instance_process import Lease, root_lease_path
+        with Lease(root_lease_path(self.server_dir)):
+            bind_identity(load_deployment(self.directory).select(for_start=False))
 
     def url(self, name="paper.jar"):
         return f"http://127.0.0.1:{self.port}/{name}"

@@ -16,7 +16,8 @@ import threading
 import time
 import uuid
 
-from instance_context import load_deployment
+from instance_context import load_deployment, validate_policy_binding
+from backup_policy import policy_fingerprint, reject_backup_environment, snapshot_options
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, alive, atomic_json,
                               deployment_lease_path, ensure_previous_exited, launch,
                               process_identity, root_lease_path)
@@ -28,25 +29,6 @@ class RuntimeFailure(RuntimeError):
     def __init__(self, message, child_code=None):
         super().__init__(message)
         self.child_code = child_code
-
-
-def _integer_env(name, default, minimum=0):
-    try:
-        value = int(os.environ.get(name, default))
-    except ValueError as error:
-        raise VerificationError(f"{name} must be an integer") from error
-    if value < minimum:
-        raise VerificationError(f"{name} must be at least {minimum}")
-    return value
-
-
-def _backup_options(managed):
-    if managed:
-        for name in ("ALLOW_ONLINE", "SETTINGS_DIR", "BACKUP_ROOT", "BACKUP_TARGETS"):
-            if os.environ.get(name) not in (None, "", "0"):
-                raise VerificationError(f"catalog backup refuses {name} override")
-    return {"keep": _integer_env("KEEP", 5, 1),
-            "require_all": os.environ.get("BACKUP_REQUIRE_ALL", "0") == "1"}
 
 
 def _runtime(context):
@@ -66,7 +48,7 @@ def _java(context):
     if output.returncode or match is None:
         raise VerificationError("selected Java did not report a valid version")
     major = int(match[1])
-    if (context.managed and major != context.java_major) or (not context.managed and major < context.java_major):
+    if major != context.java_major:
         raise VerificationError(f"selected Java major {major} differs from required {context.java_major}")
 
 
@@ -87,20 +69,18 @@ def preflight(context, owned=None, check_endpoints=True):
     from paper_profile import validate_semantics
     from select_resource_pack import select
 
+    reject_backup_environment()
     assert_no_foreign_game((context,), owned=owned)
-    if context.managed:
-        from instance_guard import registered_context
-        registered = registered_context(context.data_dir)
-        if registered is None or (registered.deployment_id, registered.instance_id) != (context.deployment_id, context.instance_id):
-            raise VerificationError("catalog instance must be adopted offline with serverctl adopt before startup")
+    from instance_guard import registered_context
+    registered = registered_context(context.data_dir)
+    if registered is None or (registered.deployment_id, registered.instance_id) != (context.deployment_id, context.instance_id):
+        raise VerificationError("catalog instance must be adopted offline with serverctl adopt before startup")
     _runtime(context)
     _java(context)
-    critical = validate_semantics(context).critical_sha256 if context.managed else None
-    # Native omitted-world/no-policy legacy mode must retain first boot behavior.
+    critical = validate_semantics(context).critical_sha256
     _, _, _, projection = select(context.repository,
-                                  context.world if context.explicit_world or (
-                                      context.managed and "resource_packs" in context.settings_document) else None,
-                                  check=context.managed or "resource_packs" in context.settings_document,
+                                  context.world if context.explicit_world or "resource_packs" in context.settings_document else None,
+                                  check=True,
                                   server_dir=context.data_dir,
                                   settings_path=context.settings_path,
                                   output_path=context.generated_properties_path)
@@ -110,13 +90,10 @@ def preflight(context, owned=None, check_endpoints=True):
     if projection is not None:
         argv.extend(("--config", str(projection)))
     generation = str(uuid.uuid4())
-    provenance = None
-    if context.managed:
-        _backup_options(True)
-        provenance = capture_context_provenance(context, generation=generation, argv=argv,
-                                                implementation_revision=implementation_revision(context.repository))
-        validate_request(snapshot_request(context, provenance))
-    if check_endpoints and context.managed:
+    provenance = capture_context_provenance(context, generation=generation, argv=argv,
+                                            implementation_revision=implementation_revision(context.repository))
+    validate_request(snapshot_request(context, provenance))
+    if check_endpoints:
         from instance_readiness import assert_endpoints_available
         assert_endpoints_available(context, owned)
     return Prepared(context, tuple(argv), generation, critical, provenance, projection)
@@ -138,17 +115,20 @@ def implementation_revision(repository):
 class Services:
     """Production effects; tests replace policy effects, retaining real children."""
 
+    def cold_backup_enabled(self, context):
+        return context.backup_policy.cold_enabled
+
     def prepare(self, deployment, instance, world, owned=None):
         fresh = load_deployment(deployment.repository, deployment.catalog_path)
         context = fresh.select(instance, world)
-        if context.control_dir != deployment.control_dir or context.deployment_id != deployment.deployment_id:
-            raise VerificationError("deployment ownership changed; restart the owner explicitly")
+        validate_policy_binding(deployment, fresh)
         return preflight(context, owned)
 
     def revalidate(self, prepared, owned=None):
         previous = prepared.context
         fresh = load_deployment(previous.repository, previous.catalog_path)
-        context = fresh.select(previous.instance_id, previous.world if previous.managed or previous.explicit_world else None)
+        validate_policy_binding(previous, fresh)
+        context = fresh.select(previous.instance_id, previous.world)
         context = replace(context, explicit_world=previous.explicit_world)
         if (context.data_dir, context.control_dir, context.deployment_id, context.world) != (
                 previous.data_dir, previous.control_dir, previous.deployment_id, previous.world):
@@ -160,14 +140,12 @@ class Services:
             raise VerificationError("captured profile/settings/provenance changed; explicit recovery required")
 
     def endpoints_free(self, context):
-        if not context.managed:
-            return
         from instance_readiness import assert_endpoints_free
         assert_endpoints_free(context)
 
     def bind(self, context):
         from instance_guard import bind_identity, registered_context
-        if context.managed and registered_context(context.data_dir) is None:
+        if registered_context(context.data_dir) is None:
             raise VerificationError("catalog instance must be adopted offline with serverctl adopt before startup")
         bind_identity(context)
 
@@ -190,8 +168,7 @@ class Services:
                 "world": context.world, "critical": prepared.critical,
                 "instance": context.instance_id,
             })
-        select(context.repository, context.world if context.explicit_world or (
-                   context.managed and "resource_packs" in context.settings_document) else None,
+        select(context.repository, context.world if context.explicit_world or "resource_packs" in context.settings_document else None,
                server_dir=context.data_dir, settings_path=context.settings_path,
                output_path=context.generated_properties_path)
         return launch(prepared.argv, context.data_dir, leases,
@@ -200,51 +177,36 @@ class Services:
                       generation=prepared.generation)
 
     def readiness(self, context, child):
-        if not context.managed:
-            return LegacyStarted(child)
         from instance_readiness import Readiness
         return Readiness(context, child.identity)
 
     def snapshot(self, prepared, lease, required=False, cold=False):
+        from instance_backup import capture_context_provenance, create_snapshot, snapshot_request
         context = prepared.context
-        interval = 0 if required else _integer_env("BACKUP_MIN_INTERVAL", 60 if cold else 0)
-        if context.managed:
-            from instance_backup import capture_context_provenance, create_snapshot, snapshot_request
-            provenance = prepared.provenance
-            if cold:
-                provenance = capture_context_provenance(context, generation=None, argv=prepared.argv,
-                                                        implementation_revision=implementation_revision(context.repository))
-            result = create_snapshot(snapshot_request(context, provenance),
-                                     required=required, min_interval=interval,
-                                     **_backup_options(True))
-            if not result.success:
-                raise RuntimeFailure("required snapshot failed: " + "; ".join(item.message for item in result.failures))
-            for failure in result.failures:
-                print(f"WARN: optional snapshot mirror: {failure.message}", flush=True)
-            return [str(path) for path in result.paths]
-        from instance_legacy_backup import legacy_backup
-        if legacy_backup(context, lease, min_interval=interval):
-            raise RuntimeFailure("legacy offline snapshot failed")
-        return []
+        if not lease.held or lease.path != root_lease_path(context.data_dir):
+            raise VerificationError("snapshot requires the held selected root lease")
+        reject_backup_environment()
+        operation = "switch" if required else "cold" if cold else "manual"
+        provenance = prepared.provenance
+        if cold:
+            self.revalidate(prepared)
+            provenance = capture_context_provenance(context, generation=None, argv=prepared.argv,
+                                                    implementation_revision=implementation_revision(context.repository))
+        result = create_snapshot(snapshot_request(context, provenance, operation=operation),
+                                 **snapshot_options(context.backup_policy, operation))
+        if not result.success:
+            raise RuntimeFailure("snapshot failed: " + "; ".join(item.message for item in result.failures))
+        for failure in result.failures:
+            print(f"WARN: optional snapshot mirror: {failure.message}", flush=True)
+        return [str(path) for path in result.paths]
 
     def validate_snapshot(self, prepared):
-        """Refuse an unsafe outgoing destination before interrupting gameplay."""
+        """Refuse drift or unsafe outgoing destinations before interrupting gameplay."""
         from instance_backup import snapshot_request, validate_request
-        _backup_options(True)
-        validate_request(snapshot_request(prepared.context, prepared.provenance))
-
-
-class LegacyStarted:
-    """Legacy launch preserves native startup; this is not catalog readiness."""
-
-    def __init__(self, child):
-        self.child = child
-
-    def feed(self, line):
-        pass
-
-    def ready(self):
-        return self.child.poll() is None
+        reject_backup_environment()
+        fresh = load_deployment(prepared.context.repository, prepared.context.catalog_path)
+        validate_policy_binding(prepared.context, fresh)
+        validate_request(snapshot_request(prepared.context, prepared.provenance, operation="switch"))
 
 
 class Owner:
@@ -305,13 +267,15 @@ class Owner:
 
     def status(self):
         return {"schema_version": 1, "owner_generation": self.owner_generation,
+                "deployment_id": self.deployment.deployment_id,
                 "owner": self.owner_identity, "phase": self.phase,
                 "instance": self.prepared.context.instance_id if self.prepared else None,
                 "world": self.prepared.context.world if self.prepared else None,
                 "child": self.child.identity if self.child else None,
                 "generation": self.prepared.generation if self.prepared else None,
                 "target": self.target, "operation_id": self.operation_id,
-                "last_failure": self.failure, "last_snapshot": self.last_snapshot}
+                "last_failure": self.failure, "last_snapshot": self.last_snapshot,
+                "backup_policy_fingerprint": policy_fingerprint(self.deployment.backup_policy, self.deployment.backup_bases)}
 
     def _publish(self, phase=None):
         if phase is not None:
@@ -385,16 +349,14 @@ class Owner:
         if prepared.context.data_dir != context.data_dir:
             raise VerificationError("instance root changed after reservation")
         self.services.revalidate(prepared)
-        if os.environ.get("ASP_SKIP_BACKUP", "0") != "1":
+        if self.services.cold_backup_enabled(prepared.context):
             try:
                 self.services.snapshot(prepared, self._lease(context), cold=True)
-            except (OSError, VerificationError, ProcessSafetyError, RuntimeFailure) as error:
+            except (OSError, RuntimeFailure) as error:
                 print(f"WARN: pre-start backup failed: {error}; starting the server anyway.", flush=True)
         self._start(prepared)
 
     def _switch(self, instance, world):
-        if self.deployment.catalog_path is None:
-            raise VerificationError("automatic switch requires explicit catalog adoption; stop/select/start remains available")
         if self.phase not in ("RUNNING", "SWITCH_FAILED_RECOVERED") or self.child is None:
             raise VerificationError("switch requires an owned running instance")
         original = self.prepared
@@ -449,29 +411,18 @@ class Owner:
         return "switched"
 
     def _backup(self, instance):
+        from backup_instance import perform_offline_backup
         context = self.deployment.select(instance, for_start=False)
         if self.child is not None and context.data_dir == self.prepared.context.data_dir:
             raise VerificationError("stop the selected instance before backup")
         self._reserve(context)
-        from instance_inspect import assert_no_foreign_game
-        assert_no_foreign_game(tuple(self.deployment.instances.values()), self.child.identity if self.child else None)
-        if context.managed:
-            from instance_backup import capture_context_provenance, create_snapshot, snapshot_request
-            from select_resource_pack import read_properties
-            from dataclasses import replace
-            world = read_properties(context.data_dir / "server.properties").get("level-name", "world")
-            context = replace(context, world=world)
-            argv = (context.java, *context.jvm_args, "-jar", "paper-server.jar", "--world", world)
-            provenance = capture_context_provenance(context, generation=None, argv=argv,
-                                                    implementation_revision=implementation_revision(context.repository))
-            result = create_snapshot(snapshot_request(context, provenance), **_backup_options(True))
-            if not result.success:
-                raise RuntimeFailure("offline snapshot failed")
-            return [str(path) for path in result.paths]
-        from instance_legacy_backup import legacy_backup
-        if legacy_backup(context, self._lease(context)):
-            raise RuntimeFailure("legacy offline snapshot failed")
-        return []
+        result = perform_offline_backup(context, self._lease(context), self.deployment_lease,
+                                        owned=self.child.identity if self.child else None)
+        if not result.success:
+            raise RuntimeFailure("offline snapshot failed: " + "; ".join(item.message for item in result.failures))
+        for failure in result.failures:
+            print(f"WARN: optional snapshot mirror: {failure.message}", flush=True)
+        return [str(path) for path in result.paths]
 
     def execute(self, action, instance=None, world=None, operation_id=None, expected_generation=None):
         operation_id = operation_id or str(uuid.uuid4())
@@ -490,6 +441,8 @@ class Owner:
             self.failure = None
             code, message = 0, "completed"
             try:
+                if action != "stop":
+                    reject_backup_environment()
                 if action == "run":
                     self._initial_start(instance, world)
                     message = "ready"
@@ -531,7 +484,7 @@ class Owner:
                         self.child.close()
                         self.child = None
                         self._publish("FAILED")
-                        if action == "run" and self.prepared and not self.prepared.context.managed:
+                        if action == "run":
                             self.exit_code = child_code
                 else:
                     self._publish("FAILED")
@@ -676,6 +629,11 @@ def request(deployment, action, instance=None, world=None, operation_id=None):
         raise ProcessSafetyError("invalid owner IPC record")
     if not alive(record["owner"]):
         raise ProcessSafetyError("owner is no longer alive; inspect status and launch evidence before starting")
+    state = read_json(deployment.control_dir / "state.json")
+    if (not isinstance(state, dict) or state.get("owner") != record["owner"] or
+            state.get("owner_generation") != record["owner_generation"] or
+            state.get("deployment_id") != deployment.deployment_id):
+        raise ProcessSafetyError("owner state/IPC does not match the selected deployment")
     timeout = 3 * (deployment.timeouts.stop + deployment.timeouts.ready) + deployment.timeouts.announce + 60
     with socket.create_connection(("127.0.0.1", record["port"]), timeout=5) as connection:
         connection.settimeout(timeout)
@@ -686,4 +644,12 @@ def request(deployment, action, instance=None, world=None, operation_id=None):
             response = stream.readline(1024 * 1024)
     if not response.endswith(b"\n"):
         raise ProcessSafetyError("owner response incomplete; inspect operation status")
-    return json.loads(response)
+    result = json.loads(response)
+    if not isinstance(result, dict) or type(result.get("code")) is not int:
+        raise ProcessSafetyError("invalid owner response")
+    if "status" in result and (not isinstance(result["status"], dict) or
+                               result["status"].get("owner") != record["owner"] or
+                               result["status"].get("owner_generation") != record["owner_generation"] or
+                               result["status"].get("deployment_id") != deployment.deployment_id):
+        raise ProcessSafetyError("owner response identity changed")
+    return result

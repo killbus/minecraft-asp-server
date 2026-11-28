@@ -11,8 +11,10 @@ fixture/process tests do not establish native Paper/Geyser gameplay acceptance.
 Catalog startup refuses missing or stale admission, including the root baseline.
 Native Java/Bedrock login, UUID/inventory, save round-trip, packs, real IP and
 readiness checks remain outstanding. Do not create an admission record from
-unit-test results. The implicit legacy `server/` path remains available without
-an admission record, with runtime integrity and ownership checks.
+unit-test results. Every server requires catalog v2, including the existing
+`server/` root adapter. No-catalog operation must migrate; there is no admission
+fallback. Offline configuration preparation/adoption remains possible before
+admission, but startup and current backup retain their evidence requirements.
 
 ## Requirements and files
 
@@ -36,7 +38,7 @@ profiles/<profile>/runtime.lock.json    exact artifacts/builds/checksums
 profiles/<profile>/config.lock.json     template checksums and placeholders
 profiles/<profile>/config/              complete template bundle
 profiles/<profile>/admission.json       reviewed native evidence and source digests
-settings/instances.json                 ignored host catalog
+settings/instances.json                 ignored v2 catalog and shared backup policy
 settings/<instance>.json                ignored host settings for that instance
 instances/<instance>/                   ignored complete runtime and mutable state
 server/                                existing legacy data, adopted in place
@@ -56,14 +58,15 @@ unverified build, compatibility claim or automatic data conversion is supplied.
 1. Stop the old server using its actual console or supported scene teardown.
    Confirm process exit and make a verified offline backup before adoption.
    The controller does not adopt or kill externally launched Java processes.
-2. Copy `settings/instances.example.json` to the ignored `settings/instances.json`
+2. Copy the v2 `settings/instances.example.json` to ignored `settings/instances.json`
    only if it does not already exist. Set an operator-created deployment UUID,
    real Java executable, public advertised address and per-instance paths.
    Related checkouts share that UUID and the absolute control directory. An
    unrelated deployment must receive a new UUID and separate backup bases.
 3. Prepare one host settings file per instance using the existing schema. Keep
    credentials as `env:NAME`; explicit configuration application resolves them.
-   Set `backup.targets` for every catalog instance. Resource-pack policies keep
+   Remove any old settings `backup` section; configure one complete top-level
+   backup policy in the catalog (below). Resource-pack policies keep
    their `default`/`worlds` behavior. Catalog startup does not resolve unrelated
    secrets, install artifacts or apply templates.
 4. Install and apply a complete profile explicitly while its instance is stopped.
@@ -76,8 +79,10 @@ unverified build, compatibility claim or automatic data conversion is supplied.
    python -B scripts/apply_config.py --config-dir profiles/baseline/config --lock profiles/baseline/config.lock.json --server-dir instances/trials --settings settings/trials.json
    ```
 
-   These example paths require a separately prepared profile; this repository
-   does not create `profiles/baseline` for you. Registered raw-path writers must
+   These paths require a prepared v2 declaration/profile; this repository does
+   not create `profiles/baseline` for you. Unmarked roots resolve to an exact
+   catalog declaration before writes, so installation can precede adoption.
+   Undeclared roots refuse. Registered raw-path writers must
    match their selected bundle/settings and acquire the same offline root lease.
    For registered catalog roots, `apply_config.py` requires the explicit selected
    `--settings` argument. A path inside an instance cannot act as a separate root.
@@ -105,12 +110,62 @@ resolve from the deployment root, not caller cwd. Links/junctions, Windows path
 aliases, nested data roots, shared settings and overlapping source/control/backup
 paths refuse. Never remove identity or launch evidence to bypass a refusal.
 
+## Migrate configuration and policy
+
+Stop and take a verified offline backup with the previous release before
+replacing code. Save the previous code/configuration references. New commands,
+including status/stop, refuse missing/v1 catalogs; do not upgrade under a live
+owner. Never automatically overwrite host files with examples.
+
+For a no-catalog source, declare the exact root adapter with existing server/
+and settings paths, stable UUID, Java executable and entry. For catalog v1,
+preserve UUID/control directory/instance IDs/data paths. Reconcile all previous
+per-instance targets and effective environment into one deliberate policy:
+
+```json
+{
+  "backup": {
+    "targets": ["backups"],
+    "keep": 5,
+    "require_all": false,
+    "cold_start": {"enabled": true, "min_interval_minutes": 60}
+  }
+}
+```
+
+All fields are required. Targets are repository-relative or absolute literal
+bases, first primary, others mirrors. Every instance derives its own namespace.
+Keep is >=1, interval >=0, flags actual booleans. Remove backup from instance
+settings and unset KEEP, BACKUP_REQUIRE_ALL, BACKUP_MIN_INTERVAL, ASP_SKIP_BACKUP,
+ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS. Nonempty values,
+including `0`, refuse mutations rather than override the catalog.
+
+List shows declared policy/bases; status identifies the running owner's policy.
+Policy is frozen for that owner's lifetime: stop/prove exit, edit, start a new
+owner. Safe edits never redirect an already captured outgoing snapshot; layout/
+protected-path changes refuse writes. Changed policy prevents new switch/manual
+operations until restart. V2 status/stop ignores malformed backup/settings and
+backup-media errors as long as catalog JSON/control fields remain intact.
+Arbitrary JSON/control corruption requires existing console/process recovery.
+
+Existing native saves are not moved. Old flat snapshots remain at their old
+base/timestamps; managed histories retain namespaces and OWNER identity. New
+core creates layout3 only. No automatic format conversion, historical cleanup,
+restore, save upgrade/downgrade or admission creation occurs.
+
+Rollback requires stop and coordinated code/configuration restore. After an
+implicit root has been adopted, do not delete/restore markers or control trees
+to force implicit operation. The prior release can use an explicit v1 root
+adapter with the adopted identity and its admission requirements; any other
+identity rollback needs separate offline review. Old core cannot read layout3.
+
 ## Collect isolated candidate evidence
 
 `tests/native_instance_acceptance.py` is the test-only bootstrap for a profile
 that has no admission yet. It does not copy saves, download or install artifacts,
 or create an admission record. Prepare complete disposable copies before using
-it. The scratch root must be outside the source repository and all its declared
+it. Both source and candidate must have v2 catalogs before scratch writes;
+missing/v1 source configuration must migrate first. The scratch root must be outside the source repository and all its declared
 data, profile, settings, control and backup paths. Every candidate path must
 stay inside that scratch root. Use an independent deployment UUID, independent
 listener ports and a separate test entry. Remove copied registration/admission
@@ -137,7 +192,10 @@ Normal stop timeouts retain ownership and IPC; `status` and `stop` use a private
 control binding so later source/runtime damage cannot prevent graceful shutdown.
 Candidate snapshots require the held root lease and use a separate envelope:
 `CANDIDATE-OWNER.json`, `candidate-snapshot.json`, `data/` and `provenance/` with
-`candidate.json`. They are not layout-2 production snapshot evidence.
+`candidate.json`. They are not production snapshot evidence. Copies are always
+fresh (including cold observation), apply primary/optional/required mirror
+outcomes, and never prune candidate history. Observations label keep and cold
+enable/interval as declared but unapplied; production tests cover those rules.
 
 `<control_dir>/native-observations.json` records local lifecycle observations.
 It leaves client login, save/identity, packs, real IP, reconnect and sidecar
@@ -172,10 +230,9 @@ scripts\start.cmd --instance legacy --world Adventure_A -pause
 ```
 
 Omitting the instance selects the catalog default; omitting the world selects
-that instance's native `level-name`. Without a catalog, implicit legacy retains
-native first boot without an explicit world and flat snapshots. Automatic
-`switch` requires explicit catalog adoption; legacy manual stop/select/start is
-still supported. An invalid existing catalog never falls back to legacy.
+that instance's native `level-name` from prepared properties and a complete
+existing save. Missing/v1/invalid catalogs refuse with migration guidance.
+Automatic switch requires explicit instance identity and native admission.
 
 Before interrupting A, switching reserves both A and B and checks B's installed
 runtime, Java, existing save, admission, settings, entry semantics, listener
@@ -222,13 +279,13 @@ scripts/serve-packs.sh --directory public-packs --bind 127.0.0.1 --port 8000
 ```
 
 For shared scenes using `--serve-packs`, set `MUX_PACKS_DIR` to that directory.
-The default `server/packs` remains a standalone legacy default and is refused
-for catalog shared serving. Startup pack projection is private to its instance
+The old `server/packs` default is inside instance data and is refused for
+shared serving; explicitly choose the shared asset directory. Startup pack projection is private to its instance
 and always starts from canonical native properties.
 
 ## Snapshots and restoration
 
-Catalog snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
+Current layout3 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
 `OWNER.json` and the namespace lease bind retention to deployment UUID and
 instance ID. An occupied unmarked namespace, another deployment's namespace or
 unsafe path refuses. Adoption creates a new `legacy/` namespace; historical flat
@@ -249,20 +306,26 @@ not silently replace it. A manual backup without a captured generation is
 labelled `offline-observed`, checks installed locks and records current sources.
 Secret references require separate operator secret backup.
 
-The first target is primary; other targets are independent mirrors. Optional
-mirror failures warn; `BACKUP_REQUIRE_ALL=1` makes them required. Retention stays
-inside the owned namespace. Cold-start backups keep the 60-minute default and
-warn-and-continue behavior; `ASP_SKIP_BACKUP=1` can skip that cold backup.
-Switch snapshots always run fresh despite interval/skip settings. Catalog
-backups refuse online and conflicting destination/settings overrides. A stopped
-B can be backed up while the owned A runs.
+The first target is primary; mirrors are independently attempted. Optional
+failures warn; catalog require_all=true makes every copy required. Keep applies
+only to verified complete layout3 snapshots in that owned namespace, after a
+successful new copy. Old/unknown history is never counted/pruned and can make
+total directories exceed keep. It does not satisfy cold freshness. Removing a
+destination from policy never cleans it.
+
+Cold backups use catalog enabled/interval and retain copy-failure warning-and-
+continue; invalid policy/unsafe paths still fail preflight. Switch/manual always
+use interval zero. Selected instance must be offline. A stopped B may be backed
+up through A's live owner; every CLI/wrapper/raw root shares authenticated owner
+dispatch. Truly offline copy holds deployment then root leases throughout copy/
+retention. Failed or uncertain live IPC never falls back to a direct copy.
 Snapshots restrict their files to the current operator because native state and
 rendered configuration may contain identity keys or credentials.
 
 There is no automatic restore command. Restore is an explicit offline operation:
 
 1. Stop the selected instance, prove exit and preserve its current state.
-2. Verify `COMPLETE`, layout version 2, expected deployment/instance identity and
+2. Verify `COMPLETE`, layout version 3, expected deployment/instance identity and
    the entire manifest. `instance_backup.verify_snapshot(Path(...),
    deployment_id=..., instance_id=...)` is the read-only Python verifier.
    Refuse unknown layouts, incomplete copies or any checksum mismatch.
@@ -273,9 +336,22 @@ There is no automatic restore command. Restore is an explicit offline operation:
    intended identity. Verify the selected save and native client behavior before
    admitting players. Do not restore into another running instance.
 
-Legacy flat snapshots keep their original `MANIFEST.txt` restore recipe in
-[SINGLE-WORLD-SOP.md](SINGLE-WORLD-SOP.md). A newer engine belongs in a separate
-prepared copy; an older engine must not open the upgraded copy as a rollback.
+Old flat/layout2 snapshots are checked separately:
+
+```sh
+python -B scripts/legacy_backup.py /path/to/old/snapshot --json
+```
+
+For layout2, optional --deployment-id and --instance-id assert expected identity.
+Flat history has no deployment identity or retention provenance. The script is
+read-only, uses only standard-library modules and never creates locks, copies,
+prunes or restores files. It rejects corruption/incomplete or unsafe trees and
+unsupported formats. Core never calls it. Flat history follows its historical
+MANIFEST.txt/data layout, not layout3 provenance; inspect format before manual
+restore. All restored servers must migrate to v2 before running.
+
+A newer engine belongs in a separate prepared copy; an older engine must not
+open the upgraded copy as a rollback.
 
 ## Failure recovery
 
