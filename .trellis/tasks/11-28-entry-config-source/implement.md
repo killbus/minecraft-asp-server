@@ -102,9 +102,9 @@ checks supplement the tests. These checks do not grant Windows/native admission.
 - [x] Deliver concrete final design and obtain subsequent implementation approval.
 - [x] Start task, load current layer guidelines and dispatch bounded implementer
   work; each worker must preserve other workers' edits.
-- [ ] Independent whole-scope code review, required verification and spec sync;
+- [x] Independent whole-scope code review, required verification and spec sync;
   commit task-owned code/docs/tests and evidence, then record session status.
-- [ ] Report remaining Windows/native/rollout gates honestly; do not archive
+- [x] Report remaining Windows/native/rollout gates honestly; do not archive
   incomplete acceptance or merge unrelated `extensions/`, worktree or stash work.
 
 High-risk seams are shared settings decoding, semantic extraction, raw guard

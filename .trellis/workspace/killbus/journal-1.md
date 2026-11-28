@@ -558,3 +558,39 @@ Designed four entry-owned native parameters, selected offline apply and strict d
 ### Next Steps
 
 - Obtain subsequent approval of the final planning summary before task.py start and implementation. Preserve existing worktree/stash and unrelated extensions.
+
+
+## Session 19: Deliver catalog-owned entry rendering Linux candidate
+<!-- trellis-session: v=2 fp=7c0cc37e27ed0501 -->
+
+**Date**: 2026-11-29
+**Task**: Deliver catalog-owned entry rendering Linux candidate
+**Branch**: `main`
+
+### Summary
+
+Implemented approved catalog-owned entry generation and explicit offline selected apply; independent review and final Linux gate passed. Windows/native acceptance remains open.
+
+### Main Changes
+
+- Entry owns three native ports and the advertised endpoint; reserved settings/CLI/environment inputs refuse, while shared native semantics and coherent source capture guard publication.
+- Updated templates, operator migration/SOPs and backend specs; candidate provenance and old layout3 captured evidence remain explicit and compatible.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e81eb76` | feat(server): generate entry configuration from catalog |
+
+### Testing
+
+- [OK] Disposable Debian Python 3.11.2/PyYAML 6.0.3: 535 tests, 531 passed, 4 Windows-only skipped; 66 Python AST, 5 JSON, 26 template hashes, 5 Bash syntax and 116 source hashes passed.
+- [OK] Independent whole-scope review PASS after descriptor read, manifest error and test coverage corrections; all staged implementation bytes match the tested source. Context, documentation JSON and whitespace checks passed.
+
+### Status
+
+[OK] **Linux implementation candidate delivered; Windows/native acceptance pending**
+
+### Next Steps
+
+- Keep task in_progress: Windows runtime tests paused by user; real Paper/Geyser native acceptance, renewed admission and host rollout remain pending. No actual settings/saves/history/control changed.

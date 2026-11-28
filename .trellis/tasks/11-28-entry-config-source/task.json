@@ -31,11 +31,12 @@
     "implementation_approved": "true",
     "review_status": "passed_implementation_linux",
     "artifact_mode": "explicit_read_only_comparison_without_catalog_claim",
-    "review_date": "2026-11-28",
+    "review_date": "2026-11-29",
     "planning_validation": "passed_context_documents",
     "acceptance": "windows_native_pending",
     "implementation_approval_date": "2026-11-28",
     "linux_tests": "535_run_531_passed_4_skipped",
-    "verification_date": "2026-11-29"
+    "verification_date": "2026-11-29",
+    "implementation_commit": "e81eb76"
   }
 }
