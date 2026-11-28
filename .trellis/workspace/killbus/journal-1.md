@@ -416,3 +416,41 @@ Delivered planning for isolated Paper instances and mutually exclusive switching
 ### Next Steps
 
 - Obtain subsequent approval of reviewed design before task start and implementation.
+
+
+## Session 15: Deliver isolated instance lifecycle candidate
+<!-- trellis-session: v=2 fp=1820c765ebc4c5e2 -->
+
+**Date**: 2026-11-28
+**Task**: Deliver isolated instance lifecycle candidate
+**Branch**: `feat/single-world-start`
+
+### Summary
+
+Implemented and independently reviewed mutually exclusive Paper instances with Geyser in Paper. Velocity deferred for performance cost. Code candidate delivered; Windows final testing paused by user and native admission/rollout pending. Task remains in_progress.
+
+### Main Changes
+
+- Added ownership leases, serialized lifecycle and recovery, private snapshots, offline writer guards, scene/pack integration and operator SOP.
+- Added reviewed isolated candidate acceptance harness without a production admission bypass.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fa9a14f` | feat(server): add isolated instance lifecycle control |
+
+### Testing
+
+- [PARTIAL] Linux final discovery: 516 run, 488 passed, 27 skipped, one unchanged website-helper error reproduced on baseline 0d58023.
+- [OK] Linux harness and semantic tests: 24 passed; final core group: 47 passed and one Windows-only skip. Source hashes and Python/Bash/JSON syntax checks passed.
+- [PAUSED/PENDING] Windows testing remains paused; no real Paper/Geyser runtime, production deployment or save migration occurred.
+
+### Status
+
+[OK] **Implementation candidate delivered; task remains in_progress pending Windows and native acceptance**
+
+### Next Steps
+
+- Resume Windows regression only after user authorization; native HAProxy smoke requires the missing dependency.
+- Collect native client/save/identity/pack/real-IP/reconnect evidence in an authorized scratch deployment, then review admission. Do not archive task before acceptance.
