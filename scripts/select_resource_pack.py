@@ -127,8 +127,14 @@ def escape_property(value):
     return "".join(result)
 
 
-def write_properties(root, properties):
-    output = checked_path(root, ".tmp/startup/server.properties")
+def _absolute_path(path):
+    path = Path(path).absolute()
+    return checked_path(Path(path.anchor), path.relative_to(path.anchor))
+
+
+def write_properties(root, properties, output_path=None):
+    output = (_absolute_path(output_path) if output_path is not None
+              else checked_path(root, ".tmp/startup/server.properties"))
     if output.exists() and not output.is_file():
         raise VerificationError(f"generated properties target must be a regular file: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -141,7 +147,7 @@ def write_properties(root, properties):
                                          delete=False) as stream:
             temporary = Path(stream.name)
             stream.write(payload)
-        checked_path(root, ".tmp/startup/server.properties")
+        _absolute_path(output)
         os.replace(temporary, output)
     finally:
         if temporary is not None and temporary.exists():
@@ -149,7 +155,9 @@ def write_properties(root, properties):
     return output
 
 
-def select(root, world=None, check=False):
+def select(root, world=None, check=False, *, server_dir=None,
+           settings_path=None, output_path=None):
+    """Select from explicit context paths; omitted paths preserve legacy callers."""
     if world is not None:
         require_world(world)
     settings_dir = checked_path(root, "settings")
@@ -161,7 +169,8 @@ def select(root, world=None, check=False):
             "settings/resource-packs.json is no longer supported; move its default and worlds "
             "into resource_packs in settings/minecraft-server.json, then remove the old file after review"
         )
-    settings_path = checked_path(root, "settings/minecraft-server.json")
+    settings_path = (_absolute_path(settings_path) if settings_path is not None
+                     else checked_path(root, "settings/minecraft-server.json"))
     policy = None
     if settings_path.exists():
         if not settings_path.is_file():
@@ -170,7 +179,9 @@ def select(root, world=None, check=False):
     native_source = "native server.properties (no pack policy)"
     if policy is None and not check:
         return world, native_source, {}, None
-    properties_path = checked_path(root, "server/server.properties")
+    properties_path = (_absolute_path(Path(server_dir) / "server.properties")
+                       if server_dir is not None
+                       else checked_path(root, "server/server.properties"))
     if not properties_path.exists() and policy is None:
         properties = {}
     elif not properties_path.is_file():
@@ -189,9 +200,10 @@ def select(root, world=None, check=False):
         properties["resource-pack-sha1"] = descriptor["sha1"] if descriptor else ""
         properties["resource-pack-id"] = ""
         properties["resource-pack-hash"] = ""
-        output = checked_path(root, ".tmp/startup/server.properties")
+        output = (_absolute_path(output_path) if output_path is not None
+                  else checked_path(root, ".tmp/startup/server.properties"))
         if not check:
-            write_properties(root, properties)
+            write_properties(root, properties, output)
     return selected_world, source, properties, output
 
 
@@ -201,12 +213,26 @@ class ArgumentParser(argparse.ArgumentParser):
 
 
 def main(argv=None):
+    from contextlib import ExitStack
+    from instance_context import load_deployment
+    from instance_guard import offline_writer
+    from instance_process import LeaseBusy, ProcessSafetyError
+
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--world", help="explicit startup save; otherwise use native level-name")
+    parser.add_argument("--instance", help="instance ID from settings/instances.json")
     parser.add_argument("--check", action="store_true", help="show effective selection without writing")
     try:
         args = parser.parse_args(argv)
-        world, source, properties, output = select(REPOSITORY, args.world, args.check)
+        context = load_deployment(REPOSITORY).select(args.instance, args.world, for_start=False)
+        with ExitStack() as guards:
+            if not args.check and "resource_packs" in context.settings_document:
+                guards.enter_context(offline_writer(context.data_dir, settings=context.settings_path))
+                if load_deployment(REPOSITORY).select(args.instance, args.world, for_start=False) != context:
+                    raise VerificationError("instance selection changed before pack projection")
+            world, source, properties, output = select(
+                REPOSITORY, args.world, args.check, server_dir=context.data_dir,
+                settings_path=context.settings_path, output_path=context.generated_properties_path)
         print(f"world      {world if world is not None else '(native level-name)'}")
         print(f"source     {source}")
         if args.check or output is not None:
@@ -214,7 +240,10 @@ def main(argv=None):
             print(f"sha1       {properties.get('resource-pack-sha1', '') or '(none)'}")
         if output is not None:
             print(f"properties {output}" + (" (not written)" if args.check else ""))
-    except (VerificationError, OSError, UnicodeError, ValueError) as error:
+    except LeaseBusy as error:
+        print(f"ERROR: resource-pack selection busy: {error}", file=sys.stderr)
+        return 3
+    except (VerificationError, ProcessSafetyError, OSError, UnicodeError, ValueError) as error:
         print(f"ERROR: resource-pack selection failed: {error}", file=sys.stderr)
         return 2
     return 0 if args.check or output is not None else 3

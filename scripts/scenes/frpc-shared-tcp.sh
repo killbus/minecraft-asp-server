@@ -293,8 +293,8 @@ esac
 usage() {
     printf '%s\n' \
         'Usage:' \
-        '  scripts/scenes/frpc-shared-tcp.sh up --config <dir|file> [--config <dir|file>]... [--world NAME] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
-        '  scripts/scenes/frpc-shared-tcp.sh up --scene <file> [--world NAME] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
+        '  scripts/scenes/frpc-shared-tcp.sh up --config <dir|file> [--config <dir|file>]... [--instance ID] [--world NAME] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
+        '  scripts/scenes/frpc-shared-tcp.sh up --scene <file> [--instance ID] [--world NAME] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
         '  scripts/scenes/frpc-shared-tcp.sh reload' \
         '  scripts/scenes/frpc-shared-tcp.sh down' \
         '  scripts/scenes/frpc-shared-tcp.sh status' \
@@ -1114,6 +1114,7 @@ cmd_up() {
     _scene_file=
     _have_scene=0
     _world_name=
+    _instance_name=
     _no_attach=0
     _dry_run=0
     _haproxy_config=
@@ -1146,6 +1147,20 @@ cmd_up() {
                 _config_inputs=$_config_inputs$2'
 '
                 _have_config=1
+                shift 2
+                ;;
+            --instance)
+                if [ "$#" -lt 2 ] || [ -n "$_instance_name" ]; then
+                    echo "[frpc-shared] ERROR: --instance requires one instance ID, once" >&2
+                    exit 2
+                fi
+                case "$2" in
+                    ''|[!a-z0-9]*|*[!a-z0-9_-]*)
+                        echo "[frpc-shared] ERROR: --instance requires a lowercase instance ID" >&2
+                        exit 2
+                        ;;
+                esac
+                _instance_name=$2
                 shift 2
                 ;;
             --world)
@@ -1284,13 +1299,6 @@ cmd_up() {
     if [ "$_have_scene" -eq 1 ] && [ "$_have_config" -eq 1 ]; then
         echo "[frpc-shared] ERROR: --scene and --config are mutually exclusive" >&2
         exit 2
-    fi
-    if [ -n "$_world_name" ]; then
-        if [ ! -f "$ROOT/server/$_world_name/level.dat" ] ||
-           [ -L "$ROOT/server/$_world_name" ] || [ -L "$ROOT/server/$_world_name/level.dat" ]; then
-            echo "[frpc-shared] ERROR: --world requires an existing native save at server/$_world_name/level.dat (no links)" >&2
-            exit 2
-        fi
     fi
     if [ "$_have_scene" -eq 0 ] && [ "$_have_config" -eq 0 ]; then
         echo "[frpc-shared] ERROR: up needs --config <dir|file> or --scene <file>" >&2
@@ -1453,6 +1461,19 @@ cmd_up() {
             ;;
     esac
 
+    # Validate the selected backend before creating a mux, pack process or frpc.
+    if ! command -v python3 >/dev/null 2>&1; then
+        echo "[frpc-shared] ERROR: python3 is required for server lifecycle preflight" >&2
+        exit 2
+    fi
+    set -- --java-target "$JAVA" --signalling-target "$BEDROCK"
+    if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
+    if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
+    if [ "$PROXY_PROTOCOL" -eq 1 ]; then set -- "$@" --proxy-protocol; fi
+    if [ -n "$_haproxy_config" ]; then set -- "$@" --custom-haproxy; fi
+    if [ "$PACKS_OWNED" -eq 1 ]; then set -- "$@" --packs-directory "$PACKS_DIR"; fi
+    python3 -B "$ROOT/scripts/check_scene.py" "$@" || return 2
+
     # Rebuild the positional list as frpc arguments. Quote_sh cannot be used
     # here: an unquoted expansion of a quoted fragment would pass the literal
     # quotes to frpc instead of removing them.
@@ -1471,6 +1492,9 @@ cmd_up() {
         IFS=$_old_ifs
     fi
 
+    if [ -n "$_instance_name" ]; then
+        set -- "$@" --instance "$_instance_name"
+    fi
     if [ -n "$_world_name" ]; then
         set -- "$@" --world "$_world_name"
     fi
@@ -1503,6 +1527,10 @@ cmd_up() {
     quote_sh "$ROOT"
     _root_quoted=$_q_result
     _server_command='bash scripts/start.sh'
+    if [ -n "$_instance_name" ]; then
+        quote_sh "$_instance_name"
+        _server_command="$_server_command --instance $_q_result"
+    fi
     if [ -n "$_world_name" ]; then
         quote_sh "$_world_name"
         _server_command="$_server_command --world $_q_result"
@@ -1756,6 +1784,10 @@ cmd_down() {
     require_frpc || exit 1
     _down_status=0
     FRPC_SESSION=$SESSION "$FRPC_SH" down || _down_status=$?
+    if [ "$_down_status" -ne 0 ]; then
+        echo "[frpc-shared] ERROR: server lifecycle shutdown is incomplete; entry sidecars and state left intact" >&2
+        return "$_down_status"
+    fi
     # The sidecars and the server are tmux's to stop; the mux is not, and
     # this is where it gets stopped. Then the pidfile goes with it: one that
     # outlives its master is a trap for the next caller, since the pid may

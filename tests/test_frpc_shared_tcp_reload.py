@@ -21,6 +21,7 @@ import sys
 import unittest
 
 from tests import scratch
+from tests.test_frpc_scene_manifest import install_scene_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ LINUX = sys.platform.startswith("linux")
 class ReloadTests(unittest.TestCase):
     def setUp(self):
         self.directory = self.enterContext(scratch.directory("frpc-reload-"))
+        self.scene_script = install_scene_fixture(self.directory / "runtime") / "frpc-shared-tcp.sh"
         # A relative pidfile: the scene resolves it against the caller's
         # directory, which is this repository root.
         self.pidfile = Path(".tmp") / f"reload-test-{os.getpid()}" / "haproxy.pid"
@@ -85,7 +87,7 @@ class ReloadTests(unittest.TestCase):
         environ["MUX_SIGNAL"] = self.recorder.as_posix()
         environ.update(environment)
         return subprocess.run(
-            [SH, SCENE.as_posix(), "reload", *arguments],
+            [SH, self.scene_script.as_posix(), "reload", *arguments],
             cwd=ROOT, capture_output=True, text=True, env=environ,
         )
 
@@ -128,7 +130,7 @@ class ReloadTests(unittest.TestCase):
 
     def test_reload_is_in_the_usage(self):
         result = subprocess.run(
-            [SH, SCENE.as_posix(), "help"], cwd=ROOT, capture_output=True, text=True,
+            [SH, self.scene_script.as_posix(), "help"], cwd=ROOT, capture_output=True, text=True,
         )
 
         self.assertEqual(0, result.returncode, result.stderr)
@@ -141,7 +143,7 @@ class ReloadTests(unittest.TestCase):
         (configs / "frpc.toml").write_text("serverAddr = 'example.org'\n", encoding="utf-8")
 
         result = subprocess.run(
-            [SH, SCENE.as_posix(), "up", "--config", configs.as_posix(), "--dry-run"],
+            [SH, self.scene_script.as_posix(), "up", "--config", configs.as_posix(), "--dry-run"],
             cwd=ROOT, capture_output=True, text=True,
         )
 

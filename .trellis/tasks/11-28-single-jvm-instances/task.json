@@ -2,8 +2,8 @@
   "id": "single-jvm-instances",
   "name": "single-jvm-instances",
   "title": "Select isolated server instances without a proxy",
-  "description": "Design and review isolated Paper instances with mutually exclusive lifecycle, per-instance snapshots and a future Velocity migration boundary; no proxy or product implementation in this delivery.",
-  "status": "planning",
+  "description": "Implement the approved isolated Paper instance design with one game JVM, ownership safety, snapshots and entry integration; Velocity deferred.",
+  "status": "in_progress",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -21,11 +21,17 @@
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "",
+  "notes": "Implementation candidate delivered after independent review. Final Linux discovery: 516 run, 488 passed, 27 skipped, one unchanged baseline website error. Windows tests paused by user; native gameplay admission and rollout pending. Keep task in_progress.",
   "meta": {
-    "delivery": "design-only",
-    "implementation_approved": "false",
+    "delivery": "implementation",
+    "implementation_approved": "true",
     "baseline": "0911d50",
-    "review_status": "ready-for-user-design-approval"
+    "review_status": "approved",
+    "approval_note": "User approved the reviewed design on 2026-11-28.",
+    "windows_testing": "paused_by_user",
+    "native_admission": "pending",
+    "implementation_review": "passed",
+    "linux_final_gate": "488_passed_27_skipped_1_baseline_error",
+    "candidate_harness": "implemented_and_reviewed"
   }
 }

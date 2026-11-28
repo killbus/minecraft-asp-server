@@ -1,5 +1,10 @@
 # Configuration Bundle
 
+See [instance-lifecycle.md](instance-lifecycle.md) for selected per-instance
+settings and canonical-root leases. Actual apply now takes an offline lease;
+read-only check/dry-run retain their no-write behavior. Registered raw roots
+must use their declared bundle/settings. The rendering grammar below remains.
+
 > Executable contract for tracking `server/` configuration as source and
 > applying it to a host.
 

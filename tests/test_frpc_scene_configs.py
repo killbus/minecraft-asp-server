@@ -13,6 +13,7 @@ import subprocess
 import unittest
 
 from tests import scratch
+from tests.test_frpc_scene_manifest import install_scene_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,9 @@ SH = shutil.which("sh")
 @unittest.skipIf(SH is None, "POSIX sh is not available")
 class FrpcConfigDiscoveryTests(unittest.TestCase):
     def setUp(self):
-        self.directory = self.enterContext(scratch.directory("frpc-configs-")) / "frpcs"
+        self.base = self.enterContext(scratch.directory("frpc-configs-"))
+        self.scenes = install_scene_fixture(self.base / "runtime")
+        self.directory = self.base / "frpcs"
         self.directory.mkdir()
 
     def write(self, name):
@@ -35,7 +38,7 @@ class FrpcConfigDiscoveryTests(unittest.TestCase):
 
     def dry_run(self, scene, *arguments):
         return subprocess.run(
-            [SH, scene.as_posix(), "up", "--dry-run", *arguments],
+            [SH, (self.scenes / scene.name).as_posix(), "up", "--dry-run", *arguments],
             cwd=ROOT, capture_output=True, text=True,
         )
 

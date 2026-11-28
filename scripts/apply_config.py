@@ -2,6 +2,7 @@
 """Render the tracked configuration tree into a server directory, and nothing else."""
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -328,6 +329,19 @@ def main(argv=None):
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
+    with ExitStack() as guards:
+        try:
+            if not args.check and not args.dry_run:
+                from instance_guard import offline_writer
+                guards.enter_context(offline_writer(args.server_dir, config_dir=args.config_dir,
+                                                    config_lock=args.lock, settings=args.settings))
+            return _execute(args)
+        except (VerificationError, OSError, RuntimeError) as error:
+            print(f"ERROR: {error}", file=sys.stderr)
+            return 2
+
+
+def _execute(args):
     try:
         manifest = read_manifest(args.lock)
         document = read_host_settings(args.settings)

@@ -7,7 +7,7 @@ import subprocess
 import unittest
 
 from tests import scratch
-from tests.test_frpc_scene_manifest import STUB_TMUX
+from tests.test_frpc_scene_manifest import STUB_TMUX, install_scene_fixture
 from tests.test_frpc_shared_tcp_scene import FAKE_PEM
 
 
@@ -20,13 +20,7 @@ SHELL = str(GIT_BASH) if os.name == "nt" and GIT_BASH.is_file() else shutil.whic
 class SingleWorldSceneTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(scratch.directory("world-scenes-"))
-        self.scenes = self.root / "scripts/scenes"
-        self.scenes.mkdir(parents=True)
-        for name in ("frpc.sh", "frpc-shared-tcp.sh"):
-            path = self.scenes / name
-            path.write_text((ROOT / "scripts/scenes" / name).read_text(encoding="utf-8"),
-                            encoding="utf-8", newline="\n")
-            path.chmod(0o755)
+        self.scenes = install_scene_fixture(self.root)
         self.server = self.root / "server"
         (self.server / "Adventure_A").mkdir(parents=True)
         (self.server / "Adventure_A/level.dat").write_bytes(b"native save")

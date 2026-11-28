@@ -14,6 +14,7 @@ import subprocess
 import unittest
 
 from tests import scratch
+from tests.test_frpc_scene_manifest import install_scene_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -39,15 +40,7 @@ class SharedTcpSceneTests(unittest.TestCase):
     def setUp(self):
         self.directory = self.enterContext(scratch.directory("frpc-shared-scene-"))
         self.runtime = self.directory / "runtime"
-        scenes = self.runtime / "scripts" / "scenes"
-        scenes.mkdir(parents=True)
-        for name in ("frpc.sh", "frpc-shared-tcp.sh"):
-            destination = scenes / name
-            destination.write_text(
-                (ROOT / "scripts" / "scenes" / name).read_text(encoding="utf-8"),
-                encoding="utf-8", newline="\n",
-            )
-            destination.chmod(0o755)
+        scenes = install_scene_fixture(self.runtime)
         self.scene = scenes / "frpc-shared-tcp.sh"
         (self.runtime / "server" / "packs").mkdir(parents=True)
         self.configs = self.directory / "configs"
@@ -628,9 +621,8 @@ class SharedTcpSceneTests(unittest.TestCase):
                 )
                 self.executable(stubs, "sleep", "#!/bin/sh\nexit 0\n")
                 scenes = base / "a" / "b" / "scenes"
-                scenes.mkdir(parents=True)
+                install_scene_fixture(scenes.parents[1], scene_directory=scenes)
                 script = scenes / "frpc-shared-tcp.sh"
-                shutil.copy2(SCENE, script)
                 frpc = scenes / "frpc.sh"
                 frpc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
                 frpc.chmod(0o755)
@@ -744,9 +736,8 @@ class SharedTcpSceneTests(unittest.TestCase):
         )
         self.executable(stubs, "sleep", "#!/bin/sh\nexit 0\n")
         scenes = self.directory / "a" / "b" / "scenes"
-        scenes.mkdir(parents=True)
+        install_scene_fixture(scenes.parents[1], scene_directory=scenes)
         script = scenes / "frpc-shared-tcp.sh"
-        shutil.copy2(SCENE, script)
         frpc = scenes / "frpc.sh"
         frpc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         frpc.chmod(0o755)
@@ -813,10 +804,9 @@ class SharedTcpSceneTests(unittest.TestCase):
         self.executable(stubs, "sleep", "#!/bin/sh\nexit 0\n")
         self.executable(stubs, "haproxy", "#!/bin/sh\nexit 0\n")
         scenes = self.directory / "a" / "b" / "scenes"
-        scenes.mkdir(parents=True)
+        install_scene_fixture(scenes.parents[1], scene_directory=scenes)
         (self.directory / "a" / "packs").mkdir()
         script = scenes / "frpc-shared-tcp.sh"
-        shutil.copy2(SCENE, script)
         frpc = scenes / "frpc.sh"
         frpc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
         frpc.chmod(0o755)
@@ -860,6 +850,23 @@ class SharedTcpSceneTests(unittest.TestCase):
 
         self.assertEqual(0, down.returncode, down.stdout + down.stderr)
         self.assertFalse(state.exists())
+
+    def test_failed_game_stop_preserves_mux_pack_and_certificate_state(self):
+        scenes = install_scene_fixture(self.directory / "failed-stop")
+        (scenes / "frpc.sh").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+        (scenes / "frpc.sh").chmod(0o755)
+        state = self.directory / "retained-state"
+        state.mkdir()
+        files = {"MUX_PIDFILE": state / "haproxy.pid", "MUX_PACKS_STATE": state / "packs",
+                 "MUX_CERT_STATE": state / "certs"}
+        for path in files.values():
+            path.write_text("retained marker", encoding="utf-8")
+        environment = {**os.environ, **{name: path.as_posix() for name, path in files.items()}}
+        result = subprocess.run([SH, (scenes / "frpc-shared-tcp.sh").as_posix(), "down"],
+                                cwd=self.directory, env=environment, text=True, capture_output=True)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        for path in files.values():
+            self.assertEqual("retained marker", path.read_text(encoding="utf-8"))
 
     def test_plain_config_is_unchanged(self):
         self.assertEqual(

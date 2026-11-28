@@ -26,6 +26,7 @@ import sys
 import unittest
 
 from tests import scratch
+from tests.test_frpc_scene_manifest import install_scene_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +58,7 @@ HAVE_LISTEN_TOOL = listening_socket_tool()
 class MuxLifetimeTests(unittest.TestCase):
     def setUp(self):
         self.directory = self.enterContext(scratch.directory("frpc-mux-"))
+        self.scene_script = install_scene_fixture(self.directory / "runtime") / "frpc-shared-tcp.sh"
         # A relative pidfile: the scene resolves it against the caller's
         # directory, which is this repository root.
         self.pidfile = Path(".tmp") / f"lifetime-test-{os.getpid()}" / "haproxy.pid"
@@ -135,7 +137,7 @@ class MuxLifetimeTests(unittest.TestCase):
         environ["PATH"] = f"{self.stubs}{os.pathsep}{environ['PATH']}"
         environ.update(environment)
         return subprocess.run(
-            [SH, SCENE.as_posix(), verb, *arguments],
+            [SH, self.scene_script.as_posix(), verb, *arguments],
             cwd=ROOT, capture_output=True, text=True, env=environ,
         )
 

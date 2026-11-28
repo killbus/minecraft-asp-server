@@ -1,72 +1,76 @@
-# Implementation plan (not activated)
+# Implementation plan (approved 2026-11-28)
 
-Start only after subsequent explicit approval of the final reviewed design.
+The user explicitly approved the final reviewed design on 2026-11-28.
 Baseline is `feat/single-world-start`; preserve live data and the frozen outer
 checkout. This is one integrated deliverable, executed in ordered increments.
+Checked items below describe implemented behavior and isolated verification,
+not production rollout or native gameplay admission. Windows tests were paused
+by the user; changes made afterward require Windows regression.
 
 ## 1. Prove ownership before building switching
 
-- [ ] Use disposable non-Java helpers to prove owned stdin, process identity,
+- [x] Use disposable non-Java helpers to prove owned stdin, process identity,
   concurrent owners, BOTH POSIX inherited leases and Windows atomic Job
   association. Inject failure at intent/create/publish/resume boundaries and
   asynchronous termination, not just healthy-child steady state.
-- [ ] Prove a controller exit cannot permit a new managed game child while
+- [x] Prove a controller exit cannot permit a new managed game child while
   the old child exists. Record OS versions and observations.
-- [ ] Return to design review if the primitives cannot meet the contract;
+- [x] Return to design review if the primitives cannot meet the contract;
   do not weaken it to pidfile checks or start live servers for this spike.
 
 ## 2. Resolve one instance context
 
-- [ ] Add strict catalog/profile decoding and immutable resolved context.
+- [x] Add strict catalog/profile decoding and immutable resolved context.
   Reuse JSON duplicate detection, host-settings and path safety primitives.
-- [ ] Support implicit legacy and explicit catalog modes, clear defaults,
+- [x] Support implicit legacy and explicit catalog modes, clear defaults,
   non-overlap, no links/junctions, no invalid-document fallback.
-- [ ] Add examples and ignored runtime/control roots. Ship only verified
+- [x] Add examples and ignored runtime/control roots. Ship only verified
   baseline pins; additional versions need separate exact compatibility checks.
-- [ ] Implement the exact root-profile/adoption marker and legacy/catalog/save
+- [x] Implement the exact root-profile/adoption marker and legacy/catalog/save
   matrix. Admission records require native evidence and descriptor/lock digests.
-- [ ] Refuse automatic switch without explicit catalog adoption, before side
+- [x] Refuse automatic switch without explicit catalog adoption, before side
   effects; retain implicit legacy manual stop/select/start and flat snapshots.
-- [ ] Pin the safe YAML dependency; one semantic reader rejects duplicate keys,
+- [x] Pin the safe YAML dependency; one semantic reader rejects duplicate keys,
   aliases, custom tags, bad types and unsupported Geyser capabilities.
-- [ ] Parameterize packs and backup settings; preserve existing parsing,
+- [x] Parameterize packs and backup settings; preserve existing parsing,
   resource policy and secret resolution boundaries.
-- [ ] Add offline leases to install/apply for registered roots, including raw
+- [x] Add offline leases to install/apply for registered roots, including raw
   path aliases. Never install/render implicitly during startup/switching.
 
 ## 3. Lifecycle, snapshots and recovery
 
-- [ ] Add `serverctl.py` and minimal ownership/state modules, local authenticated
+- [x] Add `serverctl.py` and minimal ownership/state modules, local authenticated
   IPC, mutation serialization and atomic observed state.
-- [ ] Implement list/status/run/start/stop, then the switch state machine.
-- [ ] Implement fresh outgoing snapshots, independent namespaces/retention
+- [x] Implement list/status/run/start/stop, then the switch state machine.
+- [x] Implement fresh outgoing snapshots, independent namespaces/retention
   and selected settings/runtime/template provenance.
-- [ ] Reserve A+B before interruption, freeze generation source inputs before
+- [x] Reserve A+B before interruption, freeze generation source inputs before
   launch, and verify them for recovery. Add snapshot envelope v2, namespace
   ownership, historical-layout preservation and raw-path lease enforcement.
-- [ ] Implement admitted Paper/Geyser local readiness; no stale log or
+- [x] Implement admitted Paper/Geyser local readiness; no stale log or
   port-open shortcut. Test stop/snapshot/start failures before recovery.
-- [ ] Implement one recovery attempt only after confirmed target exit.
+- [x] Implement one recovery attempt only after confirmed target exit.
 
 ## 4. Entry adapters and documentation
 
-- [ ] Make shell/CMD launchers delegate to run, retaining world selection,
+- [x] Make shell/CMD launchers delegate to run, retaining world selection,
   child exit behavior and Windows pause; add explicit instance selection.
-- [ ] Preserve console bridging; serialize/refuse input during transitions and
+- [x] Preserve console bridging; serialize/refuse input during transitions and
   route normal terminal shutdown through graceful stop.
-- [ ] Update both scenes' preflight/forwarding/teardown. Preserve sidecars
+- [x] Update both scenes' preflight/forwarding/teardown. Preserve sidecars
   during switch, server-less operation, quoting and deferred composition.
-- [ ] Update backup/debug wrappers with selected context and safe namespace
+- [x] Update backup/debug wrappers with selected context and safe namespace
   cleanup; remove no existing host data or historical snapshot automatically.
-- [ ] Cover every entrypoint in design section 7: pack wrappers, raw-path
+- [x] Cover every entrypoint in design section 7: pack wrappers, raw-path
   writers/backups, registered-root markers, managed override refusal and shared
   asset directory separation.
-- [ ] Document legacy adoption, preparing an instance, datapacks/packs,
+- [x] Document legacy adoption, preparing an instance, datapacks/packs,
   cold-start vs switch backup gates, failure recovery and offline restore.
 
 ## 5. Verification
 
-Proposed test modules (not implemented in the design delivery):
+Implemented test modules; evidence and remaining acceptance gates are tracked in
+`research/implementation-verification.md`:
 
 | Suite | Required proof | Acceptance |
 | --- | --- | --- |
@@ -92,6 +96,18 @@ readiness, actual Java/Bedrock login, UUID/inventory/statistics, pack, real IP,
 disconnect/reconnect, return to the old instance and sidecar lifetime.
 Baseline first; each exact 26.3/1.21.x build needs separate admission evidence.
 No performance research or Velocity runtime acceptance in this task.
+
+## Remaining acceptance gates
+
+- [x] Complete the test-only native candidate harness and its independent review.
+  Linux helper A-to-B-to-A, owned readiness, snapshot and damaged-source stop
+  checks pass; this does not substitute for the native acceptance below.
+- [ ] Resume Windows final regression only after the user lifts the pause.
+- [ ] Run native HAProxy/TLS smoke on a host with the dependency.
+- [ ] Collect exact-build Paper/Geyser, Java/Bedrock, save/identity/pack/real-IP
+  and reconnect/sidecar evidence in an explicitly authorized scratch deployment.
+- [ ] Review native evidence and create admission separately; do not archive or
+  roll out the candidate before the required acceptance is complete.
 
 ## 6. Risk, rollout and rollback
 

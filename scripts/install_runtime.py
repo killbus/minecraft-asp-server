@@ -10,6 +10,7 @@ check; this is the command that turns a missing file into a present one.
 from __future__ import annotations
 
 import argparse
+from contextlib import ExitStack
 import hashlib
 import os
 from pathlib import Path
@@ -112,7 +113,9 @@ def main(argv=None):
         selected = _select(lock, arguments.only)
         # safe_path compares against a resolved root; a relative server-dir
         # would make every join look like an escape.
-        arguments.server_dir = arguments.server_dir.resolve()
+        sys.path.insert(0, str(Path(__file__).absolute().parent))
+        from instance_context import checked_path
+        arguments.server_dir = checked_path(arguments.server_dir)
     except verifier.VerificationError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 2
@@ -121,6 +124,20 @@ def main(argv=None):
         return 2
 
     counts = {}
+    try:
+        with ExitStack() as guards:
+            if not arguments.dry_run:
+                # Script and package imports share the same local support modules.
+                sys.path.insert(0, str(Path(__file__).absolute().parent))
+                from instance_guard import offline_writer
+                guards.enter_context(offline_writer(arguments.server_dir, runtime_lock=arguments.lock))
+            return _run_install(arguments, selected, counts)
+    except (verifier.VerificationError, OSError, RuntimeError) as error:
+        print(f"ERROR: {error}", file=sys.stderr)
+        return 2
+
+
+def _run_install(arguments, selected, counts):
     try:
         for artifact in selected:
             if arguments.dry_run:

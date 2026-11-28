@@ -19,6 +19,7 @@ import subprocess
 import unittest
 
 from tests import scratch
+from tests.test_frpc_scene_manifest import install_scene_fixture
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,10 +53,13 @@ DRY_RUN_SIDECAR = re.compile(r"respawn-window -k -t <window-id> (cd .*)$", re.MU
 class FrpcSceneSpawnTests(unittest.TestCase):
     def setUp(self):
         self.base = self.enterContext(scratch.directory("frpc-spawn-"))
+        self.scenes = install_scene_fixture(self.base / "runtime")
         self.stubs = self.base / "stubs"
         self.stubs.mkdir()
         (self.stubs / "tmux").write_bytes(STUB_TMUX.encode())
         (self.stubs / "frpc").write_bytes(STUB_FRPC.encode())
+        for name in ("tmux", "frpc"):
+            (self.stubs / name).chmod(0o755)
         self.log = self.base / "tmux.log"
         self.log.write_text("", encoding="utf-8")
 
@@ -77,7 +81,7 @@ class FrpcSceneSpawnTests(unittest.TestCase):
         })
         environment.update(env or {})
         return subprocess.run(
-            [SH, scene.as_posix(), "up", *arguments],
+            [SH, (self.scenes / scene.name).as_posix(), "up", *arguments],
             cwd=ROOT, capture_output=True, text=True, env=environment,
         )
 

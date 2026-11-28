@@ -1,5 +1,8 @@
 # Paper runtime: see docs/SINGLE-WORLD-SOP.md for deployment and snapshots
 server/
+instances/
+var/instance-control/
+**/.instance-control/
 *.jar
 artifacts/
 
@@ -12,6 +15,8 @@ backups/
 # per-host deployment coordinates; only the example is tracked
 settings/*.json
 !settings/*.example.json
+settings/**/*.json
+!settings/**/*.example.json
 
 # Python bytecode (tests import scripts/ as a namespace package)
 __pycache__/

@@ -1,5 +1,11 @@
 # Single-world Paper startup
 
+For the lifecycle owner, isolated catalog instances, admission gates and version-2
+snapshots, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This document retains the native
+single-save preparation and legacy flat-snapshot recipes. Startup now delegates
+to the Python owner on Linux/Windows; catalog mode additionally requires reviewed
+native profile admission, which is not supplied by the implementation delivery.
+
 This branch runs one Paper 26.2 build 135 process with one selected primary
 native save. Stop the process, select a save, then start again. Its normal
 Nether and End dimensions remain part of that game's world family.

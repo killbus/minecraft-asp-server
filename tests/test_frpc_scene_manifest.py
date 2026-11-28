@@ -63,6 +63,44 @@ exit 0
 """
 
 
+def install_scene_fixture(root, scene_directory=None):
+    """Keep scene composition tests independent of a real host/game installation.
+
+    The preflight boundary still performs real context/save selection. Native
+    runtime/admission gates are exercised by test_instance_entrypoints instead.
+    """
+    scripts = root / "scripts"
+    scenes = scene_directory or scripts / "scenes"
+    scenes.mkdir(parents=True, exist_ok=True)
+    scripts.mkdir(parents=True, exist_ok=True)
+    (root / "server").mkdir(exist_ok=True)
+    for name in ("frpc.sh", "frpc-shared-tcp.sh"):
+        destination = scenes / name
+        destination.write_text((ROOT / "scripts/scenes" / name).read_text(encoding="utf-8"),
+                               encoding="utf-8", newline="\n")
+        destination.chmod(0o755)
+    for name in ("instance_context.py", "host_settings.py", "verify_runtime.py",
+                 "backup_settings.py", "select_resource_pack.py"):
+        shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+    (scripts / "check_scene.py").write_text('''\
+import argparse
+from pathlib import Path
+import sys
+from instance_context import load_deployment
+from verify_runtime import VerificationError
+parser = argparse.ArgumentParser()
+parser.add_argument("--instance")
+parser.add_argument("--world")
+args, _ = parser.parse_known_args()
+try:
+    load_deployment(Path(__file__).resolve().parents[1]).select(args.instance, args.world)
+except (VerificationError, OSError) as error:
+    print(f"ERROR: {error}", file=sys.stderr)
+    sys.exit(2)
+''', encoding="utf-8", newline="\n")
+    return scenes
+
+
 def write_scene(path, text):
     """Write a manifest with LF endings, whatever the host default is."""
     with open(path, "w", encoding="utf-8", newline="\n") as handle:
@@ -74,13 +112,17 @@ def write_scene(path, text):
 class SceneManifestTests(unittest.TestCase):
     def setUp(self):
         self.base = self.enterContext(scratch.directory("frpc-manifest-"))
+        self.runtime = self.base / "runtime"
+        self.scene_script = install_scene_fixture(self.runtime) / "frpc.sh"
         self.scenes = self.base / "scenes"
         self.scenes.mkdir()
         self.stubs = self.base / "stubs"
         self.stubs.mkdir()
         for name in ("frpc", "sakura-frpc"):
             (self.stubs / name).write_bytes(b"#!/bin/sh\nexit 0\n")
+            (self.stubs / name).chmod(0o755)
         (self.stubs / "tmux").write_bytes(STUB_TMUX.encode())
+        (self.stubs / "tmux").chmod(0o755)
         self.log = self.base / "tmux.log"
         self.log.write_text("", encoding="utf-8")
         # Present by default so a case that is meant to fail on grammar does
@@ -97,6 +139,7 @@ class SceneManifestTests(unittest.TestCase):
     def scene_binary(self, name):
         path = self.scenes / name
         path.write_bytes(b"#!/bin/sh\nexit 0\n")
+        path.chmod(0o755)
         return path
 
     def scene(self, text, name="the.scene"):
@@ -116,14 +159,14 @@ class SceneManifestTests(unittest.TestCase):
     def run_scene(self, scene, *arguments, cwd=ROOT, env=None):
         self.log.write_text("", encoding="utf-8")
         return subprocess.run(
-            [SH, SCENE.as_posix(), "up", "--scene", scene.as_posix(), *arguments],
+            [SH, self.scene_script.as_posix(), "up", "--scene", scene.as_posix(), *arguments],
             cwd=cwd, capture_output=True, text=True, env=self.environment(env),
         )
 
     def run_verb(self, verb, *arguments, env=None):
         self.log.write_text("", encoding="utf-8")
         return subprocess.run(
-            [SH, SCENE.as_posix(), verb, *arguments],
+            [SH, self.scene_script.as_posix(), verb, *arguments],
             cwd=ROOT, capture_output=True, text=True, env=self.environment(env),
         )
 
@@ -561,7 +604,7 @@ class SceneManifestTests(unittest.TestCase):
         self.config("one.toml")
 
         legacy = subprocess.run(
-            [SH, SCENE.as_posix(), "up", "--config", self.scenes.as_posix(), "--dry-run"],
+            [SH, self.scene_script.as_posix(), "up", "--config", self.scenes.as_posix(), "--dry-run"],
             cwd=ROOT, capture_output=True, text=True, env=self.environment(),
         )
 

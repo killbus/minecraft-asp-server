@@ -1,0 +1,2 @@
+# Safe semantic Paper/Geyser YAML decoding; never load arbitrary YAML objects.
+PyYAML==6.0.3

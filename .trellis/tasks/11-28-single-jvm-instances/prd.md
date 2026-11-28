@@ -12,8 +12,15 @@ Velocity without moving saves or replacing lifecycle control.
 The user accepted isolated instances, mutually exclusive operation,
 Geyser-Spigot in Paper, disconnection/reconnection during switching, and
 deferred Velocity. They requested Trellis design, independent review,
-corrections where necessary, and delivery. This delivery is planning only:
-no runtime start/stop, data migration, implementation activation or deployment.
+corrections where necessary, and delivery. The reviewed design was delivered
+in commit `0d58023`. On 2026-11-28 the user approved implementation. Code and
+isolated tests are authorized; live runtime start/stop, data migration and
+production rollout remain outside this implementation session.
+
+During implementation the user requested that Windows platform tests pause.
+Do not resume them without user authorization. Preserve completed Windows
+evidence and label later fixes as pending Windows regression; Linux validation
+and review may continue.
 
 The latest steering explicitly ends performance research: record that Velocity
 has additional performance cost and is deferred. No resource sizing or
@@ -41,8 +48,8 @@ Repository constraints and source anchors are in `research/repository-evidence.m
 
 ## Acceptance criteria
 
-These are future implementation gates, not tests claimed to have run during
-design delivery.
+These are implementation gates. The design delivery did not claim these tests
+had run; implementation evidence is recorded separately under `research/`.
 
 | ID | Observable outcome | Requirements |
 | --- | --- | --- |
@@ -73,5 +80,5 @@ design delivery.
 - Independent findings and corrections are recorded; final review has no
   unresolved blocking design findings.
 - Real spec/research context manifests validate.
-- Task remains `planning` pending subsequent approval of the reviewed design;
-  live specs continue to describe implemented behavior.
+- Design approval was received on 2026-11-28; task is now `in_progress`.
+  Live specs are updated only for verified implementation behavior.

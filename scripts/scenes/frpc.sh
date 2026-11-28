@@ -135,8 +135,8 @@ fi
 usage() {
     printf '%s\n' \
         'Usage:' \
-        '  scripts/scenes/frpc.sh up --config <dir|file> [--config <dir|file>]... [--world NAME] [--no-attach] [--defer-server] [--dry-run]' \
-        '  scripts/scenes/frpc.sh up --scene <file> [--world NAME] [--no-attach] [--defer-server] [--dry-run]' \
+        '  scripts/scenes/frpc.sh up --config <dir|file> [--config <dir|file>]... [--instance ID] [--world NAME] [--no-attach] [--defer-server] [--dry-run]' \
+        '  scripts/scenes/frpc.sh up --scene <file> [--instance ID] [--world NAME] [--no-attach] [--defer-server] [--dry-run]' \
         '  scripts/scenes/frpc.sh down' \
         '  scripts/scenes/frpc.sh status' \
         '  scripts/scenes/frpc.sh attach' \
@@ -716,6 +716,7 @@ cmd_up() {
     _dry_run=0
     _records_have_binary=0
     _world_name=
+    _instance_name=
 
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -740,6 +741,20 @@ cmd_up() {
                 fi
                 _scene_file=$2
                 _have_scene=1
+                shift 2
+                ;;
+            --instance)
+                if [ "$#" -lt 2 ] || [ -n "$_instance_name" ]; then
+                    echo "[frpc] ERROR: --instance requires one instance ID, once" >&2
+                    exit 2
+                fi
+                case "$2" in
+                    ''|[!a-z0-9]*|*[!a-z0-9_-]*)
+                        echo "[frpc] ERROR: --instance requires a lowercase instance ID" >&2
+                        exit 2
+                        ;;
+                esac
+                _instance_name=$2
                 shift 2
                 ;;
             --world)
@@ -835,16 +850,25 @@ cmd_up() {
     quote_sh "$ROOT"
     _root_quoted=$_q_result
     _server_command='bash scripts/start.sh'
+    if [ -n "$_world_name$_instance_name" ] && [ "$_want_server" -eq 0 ]; then
+        echo "[frpc] ERROR: selection requires a scene that starts a server" >&2
+        exit 2
+    fi
+    if [ "$_want_server" -eq 1 ]; then
+        if ! command -v python3 >/dev/null 2>&1; then
+            echo "[frpc] ERROR: python3 is required for server lifecycle preflight" >&2
+            exit 2
+        fi
+        set --
+        if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
+        if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
+        python3 -B "$ROOT/scripts/check_scene.py" "$@" || return 2
+    fi
+    if [ -n "$_instance_name" ]; then
+        quote_sh "$_instance_name"
+        _server_command="$_server_command --instance $_q_result"
+    fi
     if [ -n "$_world_name" ]; then
-        if [ "$_want_server" -eq 0 ]; then
-            echo "[frpc] ERROR: --world requires a scene that starts a server" >&2
-            exit 2
-        fi
-        if [ ! -f "$ROOT/server/$_world_name/level.dat" ] ||
-           [ -L "$ROOT/server/$_world_name" ] || [ -L "$ROOT/server/$_world_name/level.dat" ]; then
-            echo "[frpc] ERROR: --world requires an existing native save at server/$_world_name/level.dat (no links)" >&2
-            exit 2
-        fi
         quote_sh "$_world_name"
         _server_command="$_server_command --world $_q_result"
     fi
@@ -1095,12 +1119,17 @@ cmd_down() {
         return 0
     fi
 
-    tmux send-keys -t "=$SESSION:$SERVER_WINDOW" stop Enter
+    if ! command -v python3 >/dev/null 2>&1 ||
+       ! python3 -B "$ROOT/scripts/serverctl.py" stop; then
+        echo "[frpc] ERROR: lifecycle stop failed; session left running" >&2
+        return 1
+    fi
     _dead=0
     _elapsed=0
     while [ "$_elapsed" -lt "$STOP_TIMEOUT" ]; do
         if ! _dead=$(tmux list-panes -t "=$SESSION:$SERVER_WINDOW" -F '#{pane_dead}' 2>/dev/null); then
-            _dead=1
+            echo "[frpc] ERROR: cannot confirm owner completion; session left running" >&2
+            _dead=0
             break
         fi
         if [ "$_dead" = 1 ]; then
@@ -1111,7 +1140,7 @@ cmd_down() {
     done
 
     if [ "$_dead" != 1 ]; then
-        echo "[frpc] WARNING: server did not stop within ${STOP_TIMEOUT}s; session left running" >&2
+        echo "[frpc] WARNING: lifecycle owner did not exit within ${STOP_TIMEOUT}s; session left running" >&2
         return 1
     fi
 

@@ -1,5 +1,12 @@
 # Per-host settings
 
+For isolated instances, `instances.example.json` illustrates the separate host
+catalog. Its selected `settings/<instance>.json` becomes the startup/backup input;
+the fixed-file descriptions below apply to implicit legacy mode. Each catalog
+instance requires its own settings file and backup policy. See
+[INSTANCE-SOP.md](../docs/INSTANCE-SOP.md) for offline adoption, admission and
+snapshot ownership. No catalog is installed automatically.
+
 `config/` holds the bytes that are identical on every host. This directory
 holds the values that are not.
 

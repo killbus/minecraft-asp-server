@@ -83,6 +83,27 @@ class ResourcePackSelectionTests(unittest.TestCase):
         self.assertEqual(previous, self.output.read_bytes())
         self.assertEqual(self.before, self.properties.read_bytes())
 
+    def test_explicit_instance_paths_isolate_same_save_pack_policy(self):
+        self.write_policy(PACK_DEFAULT)
+        other = self.root / "instances/other"
+        other.mkdir(parents=True)
+        (other / "server.properties").write_bytes(self.before)
+        settings = self.root / "settings/other.json"
+        settings.write_text(json.dumps({"schema_version": 1, "values": {},
+                                      "resource_packs": {"default": PACK_TRIALS, "worlds": {}}}), encoding="utf-8")
+        output = self.root / ".tmp/startup/other/server.properties"
+        selection.select(self.root, "world")
+        original = self.output.read_bytes()
+        selected = selection.select(self.root, "world", server_dir=other,
+                                    settings_path=settings, output_path=output)
+        self.assertEqual(output, selected[3])
+        self.assertEqual(PACK_TRIALS["url"], selection.read_properties(output)["resource-pack"])
+        self.assertEqual(original, self.output.read_bytes())
+        self.assertEqual(self.before, (other / "server.properties").read_bytes())
+        settings.write_text('{"schema_version":1,"values":{}}', encoding="utf-8")
+        self.assertIsNone(selection.select(self.root, server_dir=other,
+                                         settings_path=settings, output_path=output)[3])
+
     def test_check_is_read_only_and_reports_selection(self):
         self.write_policy(None, {"trials": PACK_TRIALS})
         stdout = io.StringIO()

@@ -91,6 +91,50 @@ class SingleWorldScriptsTests(unittest.TestCase):
             target.write_text((REPOSITORY / "scripts" / name).read_text(encoding="utf-8"),
                               encoding="utf-8", newline="\r\n" if name.endswith(".cmd") else "\n")
             target.chmod(0o755)
+        for source in (REPOSITORY / "scripts").glob("instance_*.py"):
+            shutil.copyfile(source, self.scripts / source.name)
+        shutil.copyfile(REPOSITORY / "scripts/backup_instance.py", self.scripts / "backup_instance.py")
+        # These historical tests exercise the shell/CMD boundary and actual
+        # pack/backup files. Real ownership and readiness have dedicated native
+        # helper-process suites; the old immediate-exit fake Java cannot prove them.
+        (self.scripts / "serverctl.py").write_text('''
+import os,sys,subprocess
+from pathlib import Path
+from instance_context import load_deployment
+from select_resource_pack import select
+from verify_runtime import VerificationError
+try:
+    args=sys.argv[1:]
+    if not args or args.pop(0) != "run": raise VerificationError("expected run")
+    world=None
+    instance=None
+    while args:
+        arg=args.pop(0)
+        if arg.startswith("--world=") and world is None: world=arg.split("=",1)[1]
+        elif arg=="--world" and world is None and args: world=args.pop(0)
+        elif not arg.startswith("-") and instance is None: instance=arg
+        else: raise VerificationError("unexpected argument")
+    root=Path(__file__).absolute().parents[1]
+    context=load_deployment(root).select(instance,world)
+    _,_,_,output=select(root,world)
+    if os.environ.get("ASP_SKIP_BACKUP") != "1": Path(os.environ["BACKUP_MARKER"]).write_text("backup")
+    argv=[os.environ["JAVA"],*context.jvm_args,"-jar","paper-server.jar"]
+    if world is not None: argv += ["--world",world]
+    if output is not None: argv += ["--config",str(output)]
+    raise SystemExit(subprocess.run(argv,cwd=context.data_dir).returncode)
+except (VerificationError,OSError,ValueError) as error:
+    print("ERROR:",error,file=sys.stderr)
+    raise SystemExit(2)
+''', encoding="utf-8")
+        (self.scripts / "instance_inspect.py").write_text('''
+import os
+from pathlib import Path
+from instance_process import ProcessSafetyError
+def assert_no_foreign_game(*args,**kwargs):
+    Path(os.environ["PROCESS_LOG"]).write_text("paper-server.jar")
+    if os.environ["PROCESS_RESULT"]=="2":
+        raise ProcessSafetyError("Paper server is running")
+''', encoding="utf-8")
         self.server = self.directory / "server"
         self.server.mkdir()
         self.write("paper-server.jar", b"fixture jar")
@@ -141,6 +185,8 @@ class SingleWorldScriptsTests(unittest.TestCase):
                 encoding="utf-8", newline="\n")
             process.chmod(0o755)
             self.environment["JAVA"] = java.as_posix()
+            if os.name == "nt":
+                self.environment["JAVA"] = str(self.tools / "java.exe")
             self.environment["PATH"] = str(self.bin) + os.pathsep + self.environment["PATH"]
             if stub_backup:
                 (self.scripts / "backup.sh").write_text(
@@ -179,7 +225,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
         self.assertEqual(before, after)
         self.assertTrue(Path(str(self.backups) + ".called").is_file())
         working_directory = Path(self.environment["JAVA_CWD"]).read_text().strip()
-        if shell == "sh" and os.name == "nt":
+        if shell == "sh" and os.name == "nt" and working_directory.startswith("/"):
             working_directory = working_directory[1] + ":" + working_directory[2:]
         self.assertEqual(self.server.resolve(), Path(working_directory).resolve())
         return recorded[6:]
@@ -216,7 +262,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
                 "worlds": {"Puzzle-2": None, "--help": None},
             },
         }), encoding="utf-8")
-        expected_config = "../.tmp/startup/server.properties" if shell == "sh" else "..\\.tmp\\startup\\server.properties"
+        expected_config = str(self.directory / ".tmp/startup/server.properties")
         for world, expected_pack in ((None, True), ("Puzzle-2", False), ("Adventure_A", True), ("--help", False)):
             with self.subTest(world=world):
                 if world:
@@ -319,7 +365,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
             self.skipTest(f"symlinks unavailable: {error}")
         result = self.run_script(f"start.{shell}")
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-        self.assertIn("links and junctions", result.stderr)
+        self.assertIn("links or junctions", result.stderr)
         self.assertFalse(Path(self.environment["JAVA_CALLS"]).exists())
         self.assertFalse(Path(str(self.backups) + ".called").exists())
 
@@ -340,7 +386,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
             self.skipTest(f"symlinks unavailable: {error}")
         result = self.run_script(f"start.{shell}")
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-        self.assertIn("links and junctions", result.stderr)
+        self.assertIn("links or junctions", result.stderr)
         self.assertFalse(Path(self.environment["JAVA_CALLS"]).exists())
         self.assertFalse(Path(str(self.backups) + ".called").exists())
 
@@ -385,7 +431,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 result = self.run_script(f"start.{shell}", *arguments)
                 self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-                self.assertIn("[start] ERROR:", result.stderr)
+                self.assertIn("ERROR:", result.stderr)
                 self.assertNotIn("REVIEW_INJECTION", result.stdout)
                 self.assertFalse(Path(self.environment["JAVA_CALLS"]).exists())
                 self.assertFalse(Path(str(self.backups) + ".called").exists())
@@ -414,7 +460,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
             with self.subTest(world=name):
                 result = self.run_script(f"start.{shell}", "--world", name)
                 self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-                self.assertIn("no links", result.stderr)
+                self.assertIn("links or junctions", result.stderr)
                 self.assertFalse(Path(self.environment["JAVA_CALLS"]).exists())
                 self.assertFalse(Path(str(self.backups) + ".called").exists())
 
@@ -501,7 +547,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
                 self.write("settings/level.dat", b"native save")
                 result = self.run_script(entrypoint, self.server.as_posix())
                 self.assertEqual(1, result.returncode, result.stdout + result.stderr)
-                self.assertIn("collides with snapshot directory", result.stdout + result.stderr)
+                self.assertIn("collides with reserved instance directory", result.stdout + result.stderr)
                 self.assertFalse(self.backups.exists())
 
     def check_online_refusal(self, shell):
@@ -652,9 +698,9 @@ class SingleWorldScriptsTests(unittest.TestCase):
         self.assertEqual("keep", (outside / "keep.txt").read_text())
         self.assertTrue((old / "unsafe-link").is_symlink())
         complete = list(self.backups.glob("*/COMPLETE"))
-        self.assertEqual(1, len(complete))
-        self.assertEqual((self.server / "Adventure_A/level.dat").read_bytes(),
-                         (complete[0].parent / "Adventure_A/level.dat").read_bytes())
+        # Complete destination validation now refuses an unsafe historical tree
+        # before copying. Existing external data and snapshots stay untouched.
+        self.assertEqual([], complete)
 
     def test_shell_cleanup_preserves_external_and_complete_data(self):
         self.check_backup_preserves_complete_snapshot_when_prune_refuses_link("sh")

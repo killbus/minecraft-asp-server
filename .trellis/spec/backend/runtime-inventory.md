@@ -1,5 +1,9 @@
 # Runtime Inventory
 
+See [instance-lifecycle.md](instance-lifecycle.md) for registered instance roots.
+Actual installation takes the canonical offline root lease; dry-run and
+verification remain read-only. A registered raw root requires its own lock.
+
 > Executable contract for `runtime.lock.json` and the two commands that read it.
 
 ---

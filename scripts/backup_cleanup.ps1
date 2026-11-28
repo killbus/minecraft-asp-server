@@ -40,6 +40,9 @@ function Assert-Snapshot([string]$Target, [string]$Candidate) {
 
 try {
     $target = Assert-DirectoryPath $env:TDIR
+    if (Test-Path -LiteralPath (Join-Path $target 'OWNER.json')) {
+        throw 'Catalog snapshot cleanup must run through the instance backup owner and namespace lease'
+    }
     if ($Action -eq 'remove') {
         $destination = Assert-Snapshot $target $env:DEST
         if (Test-Path -LiteralPath $destination) {

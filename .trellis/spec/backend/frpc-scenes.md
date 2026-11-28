@@ -1,5 +1,10 @@
 # frpc Scenes
 
+Instance selection and Python-owner teardown extend this contract; see
+[instance-lifecycle.md](instance-lifecycle.md). Scenes preflight the selected
+instance and authenticate lifecycle stop before waiting for owner completion.
+A failed stop must leave the scene intact. Switch does not restart sidecars.
+
 > Executable contract for the optional Linux frpc/tmux composition layer.
 
 ---

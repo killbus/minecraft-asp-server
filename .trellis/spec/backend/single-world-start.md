@@ -1,5 +1,11 @@
 # Single-world startup and backup contract
 
+Instance selection, ownership and the revised launcher/backup interfaces are
+specified in [instance-lifecycle.md](instance-lifecycle.md). The older
+no-catalog/direct-Java wording below describes the prior baseline; native save,
+Properties, policy and flat-snapshot semantics remain applicable where that
+contract does not explicitly supersede them.
+
 ## Scope and ownership
 
 `scripts/start.sh` and `scripts/start.cmd` launch plain Paper 26.2 build 135
