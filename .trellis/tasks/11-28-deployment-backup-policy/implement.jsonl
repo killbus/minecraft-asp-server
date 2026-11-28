@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Preserve ownership, leases, switch safety and admission; task design explicitly supersedes implicit operation, catalog/policy and snapshot-version contracts."}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Baseline path/startup/wrapper evidence; task design requires migration and retires no-catalog runtime, environment backup and old copier/cleanup behavior."}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Preserve rendering, secret and mutation boundaries; task design removes current host-settings backup and requires declared v2 raw writers."}
+{"file": ".trellis/spec/backend/frpc-scenes.md", "reason": "Keep scene preflight/teardown and sidecar lifetime consistent."}
+{"file": ".trellis/spec/guides/cross-layer-thinking-guide.md", "reason": "Trace one policy through context, lifecycle, backup, evidence and wrappers."}
+{"file": ".trellis/tasks/11-28-deployment-backup-policy/research/current-evidence.md", "reason": "Concise current repository anchors and user-directed supersession: catalog2/layout3 only, raw writer closure, dispatch, migration, standalone history and admission constraints."}
+{"file": ".trellis/tasks/11-28-deployment-backup-policy/research/review-resolutions.md", "reason": "User corrections and resolved independent design findings; no legacy core compatibility, shared backup dispatch and coherent manual capture."}

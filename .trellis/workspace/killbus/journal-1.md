@@ -454,3 +454,37 @@ Implemented and independently reviewed mutually exclusive Paper instances with G
 
 - Resume Windows regression only after user authorization; native HAProxy smoke requires the missing dependency.
 - Collect native client/save/identity/pack/real-IP/reconnect evidence in an authorized scratch deployment, then review admission. Do not archive task before acceptance.
+
+
+## Session 16: Review deployment backup policy and explicit migration
+<!-- trellis-session: v=2 fp=56c2f31ddb02799b -->
+
+**Date**: 2026-11-28
+**Task**: Review deployment backup policy and explicit migration
+**Branch**: `main`
+
+### Summary
+
+Delivered independently reviewed design: catalog-v2-only deployment policy and migration; snapshot-layout3-only core; standalone flat/layout2 history verifier. User corrections incorporated and D1-D3 resolved. Planning remains awaiting implementation approval.
+
+### Main Changes
+
+- Centralized policy, immutable owner lifetime, shared authenticated backup dispatch, coherent manual capture and strict declared raw writers.
+- Removed proposed no-catalog compatibility; specified prior-release stop/backup, explicit root adoption, history isolation and pending admission boundary.
+
+### Git Commits
+
+(No commits - planning session)
+
+### Testing
+
+- [OK] PASS independent design re-review; task JSONL and document/schema/whitespace checks passed.
+- [OK] No runtime tests or product changes; Windows execution remains paused and native admission pending.
+
+### Status
+
+[OK] **Reviewed design delivered; implementation remains planning**
+
+### Next Steps
+
+- Obtain user approval of final planning summary before task.py start and implementation; keep actual settings/saves/backups unchanged.
