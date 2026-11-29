@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Check retained safety, policy, namespace, history and completion contracts."}
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Check generation consistency, ownership, admission and platform behavior."}
+{"file":".trellis/spec/backend/config-bundle.md","reason":"Check source bytes, environment requirements and local/public separation."}
+{"file":".trellis/tasks/11-29-backup-recovery-completeness/research/backup-recovery-audit.md","reason":"Check evidence-driven recovery completeness and meaningful migration/source-loss tests."}
