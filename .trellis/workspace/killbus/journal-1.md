@@ -628,3 +628,39 @@ Delivered layout4 recovery inputs, admission2 report capture, tooling lifetime i
 ### Next Steps
 
 - Production upgrade remains an offline operation requiring real reviewed admission; do not fabricate current missing evidence.
+
+
+## Session 21: Deliver operation boundaries with Linux validation
+<!-- trellis-session: v=2 fp=e40554b1ca1a6396 -->
+
+**Date**: 2026-11-29
+**Task**: Deliver operation boundaries with Linux validation
+**Branch**: `feat/deployment-operation-boundaries`
+
+### Summary
+
+Completed and independently reviewed stopped-instance protection, deployment-owned packs, explicit admission preparation/publication, and stable Python entry environments. Linux covers 45 modules and 678 unique tests: 666 executed passes, 12 Windows-only skips, all 27 required Linux sentinels. Fixed nested private directory modes and portable-Python venv fixtures; affected Windows regressions and ACL proof pass. Archived the parent and three children. No production deployment or Minecraft startup performed.
+
+### Main Changes
+
+- Keep admission affirmative while allowing safely stopped unadmitted instances to be protected; publish packs under deployment public/packs.
+- Prepare private admission bundles and require explicit reviewed publication; preserve one lexical Python interpreter across wrappers, tmux and detached owners.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `fc28822` | feat(server): separate protection and admission operations |
+
+### Testing
+
+- [OK] Linux: 666 executed passes / 678 unique methods; 12 Windows-only skips; all 27 Linux sentinels; combined final report retains initial failures and focused corrections.
+- [OK] Independent final review PASS; affected Windows permission/venv regression checks PASS; tested source digests and residual-helper audit verified.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Fast-forward main and push origin/main under existing authorization; preserve unrelated main-workspace changes.
