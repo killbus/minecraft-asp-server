@@ -106,6 +106,17 @@ source/admission rules. Template/lock upgrades invalidate admission, so stop and
 back up with prior valid sources before upgrading; apply does not renew admission.
 Private permissions must succeed before publication.
 
+Operational profiles are ignored deployment-local inputs. Provenance captures
+their exact descriptor/admission/locks/templates and selected settings bytes
+without requiring Git tracking. Admission evidence reports are referenced only;
+their bytes are not captured, and current admission validation does not bind
+report content hashes. The selected catalog mapping also omits deployment
+control/default/timeouts and other instances; implementation metadata is a
+revision, not a checkout copy. Operators separately retain those reports, the
+complete catalog, implementation and environment secret sources for recovery.
+Runtime JARs are reinstallable exclusions. Before admission, current backup
+refuses; a verified external offline copy is required for preparation rollback.
+
 Inventory counts/freshness/prunes only verified owned complete layout3. Flat,
 layout2, unknown and foreign histories stay untouched, grant no freshness credit,
 and may make total history exceed keep. Corrupt owned current evidence refuses;

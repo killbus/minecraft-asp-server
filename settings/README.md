@@ -28,6 +28,10 @@ and one backup policy. Each instance references a separate settings file using
 not an automatically discovered global settings source. Other names work when
 explicitly referenced by the catalog. Settings JSON is ignored by Git except
 `*.example.json`; never overwrite an existing host file with an example.
+The referenced `profiles/<profile-id>/` bundle is also deployment-local and
+ignored. Prepare its descriptor, locks and templates explicitly from a reviewed
+baseline; pulling this repository does not synchronize an existing local profile.
+See [profiles/README.md](../profiles/README.md) for provisioning and recovery.
 
 ## Template values and shared entry
 

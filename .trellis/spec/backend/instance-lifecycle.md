@@ -34,6 +34,10 @@ resolved paths. Missing/v1 catalog requires offline migration. Malformed,
 unreadable, linked or incomplete catalog refuses without fallback. The exact
 root-profile adapter is only `legacy`, `profile: "."`, `directory: "server"`.
 Other profiles contain complete locks/templates; no YAML inheritance exists.
+Operational `profiles/<id>/` bundles are deployment-local ignored inputs, not
+public version directories. Only `profiles/README.md` is tracked there. Root
+templates/locks remain the finite public baseline; provisioning and later local
+profile updates are explicit, never an automatic consequence of Git pull.
 `paper_profile.py` owns semantic Paper/Geyser checks with the shared Java
 Properties parser and safe YAML reader. Duplicate keys, aliases, merges, custom
 tags and incorrect native types refuse. Entry owns the three native ports and

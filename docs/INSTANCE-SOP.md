@@ -30,10 +30,14 @@ Activate the intended environment before launching. Process ownership supports
 Linux and Windows; macOS refuses safely. Java is selected per instance and must
 match its admitted major. The root baseline is Paper 26.2 build 135 and Java 25.
 
-The layout separates reviewed source from mutable state:
+The layout separates reviewed profile inputs from mutable state. Actual
+`profiles/<profile>/` bundles, like host settings, are deployment-local and
+ignored by Git. Only `profiles/README.md` is public under that directory. Root
+templates and locks remain the public baseline; operators explicitly provision
+and update complete local profiles. A Git pull never synchronizes their contents.
 
 ```text
-profiles/<profile>/profile.json         engine, exact release, Java major, JVM argv
+profiles/<profile>/profile.json         local engine/release/Java/JVM declaration
 profiles/<profile>/runtime.lock.json    exact artifacts/builds/checksums
 profiles/<profile>/config.lock.json     template checksums and placeholders
 profiles/<profile>/config/              complete template bundle
@@ -352,6 +356,23 @@ not silently replace it. A manual backup without a captured generation is
 labelled `offline-observed`, checks installed locks and records current sources.
 Secret references require separate operator secret backup.
 
+Captured provenance includes descriptor, admission, runtime/config locks,
+templates, selected settings, and a selected catalog mapping with entry and
+backup policy. It does not include the full catalog (other instances, default,
+control directory and timeouts), files referenced by `admission.evidence`, or
+the implementation checkout; metadata records only its revision. Preserve
+these deployment inputs and acceptance reports separately with the backup.
+Runtime JARs must remain retrievable from the captured pinned lock. Local
+profiles do not need public Git tracking for snapshot capture.
+
+An unadmitted instance cannot yet produce a current core snapshot. During
+offline preparation, maintain a separately verified copy of its local profile,
+settings and native state; successful apply/check alone is not backup coverage.
+When an incoming source update removes a formerly tracked profile, first save
+and verify that bundle outside the repository under deployment/root leases,
+then restore its exact bytes to the ignored path before releasing the leases.
+See [profiles/README.md](../profiles/README.md#recovery-and-previously-tracked-profiles).
+
 The first target is primary; mirrors are independently attempted. Optional
 failures warn; catalog require_all=true makes every copy required. Keep applies
 only to verified complete layout3 snapshots in that owned namespace, after a
@@ -376,8 +397,9 @@ There is no automatic restore command. Restore is an explicit offline operation:
    deployment_id=..., instance_id=...)` is the read-only Python verifier.
    Refuse unknown layouts, incomplete copies or any checksum mismatch.
 3. Reinstall the original pinned runtime and review captured configuration and
-   host settings. Re-provisioning inputs come from `provenance/`; they are not
-   blindly copied into the runtime.
+   host settings. Re-provision selected profile inputs from `provenance/`, and
+   recover the separately retained complete catalog, implementation revision,
+   acceptance reports and secrets. Do not copy provenance blindly into runtime.
 4. Restore only `data/` contents into the same stopped instance, preserving the
    intended identity. Verify the selected save and native client behavior before
    admitting players. Do not restore into another running instance.

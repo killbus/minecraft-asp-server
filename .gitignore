@@ -18,6 +18,10 @@ settings/*.json
 settings/**/*.json
 !settings/**/*.example.json
 
+# Operational profiles belong to each deployment; only the guide is public.
+/profiles/*
+!/profiles/README.md
+
 # Python bytecode (tests import scripts/ as a namespace package)
 __pycache__/
 *.pyc

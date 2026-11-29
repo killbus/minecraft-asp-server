@@ -1,1 +1,0 @@
-{"engine":"paper","java_major":25,"jvm_args":["-Xms2G","-Xmx4G","-XX:+UseG1GC","-Dpaper.disableStartupVersionCheck=true"],"minecraft_version":"26.2","schema_version":1}

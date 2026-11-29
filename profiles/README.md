@@ -1,7 +1,14 @@
 # Paper instance profiles
 
-Profiles declare immutable configuration and exact runtime artifacts. Instance
-directories hold saves, player state, plugin databases and generated identity.
+Profiles declare immutable configuration and exact runtime artifacts. Actual
+`profiles/<profile-id>/` bundles are deployment-local and ignored by Git;
+`profiles/README.md` is the public guide. The public root `config/`,
+`config.lock.json` and `runtime.lock.json` remain a finite baseline from which
+an operator can prepare a complete local bundle. A repository update does not
+copy baseline changes into existing local profiles. Review and update the
+selected bundle explicitly; a separate private repository is optional.
+
+Instance directories hold saves, player state, plugin databases and generated identity.
 Only one managed Paper process may run in a deployment. Geyser-Spigot runs in
 that Paper JVM. Velocity has additional performance cost and remains deferred.
 
@@ -14,17 +21,18 @@ this bundle in place. It synthesizes the descriptor below; no data is moved:
 ```
 
 Its admission descriptor digest uses UTF-8 JSON with sorted keys, compact
-separators and ASCII escaping. Ordinary profile digests use the exact committed
+separators and ASCII escaping. Ordinary profile digests use the exact local
 `profile.json` bytes. An ordinary bundle at `profiles/<profile-id>/` contains
 `profile.json`, `runtime.lock.json`, `config.lock.json`, all `config/` templates,
-and `admission.json`. Root admission lives at `profiles/legacy-root/admission.json`.
+and, after native acceptance, `admission.json`. Root admission lives at
+`profiles/legacy-root/admission.json`.
 
-`profiles/paper-26-2-b135/` provides the same pinned Paper 26.2 build 135 /
-Java 25 baseline as a complete ordinary bundle, so an instance such as `main`
-can use `instances/main/` and `settings/main.json` without the root adapter's
-fixed `legacy` name. Its locks and templates are copied from the root baseline;
-future changes must maintain the complete selected bundle. No admission is
-included: native acceptance remains required before production startup.
+For example, an operator can prepare a local `profiles/paper-26-2-b135/`
+using the descriptor above and copies of the root locks and complete template
+tree. An instance such as `main` can then use `instances/main/` and
+`settings/main.json` without the root adapter's fixed `legacy` name. This is
+local provisioning, not a shipped profile or automatic synchronization. Native
+acceptance remains required before adding admission and starting production.
 
 No profile admission is shipped by this change. Unit fixtures cannot establish
 native Java/Bedrock compatibility, and existing standalone acceptance does not
@@ -42,8 +50,13 @@ Admission has exactly these fields:
   `java_login`, `bedrock_login`, `uuid`, `real_ip`, `packs`, and `readiness`.
   Each value is a repository-relative `.md`, `.txt` or `.json` native acceptance
   report. Categories can point to sections covered by the same complete report.
-  Report existence and hashes are mechanical checks; a reviewer must establish
-  that the native evidence supports the exact build and tested platforms.
+  The decoder checks report existence, nonempty content and safe paths; it does
+  not bind report content hashes. A reviewer must establish that the native
+  evidence supports the exact build and tested platforms.
+
+Keep deployment acceptance reports in the ignored `profiles/<profile-id>/evidence/`
+directory, outside the locked `config/` tree. Their preservation is separate from
+the snapshot provenance described below.
 
 No admission bypass is exposed by production commands. New releases need their
 own exact pins, prepared saves, evidence and review. A release label, save marker
@@ -90,3 +103,25 @@ semantic reader. A new version label or fixture does not establish compatibility
 Changing templates requires matching lock hashes and invalidates old admission;
 stop/back up with the prior sources before upgrade, then explicitly apply each
 stopped instance and regain native admission. See the instance SOP for migration.
+
+## Recovery and previously tracked profiles
+
+Valid layout3 snapshots capture exact selected descriptor, admission, locks,
+template and settings bytes, plus the selected catalog mapping. They do not
+copy reports referenced by `admission.evidence`, the complete deployment catalog,
+the implementation checkout, or environment secrets. Preserve those separately
+with the backup; reinstall runtime JARs from the captured pinned lock. Snapshot
+provenance is not a reason to publish operational profiles in this repository.
+
+Before admission exists, current core backup refuses. Keep a separately verified
+offline copy of local profile/settings and native state during preparation;
+creating a local profile does not establish backup coverage or native acceptance.
+
+Changing a previously tracked profile to ignored files needs a guarded rollout:
+while stopped, hold the deployment/root leases and make a verified private copy
+outside the repository before updating code. Git can delete files removed by
+the incoming commit despite the new ignore rule. Restore the exact profile into
+its ignored path and verify hashes before releasing the leases or using any
+operational command. On the source checkout, `git rm --cached` removes only the
+index entries and retains the local bundle. Never remove the working directory
+to make it ignored.

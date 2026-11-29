@@ -7,13 +7,18 @@ Generic read-only comparison requires explicit `--artifact`. Every mutating raw 
 bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
 Offline preparation does not require admission or installed runtime; startup
 and current backup enforce separate evidence gates. Rendering grammar follows.
+Root `config/` and its locks are the public baseline. Complete operational
+bundles under `profiles/<id>/` are ignored deployment-local source inputs; only
+the profiles guide is public. Template hashes describe exact selected bytes,
+independent of Git tracking. Updating baseline source does not synchronize an
+existing local profile. Snapshot capture follows the selected local paths.
 
 > Executable contract for tracking `server/` configuration as source and
 > applying it to a host.
 
 ---
 
-## Scenario: Declarative server configuration lives in git
+## Scenario: Declarative server configuration is a source bundle
 
 ### 1. Scope / Trigger
 
@@ -62,14 +67,15 @@ Manifest shape:
   "files": [{
     "path": "server.properties",
     "class": "source",
-    "sha256": "<sha256 of the committed template>",
+    "sha256": "<sha256 of the selected template bytes>",
     "placeholders": [{ "name": "PACK_URL", "default": null }]
   }]
 }
 ```
 
-`path` is server-relative POSIX. `sha256` describes the template as
-committed, placeholders and all. `default` is optional.
+`path` is server-relative POSIX. `sha256` describes the exact selected template
+bytes, placeholders and all, whether publicly tracked or deployment-local.
+`default` is optional.
 
 Instance settings shape (required by catalog instances; optional for generic read-only rendering):
 
@@ -136,9 +142,10 @@ configuration and a settings file has no destination path.
 Git tracks `settings/<host>.example.json` only. `settings/<host>.json` is
 gitignored, so `git pull` on a host never has to merge a coordinate the
 repository cannot know, and the example cannot silently become a second, stale
-deployment. That untracked-ness makes the file instance state: it is part of
-the server snapshot described in `docs/SINGLE-WORLD-SOP.md`, and that
-snapshot's copy is restored only onto the host it came from.
+deployment. These files are operator-supplied host settings; Git tracking does
+not determine their class. Current snapshots capture the selected settings in
+provenance as described in `docs/INSTANCE-SOP.md`; review the captured values
+when re-provisioning the same deployment.
 
 The file requires `schema_version` and `values`, with optional `resource_packs`.
 The old `backup` member is rejected with migration guidance.
