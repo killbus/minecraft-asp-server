@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Offline snapshot and retention review"}
+{"file":".trellis/spec/backend/resource-pack-assets.md","reason":"Exact pack bytes and truthful selected backup coverage"}
+{"file":".trellis/spec/backend/python-entry-environment.md","reason":"Interpreter selection and unchanged external environment"}
+{"file":".trellis/tasks/archive/2026-11/11-29-deployment-operation-boundaries/design.md","reason":"Rollout safeguards and no startup or admission"}
