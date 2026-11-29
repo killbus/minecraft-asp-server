@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -23,6 +22,7 @@ from instance_process import (Lease, LeaseBusy, ProcessSafetyError, alive, atomi
                               process_identity, root_lease_path)
 from instance_private import private_directory, protect
 from verify_runtime import VerificationError, read_lock, verify
+from tooling_provenance import capture_tooling, validate_tooling_current
 
 
 class RuntimeFailure(RuntimeError):
@@ -62,7 +62,7 @@ class Prepared:
     selected_properties: Path | None
 
 
-def preflight(context, owned=None, check_endpoints=True):
+def preflight(context, owned=None, check_endpoints=True, *, tooling=None):
     """Read-only exact context/runtime/config/save/Java/backup preflight."""
     from instance_backup import capture_context_provenance, snapshot_request, validate_request
     from instance_inspect import assert_no_foreign_game
@@ -70,6 +70,7 @@ def preflight(context, owned=None, check_endpoints=True):
     from select_resource_pack import select
 
     reject_backup_environment()
+    tooling = capture_tooling(context.repository) if tooling is None else validate_tooling_current(context.repository, tooling)
     assert_no_foreign_game((context,), owned=owned)
     from instance_guard import registered_context
     registered = registered_context(context.data_dir)
@@ -91,7 +92,7 @@ def preflight(context, owned=None, check_endpoints=True):
         argv.extend(("--config", str(projection)))
     generation = str(uuid.uuid4())
     provenance = capture_context_provenance(context, generation=generation, argv=argv,
-                                            implementation_revision=implementation_revision(context.repository))
+                                            implementation_revision=tooling.revision, tooling=tooling)
     validate_request(snapshot_request(context, provenance))
     if check_endpoints:
         from instance_readiness import assert_endpoints_available
@@ -100,32 +101,34 @@ def preflight(context, owned=None, check_endpoints=True):
 
 
 def implementation_revision(repository):
-    try:
-        result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repository,
-                                capture_output=True, text=True, timeout=10,
-                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-        if result.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}", result.stdout.strip()):
-            return result.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        pass
-    # Installed exports need a reproducible implementation identity too.
-    return "sha256:" + hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+    """Compatibility locator for test-only consumers; never a one-file fallback."""
+    return capture_tooling(repository).revision
 
 
 class Services:
     """Production effects; tests replace policy effects, retaining real children."""
 
+    def initialize_tooling(self, repository):
+        if getattr(self, "tooling", None) is None:
+            self.tooling = capture_tooling(repository)
+            self.tooling_repository = Path(repository)
+        if self.tooling_repository != Path(repository):
+            raise VerificationError("lifecycle tooling repository changed")
+        return validate_tooling_current(repository, self.tooling)
+
     def cold_backup_enabled(self, context):
         return context.backup_policy.cold_enabled
 
     def prepare(self, deployment, instance, world, owned=None):
+        tooling = self.initialize_tooling(deployment.repository)
         fresh = load_deployment(deployment.repository, deployment.catalog_path)
         context = fresh.select(instance, world)
         validate_policy_binding(deployment, fresh)
-        return preflight(context, owned)
+        return preflight(context, owned, tooling=tooling)
 
     def revalidate(self, prepared, owned=None):
         previous = prepared.context
+        tooling = self.initialize_tooling(previous.repository)
         fresh = load_deployment(previous.repository, previous.catalog_path)
         validate_policy_binding(previous, fresh)
         context = fresh.select(previous.instance_id, previous.world)
@@ -133,7 +136,7 @@ class Services:
         if (context.data_dir, context.control_dir, context.deployment_id, context.world) != (
                 previous.data_dir, previous.control_dir, previous.deployment_id, previous.world):
             raise VerificationError("instance ownership or selected save changed after preflight")
-        current = preflight(context, owned)
+        current = preflight(context, owned, tooling=tooling)
         if current.argv != prepared.argv or current.critical != prepared.critical:
             raise VerificationError("launch-critical inputs changed after preflight")
         if prepared.provenance is not None and current.provenance.files != prepared.provenance.files:
@@ -190,8 +193,9 @@ class Services:
         provenance = prepared.provenance
         if cold:
             self.revalidate(prepared)
+            tooling = self.initialize_tooling(context.repository)
             provenance = capture_context_provenance(context, generation=None, argv=prepared.argv,
-                                                    implementation_revision=implementation_revision(context.repository))
+                                                    implementation_revision=tooling.revision, tooling=tooling)
         result = create_snapshot(snapshot_request(context, provenance, operation=operation),
                                  **snapshot_options(context.backup_policy, operation))
         if not result.success:
@@ -215,6 +219,8 @@ class Owner:
     def __init__(self, deployment, services=None, foreground=False):
         self.deployment = deployment
         self.services = services or Services()
+        initialize = getattr(self.services, "initialize_tooling", None)
+        self.tooling = initialize(deployment.repository) if initialize is not None else None
         self.foreground = foreground
         self.control_dir = deployment.control_dir
         self.owner_identity = process_identity(os.getpid())
@@ -417,7 +423,7 @@ class Owner:
             raise VerificationError("stop the selected instance before backup")
         self._reserve(context)
         result = perform_offline_backup(context, self._lease(context), self.deployment_lease,
-                                        owned=self.child.identity if self.child else None)
+                                        owned=self.child.identity if self.child else None, tooling=self.tooling)
         if not result.success:
             raise RuntimeFailure("offline snapshot failed: " + "; ".join(item.message for item in result.failures))
         for failure in result.failures:

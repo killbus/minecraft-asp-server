@@ -154,9 +154,10 @@ each descriptor is null or exactly `{url, sha1}`, with a valid public HTTPS or
 loopback HTTP URL and 40-hex SHA-1. See the startup spec for selection semantics.
 `values` keys
 are placeholder names, not paths. A key no template declares is refused, so a
-typo cannot sit silent. A credential is never a literal: it is written
-`env:VARIABLE`, resolved from the process environment at render time, and
-refused when unset. A blank value other than exact empty `PACK_URL`, a value
+typo cannot sit silent. New credentials should use `env:VARIABLE`, resolved
+from the process environment at render time and refused when unset. Existing
+literal values are accepted by the decoder and preserved privately in backups;
+recovery does not silently convert them to references. A blank value other than exact empty `PACK_URL`, a value
 containing `${`, a wrong schema, an
 unknown top-level key, or an `env:` target that is not a variable name is
 refused.
@@ -248,8 +249,17 @@ Template/lock changes invalidate admission. Stop and back up with the prior
 valid source/admission set before upgrading. Offline apply can precede runtime,
 prepared save and admission; production startup/current backup retain gates.
 Startup/switch check installed semantics and never render. Rollback restores
-matched code/profile/settings/native/admission inputs. Layout3 preserves captured
-entry and unresolved settings; archived documents do not use current decoding.
+matched code/profile/settings/native/admission inputs. Layout4 preserves captured
+entry, full deployment catalog, admission report bytes and unresolved settings;
+archived documents do not use current operational decoding. Recovery metadata
+records input names/kinds/env references and whether all defaults are complete,
+never resolved values or secret hashes. It excludes catalog-generated entry and
+policy-managed PACK_URL. Literal settings/native bytes remain private. Explicit
+env references remain requirements because rendering resolves them eagerly.
+External secret sources, tooling, runtime and host services still need operator
+recovery; see deployment-backup.md. Original CLI/environment overrides are not
+reconstructible from unresolved settings alone; compare any rerender with captured
+native bytes before apply.
 
 ### 4. Validation & Error Matrix
 
@@ -351,13 +361,13 @@ entry and unresolved settings; archived documents do not use current decoding.
   registration/admission required for preparation, no unmarked-root escape
 - named-save manifest injection and native save/configuration root collision refusal
 - current snapshots capture selected settings plus catalog policy as hashed
-  layout3 provenance, independent of environment credential resolution
+  layout4 provenance, independent of environment credential resolution
 
 - selected/raw parity, explicit artifact boundary, no preview writes/control leases
 - all reserved conflicts before secrets, exact token mapping and rendered semantics
 - deterministic pre/post-lease lock/template/source changes and partial publication
 - old admission invalidation, pre-admission preparation and historical layout3
-  verification without applying current settings rules
+  standalone verification without applying current settings rules
 
 ### 7. Wrong vs Correct
 

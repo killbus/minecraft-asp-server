@@ -41,22 +41,26 @@ Install the pinned `requirements.txt` dependency for safe YAML semantic checks.
 
 Admission has exactly these fields:
 
-- `schema_version`: integer 1.
+- `schema_version`: integer 2.
 - `profile_sha256`, `runtime_lock_sha256`, `config_lock_sha256`: lowercase SHA-256
   of the descriptor and exact manifest bytes.
 - `platforms`: a nonempty unique array containing tested `linux` and/or `windows`.
 - `readiness_adapter`: exactly `paper-geyser-nethernet-v1`.
 - `evidence`: an object with exactly `build`, `java`, `plugins`, `save`,
   `java_login`, `bedrock_login`, `uuid`, `real_ip`, `packs`, and `readiness`.
-  Each value is a repository-relative `.md`, `.txt` or `.json` native acceptance
-  report. Categories can point to sections covered by the same complete report.
-  The decoder checks report existence, nonempty content and safe paths; it does
-  not bind report content hashes. A reviewer must establish that the native
-  evidence supports the exact build and tested platforms.
+  Each value is exactly `{"path":"profiles/<id>/evidence/native.md","sha256":"<64 lowercase hex>"}`.
+  Paths are repository-relative `.md`, `.txt` or `.json` native acceptance reports.
+  Categories may share the same exact path and digest. The decoder checks safe
+  regular unlinked files, nonempty bytes and the declared SHA-256. Each report is
+  limited to 8 MiB, with 64 MiB total unique archived payloads. A reviewer must
+  still establish that the evidence supports the exact build and tested platforms;
+  content integrity alone does not establish compatibility or trusted authorship.
 
 Keep deployment acceptance reports in the ignored `profiles/<profile-id>/evidence/`
-directory, outside the locked `config/` tree. Their preservation is separate from
-the snapshot provenance described below.
+directory, outside the locked `config/` tree and all protected data/settings/control
+paths. Layout4 captures their exact bytes. Existing schema1 admission requires the
+reviewed [offline migration](../docs/INSTANCE-SOP.md#migrate-existing-admission);
+missing or stale admission requires acceptance review, never automatic sealing.
 
 No admission bypass is exposed by production commands. New releases need their
 own exact pins, prepared saves, evidence and review. A release label, save marker
@@ -106,12 +110,22 @@ stopped instance and regain native admission. See the instance SOP for migration
 
 ## Recovery and previously tracked profiles
 
-Valid layout3 snapshots capture exact selected descriptor, admission, locks,
-template and settings bytes, plus the selected catalog mapping. They do not
-copy reports referenced by `admission.evidence`, the complete deployment catalog,
-the implementation checkout, or environment secrets. Preserve those separately
-with the backup; reinstall runtime JARs from the captured pinned lock. Snapshot
-provenance is not a reason to publish operational profiles in this repository.
+Valid layout4 snapshots capture the selected descriptor, admission2, locks,
+templates and unresolved settings, both selected and complete deployment catalogs,
+and every referenced acceptance report. The full catalog describes the deployment;
+only the selected instance's data and source files are covered. Hashed tooling and
+recovery metadata identify external prerequisites without embedding a checkout or
+reading environment secrets. Obtain matching tools, Python/dependencies, Java,
+pinned runtime JARs and required secret sources separately. Enabled resource-pack
+ZIPs and scene/frpc/HAProxy/TLS configuration also remain external. See the
+[recovery procedure](../docs/INSTANCE-SOP.md#snapshots-and-restoration), including
+selected-only recovery when other catalog instances' sources are unavailable.
+
+Historical layout3 contains selected sources and catalog mapping, but lacks the
+full catalog and report bytes. Verify it with `scripts/legacy_backup.py` and retain
+those missing inputs separately. Never assume the new format retroactively closes
+the gaps in old archives. Snapshot provenance is not a reason to publish local
+profiles in this repository.
 
 Before admission exists, current core backup refuses. Keep a separately verified
 offline copy of local profile/settings and native state during preparation;

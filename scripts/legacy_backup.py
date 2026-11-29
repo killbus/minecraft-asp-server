@@ -1,4 +1,4 @@
-"""Read-only, standalone verification of historical flat and layout-2 backups.
+"""Read-only, standalone verification of historical flat, layout2 and layout3 backups.
 
 Run ``python -B scripts/legacy_backup.py SNAPSHOT [--json]`` on an explicit
 snapshot directory. This tool has no dependency on the current deployment code,
@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import stat
 import sys
@@ -58,11 +58,21 @@ class VerificationReport:
     notes: tuple[str, ...] = ()
 
 
-def _signature(metadata):
+def _signature(metadata, *, bridge=False):
     # Access times can legitimately change during a read; no other observed
     # change is acceptable for an offline snapshot.
-    return (metadata.st_dev, metadata.st_ino, metadata.st_mode, metadata.st_nlink,
-            metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns)
+    # Windows lstat and fstat disagree about ctime on some Python versions;
+    # birthtime is the common creation timestamp. File identity and mtime still
+    # detect replacement/edits. POSIX retains its metadata-change timestamp.
+    changed = (getattr(metadata, "st_birthtime_ns", metadata.st_ctime_ns)
+               if os.name == "nt" else metadata.st_ctime_ns)
+    mode = metadata.st_mode
+    if bridge and os.name == "nt":
+        # Windows path stat infers execute bits from extensions such as .cmd;
+        # descriptor stat cannot. Preserve full mode checks within each API.
+        mode &= ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return (metadata.st_dev, metadata.st_ino, mode, metadata.st_nlink,
+            metadata.st_size, metadata.st_mtime_ns, changed)
 
 
 def _check_kind(path, metadata, *, directory):
@@ -121,7 +131,9 @@ def _inventory(snapshot):
                 if relative.casefold() in aliases:
                     raise LegacyBackupError(f"aliased snapshot path: {relative}")
                 aliases.add(relative.casefold())
-                metadata = entry.stat(follow_symlinks=False)
+                # Windows DirEntry.stat can return zero identity/link counts;
+                # lstat supplies the same real file information as fstat below.
+                metadata = path.lstat()
                 is_directory = stat.S_ISDIR(metadata.st_mode)
                 _check_kind(path, metadata, directory=is_directory)
                 signatures[relative] = _signature(metadata)
@@ -142,13 +154,13 @@ def _blocks(path):
     with os.fdopen(descriptor, "rb") as stream:
         opened = os.fstat(stream.fileno())
         _check_kind(path, opened, directory=False)
-        if _signature(opened) != _signature(before):
+        if _signature(opened, bridge=True) != _signature(before, bridge=True):
             raise LegacyBackupError(f"snapshot file changed before reading: {path}")
         while block := stream.read(1024 * 1024):
             yield block
         after = os.fstat(stream.fileno())
     _, current = _checked_path(path, directory=False)
-    if _signature(before) != _signature(after) or _signature(before) != _signature(current):
+    if _signature(opened) != _signature(after) or _signature(before) != _signature(current):
         raise LegacyBackupError(f"snapshot file changed while reading: {path}")
 
 
@@ -215,7 +227,7 @@ def _manifest(lines, *, flat):
             if name in {"MANIFEST.txt", "COMPLETE"}:
                 raise LegacyBackupError("flat manifest must not include its own envelope")
         elif name != "snapshot.json" and not name.startswith(("data/", "provenance/")):
-            raise LegacyBackupError("layout2 payload must be inside data or provenance")
+            raise LegacyBackupError("snapshot payload must be inside data or provenance")
         if name.casefold() in aliases:
             raise LegacyBackupError(f"duplicate or aliased manifest path: {name}")
         aliases.add(name.casefold())
@@ -250,10 +262,89 @@ def _flat(snapshot, files, *, deployment_id, instance_id):
     )
 
 
-def _layout2(snapshot, files, inventory, *, deployment_id, instance_id):
+def _historical_layout3_mapping(mapping, metadata):
+    """Frozen layout3 catalog/policy rules, deliberately independent of core.
+
+    All other provenance, including retired settings and admission1, remains
+    opaque historical bytes. Recorded disks are pure path syntax only.
+    """
+    required = {"schema_version", "deployment_id", "instance_id", "instance",
+                "backup", "backup_resolved_targets"}
+    if not required <= mapping.keys() or mapping.keys() - required - {"entry"}:
+        raise LegacyBackupError("layout3 selected catalog fields are incomplete or unknown")
+    if type(mapping["schema_version"]) is not int or mapping["schema_version"] != 2:
+        raise LegacyBackupError("layout3 selected catalog schema_version must be 2")
+    _deployment_id(mapping["deployment_id"])
+    _instance_id(mapping["instance_id"])
+    if any(mapping[name] != metadata[name] for name in ("deployment_id", "instance_id")):
+        raise LegacyBackupError("snapshot catalog provenance identity mismatch")
+    instance = mapping["instance"]
+    if (not isinstance(instance, dict)
+            or instance.keys() != {"profile", "directory", "settings", "java"}
+            or any(not isinstance(value, str) for value in instance.values())):
+        raise LegacyBackupError("layout3 selected catalog instance fields are invalid")
+    if "entry" in mapping:
+        entry = mapping["entry"]
+        if (not isinstance(entry, dict) or entry.keys() != {
+                "java_target", "signalling_target", "media_target", "geyser_advertise_address"}
+                or any(not isinstance(value, str) for value in entry.values())):
+            raise LegacyBackupError("layout3 selected catalog entry fields are invalid")
+    policy = mapping["backup"]
+    if not isinstance(policy, dict) or policy.keys() != {"targets", "keep", "require_all", "cold_start"}:
+        raise LegacyBackupError("layout3 backup policy fields are invalid")
+    targets = policy["targets"]
+    if not isinstance(targets, list) or not targets:
+        raise LegacyBackupError("layout3 backup targets must be nonempty")
+    for target in targets:
+        _recorded_text(target)
+        if target.startswith("env:") or any(token in target for token in ("${", "<", ">")):
+            raise LegacyBackupError("layout3 backup targets must be literal paths")
+    if len({value.casefold() for value in targets}) != len(targets):
+        raise LegacyBackupError("layout3 backup targets contain duplicate paths")
+    cold = policy["cold_start"]
+    if (type(policy["keep"]) is not int or policy["keep"] < 1
+            or type(policy["require_all"]) is not bool
+            or not isinstance(cold, dict) or cold.keys() != {"enabled", "min_interval_minutes"}
+            or type(cold["enabled"]) is not bool
+            or type(cold["min_interval_minutes"]) is not int or cold["min_interval_minutes"] < 0):
+        raise LegacyBackupError("layout3 backup policy values are invalid")
+    bases = mapping["backup_resolved_targets"]
+    if not isinstance(bases, list) or len(bases) != len(targets):
+        raise LegacyBackupError("layout3 recorded targets must correspond to declared targets")
+    parts = []
+    for value in bases:
+        _recorded_text(value)
+        windows = PureWindowsPath(value)
+        path = windows if windows.drive else PurePosixPath(value)
+        if not path.is_absolute() or value.startswith(("\\\\", "//")) or ".." in path.parts:
+            raise LegacyBackupError("layout3 recorded targets must be canonical absolute local paths")
+        if windows.drive:
+            if (not re.fullmatch(r"[A-Za-z]:", windows.drive)
+                    or value not in (str(windows), windows.as_posix())
+                    or any(part.endswith((" ", ".")) or any(c in ':*?"<>|' for c in part)
+                           or re.search(r"~[0-9]+(?:\.|$)", part)
+                           or WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" "))
+                           for part in path.parts[1:])):
+                raise LegacyBackupError("layout3 invalid recorded Windows backup target")
+        elif "\\" in value or str(path) != value:
+            raise LegacyBackupError("layout3 invalid recorded POSIX backup target")
+        key = tuple(part.casefold() for part in path.parts)
+        if any(key[:len(other)] == other or other[:len(key)] == key for other in parts):
+            raise LegacyBackupError("layout3 recorded backup targets overlap")
+        parts.append(key)
+
+
+def _recorded_text(value):
+    if (not isinstance(value, str) or not value.strip()
+            or any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in value)):
+        raise LegacyBackupError("layout3 recorded backup path is invalid")
+
+
+def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
     metadata = _read_metadata(files["snapshot.json"])
-    if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 2:
-        raise LegacyBackupError("unsupported snapshot layout; this tool accepts only flat and layout2")
+    version = metadata.get("layout_version")
+    if type(version) is not int or version not in (2, 3):
+        raise LegacyBackupError("unsupported snapshot layout; accepts flat/layout2/layout3; use verify_backup.py for layout4")
     if metadata.keys() != METADATA_FIELDS:
         raise LegacyBackupError("snapshot metadata fields are incomplete or unknown")
     if (not isinstance(metadata["created_at"], str)
@@ -269,8 +360,15 @@ def _layout2(snapshot, files, inventory, *, deployment_id, instance_id):
         raise LegacyBackupError("snapshot generation is invalid")
     if metadata["provenance_source"] != ("offline-observed" if generation is None else "generation"):
         raise LegacyBackupError("snapshot provenance observation does not match its generation")
+    if version == 3:
+        if metadata["created_at"] != snapshot.name:
+            raise LegacyBackupError("snapshot timestamp differs from its directory")
+        if _read(files["COMPLETE"]) != b"":
+            raise LegacyBackupError("layout3 COMPLETE marker must be empty")
     _deployment_id(metadata["deployment_id"])
     _instance_id(metadata["instance_id"])
+    if version == 3 and UUID(metadata["deployment_id"]).int == 0:
+        raise LegacyBackupError("layout3 deployment_id must be a nonzero UUID")
     if deployment_id is not None and deployment_id != metadata["deployment_id"]:
         raise LegacyBackupError("snapshot deployment identity mismatch")
     if instance_id is not None and instance_id != metadata["instance_id"]:
@@ -278,7 +376,7 @@ def _layout2(snapshot, files, inventory, *, deployment_id, instance_id):
     for name in ("data", "provenance"):
         _checked_path(snapshot / name, directory=True)
     if "manifest.sha256" not in files:
-        raise LegacyBackupError("incomplete layout2 snapshot: manifest.sha256 is missing")
+        raise LegacyBackupError("incomplete snapshot: manifest.sha256 is missing")
     entries = _manifest(_read(files["manifest.sha256"]).decode("utf-8").splitlines(), flat=False)
     count = _verify_payload(files, entries, manifest="manifest.sha256")
     # Manifest coverage alone cannot see unexpected empty directories. The
@@ -298,11 +396,15 @@ def _layout2(snapshot, files, inventory, *, deployment_id, instance_id):
             raise LegacyBackupError(f"snapshot provenance digest mismatch: {name}")
     if {name[11:] for name in entries if name.startswith("provenance/")} != sources.keys():
         raise LegacyBackupError("snapshot source provenance does not cover the exact captured sources")
+    if version == 3:
+        _historical_layout3_mapping(_read_metadata(files["provenance/catalog.json"]), metadata)
     return VerificationReport(
-        str(snapshot), "layout2", metadata["created_at"], count,
+        str(snapshot), f"layout{version}", metadata["created_at"], count,
         metadata["deployment_id"], metadata["instance_id"], metadata["provenance_source"],
         notes=("Identity is the identity recorded in the hashed historical envelope.",
-               "No deployment retention-policy evidence is present in layout2.",
+               ("Historical deployment policy is verified; this archive earns no current retention/freshness credit."
+                if version == 3 else "No deployment retention-policy evidence is present in layout2."),
+               "Full catalog, evidence reports, tooling and environment secrets are not captured by these formats.",
                "Integrity verification does not establish save compatibility or runtime admission."),
     )
 
@@ -310,10 +412,10 @@ def _layout2(snapshot, files, inventory, *, deployment_id, instance_id):
 def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
     """Verify one explicit historical snapshot without consulting live state.
 
-    Optional identities require layout2 and compare against its recorded
+    Optional identities require layout2/layout3 and compare against recorded
     metadata. No parent OWNER.json, current catalog, source paths, or backup
-    destinations are consulted. Only regular COMPLETE presence is historical
-    completion evidence; its contents were not part of the old hash envelope.
+    destinations are consulted. Layout3 requires an empty COMPLETE and timestamp
+    binding; flat/layout2 require only the historical regular marker presence.
     """
     try:
         if deployment_id is not None:
@@ -331,9 +433,9 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
         if flat:
             report = _flat(snapshot, files, deployment_id=deployment_id, instance_id=instance_id)
         elif "snapshot.json" in files:
-            report = _layout2(snapshot, files, before, deployment_id=deployment_id, instance_id=instance_id)
+            report = _layout(snapshot, files, before, deployment_id=deployment_id, instance_id=instance_id)
         else:
-            raise LegacyBackupError("unsupported or incomplete snapshot; expected flat or layout2 markers")
+            raise LegacyBackupError("unsupported or incomplete snapshot; expected flat/layout2/layout3 markers")
         _, after = _inventory(snapshot)
         if before != after:
             raise LegacyBackupError("snapshot tree changed during verification")
@@ -347,8 +449,8 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="explicit historical snapshot directory")
-    parser.add_argument("--deployment-id", help="require the recorded layout2 deployment UUID")
-    parser.add_argument("--instance-id", help="require the recorded layout2 instance identifier")
+    parser.add_argument("--deployment-id", help="require the recorded layout2/layout3 deployment UUID")
+    parser.add_argument("--instance-id", help="require the recorded layout2/layout3 instance identifier")
     parser.add_argument("--json", action="store_true", help="print the verification report as JSON")
     arguments = parser.parse_args(argv)
     try:

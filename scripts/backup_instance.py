@@ -13,6 +13,7 @@ from instance_inspect import assert_no_foreign_game
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, root_lease_path,
                               deployment_lease_path, ensure_previous_exited, alive)
 from verify_runtime import VerificationError
+from tooling_provenance import capture_tooling, validate_tooling_current
 
 REPOSITORY = Path(__file__).absolute().parents[1]
 
@@ -34,26 +35,27 @@ def _fresh_manual_context(context):
     return replace(current, world=read_properties(current.data_dir / "server.properties").get("level-name", "world"))
 
 
-def perform_offline_backup(context, root_lease, deployment_lease, *, owned=None):
+def perform_offline_backup(context, root_lease, deployment_lease, *, owned=None, tooling=None):
     """Internal copy capability: both canonical leases must already be held."""
     reject_backup_environment()
     for lease, expected in ((root_lease, root_lease_path(context.data_dir)),
                             (deployment_lease, deployment_lease_path(context.control_dir))):
         if not isinstance(lease, Lease) or not lease.held or lease.path != expected:
             raise VerificationError("manual backup requires held deployment and selected root leases")
+    tooling = capture_tooling(context.repository) if tooling is None else validate_tooling_current(context.repository, tooling)
     ensure_previous_exited(context.data_dir / ".instance-control/launch.json")
     assert_no_foreign_game(owned=owned)
     current = _fresh_manual_context(context)
     from instance_backup import capture_context_provenance, snapshot_request, create_snapshot
-    from instance_lifecycle import implementation_revision
     argv = (current.java, *current.jvm_args, "-jar", "paper-server.jar", "--world", current.world)
     provenance = capture_context_provenance(current, generation=None, argv=argv,
-                                            implementation_revision=implementation_revision(current.repository))
+                                            implementation_revision=tooling.revision, tooling=tooling)
 
     def unchanged_sources():
+        validate_tooling_current(current.repository, tooling)
         validate_sources(current)
         observed = capture_context_provenance(current, generation=None, argv=argv,
-                                              implementation_revision=provenance.implementation_revision)
+                                              implementation_revision=tooling.revision, tooling=tooling)
         if observed.files != provenance.files:
             raise VerificationError("manual backup source bytes changed after capture")
 
@@ -88,13 +90,14 @@ def dispatch_backup(context):
     from instance_lifecycle import request
     if _live_owner(context):
         return request(context, "backup", context.instance_id)
+    tooling = capture_tooling(context.repository)
     # A racing start either gets this lease first (busy), or waits until copy/prune ends.
     with Lease(deployment_lease_path(context.control_dir)) as deployment_lease:
         if _live_owner(context):
             raise ProcessSafetyError("owner became live during offline backup reservation")
         ensure_previous_exited(context.control_dir / "launch.json")
         with Lease(root_lease_path(context.data_dir)) as root_lease:
-            result = perform_offline_backup(context, root_lease, deployment_lease)
+            result = perform_offline_backup(context, root_lease, deployment_lease, tooling=tooling)
     return {"code": 0 if result.success else 1, "message": [str(path) for path in result.paths],
             "failures": [failure.message for failure in result.failures]}
 

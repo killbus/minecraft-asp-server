@@ -16,9 +16,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import instance_backup as backup
 from instance_process import Lease, LeaseBusy, ProcessSafetyError
-from instance_context import Endpoint, EntryContract
 from backup_policy import decode_backup_policy, policy_document
 from tests.test_instance_context import backup_document
+from tests.test_backup_recovery import fixture as recovery_fixture, encoded
 from verify_runtime import VerificationError
 
 
@@ -35,22 +35,8 @@ class InstanceBackupTests(unittest.TestCase):
         self.base = self.root / "backups"
         self.mirror = self.root / "mirror disk"
         self.other = self.root / "instances/beta"
-        self.other.mkdir(parents=True)
-        self.write(self.server / "paper-server.jar", b"runtime excluded")
-        self.write(self.server / "world/level.dat", b"native marker")
-        self.write(self.server / "world/playerdata/player.dat", b"player alpha")
-        self.write(self.settings, b'{"schema_version":1,"values":{"SECRET":"env:UNRESOLVED"}}')
-        for name in backup.REQUIRED_SOURCES - {"settings.json"}:
-            self.write(self.profile / name, ("source " + name).encode())
-        self.write(self.profile / "config/server.properties", b"source template")
-        self.sources = {name: self.profile / name for name in backup.REQUIRED_SOURCES}
-        self.sources["settings.json"] = self.settings
-        self.sources["config/server.properties"] = self.profile / "config/server.properties"
+        self.sources, self.mapping, self.tooling = recovery_fixture(self.root)
         self.policy = decode_backup_policy(backup_document())
-        self.mapping = {"schema_version": 2, "backup": policy_document(self.policy),
-                        "backup_resolved_targets": [str(self.base)], "deployment_id": DEPLOYMENT, "instance_id": "alpha",
-                        "instance": {"profile": "profiles/paper", "directory": "instances/alpha",
-                                     "settings": "settings/alpha.json", "java": "java"}}
         self.provenance = self.capture()
         self.request = backup.SnapshotRequest(
             DEPLOYMENT, "alpha", self.server, (self.base,),
@@ -67,8 +53,20 @@ class InstanceBackupTests(unittest.TestCase):
     def capture(self, **overrides):
         arguments = dict(sources=self.sources, generation="generation-a", effective_save="world",
                          argv=("java", "-jar", "paper-server.jar", "--world", "world"),
-                         implementation_revision="reviewed-revision", catalog_mapping=self.mapping)
+                         implementation_revision=self.tooling.revision, catalog_mapping=self.mapping)
         arguments.update(overrides)
+        # Synchronize fixture declaration when exercising a different selected ID.
+        mapping = arguments["catalog_mapping"]
+        sources = dict(arguments["sources"])
+        deployment = json.loads(sources["deployment.json"])
+        if mapping.get("instance_id") in deployment["instances"]:
+            mapping = {**mapping, "instance": deployment["instances"][mapping["instance_id"]]}
+            arguments["catalog_mapping"] = mapping
+            recovery = json.loads(sources["recovery.json"])
+            recovery["binding"]["data_dir"] = str(self.root / mapping["instance"]["directory"])
+            recovery["binding"]["settings"] = str(self.root / mapping["instance"]["settings"])
+            sources["recovery.json"] = encoded(recovery)
+        arguments["sources"] = sources
         return backup.capture_provenance(**arguments)
 
     def configured(self, request=None, **options):
@@ -80,8 +78,12 @@ class InstanceBackupTests(unittest.TestCase):
         operation = "switch" if options.get("required") else "cold" if options.get("min_interval") else "manual"
         mapping = json.loads(dict(request.provenance.files)["catalog.json"])
         mapping.update(backup=policy_document(policy), backup_resolved_targets=[str(base) for base in request.backup_bases])
-        files = tuple((name, json.dumps(mapping).encode() if name == "catalog.json" else payload)
-                      for name, payload in request.provenance.files)
+        documents = dict(request.provenance.files)
+        deployment = json.loads(documents["deployment.json"])
+        deployment["backup"] = policy_document(policy)
+        documents["deployment.json"] = encoded(deployment)
+        documents["catalog.json"] = encoded(mapping)
+        files = tuple(documents.items())
         return replace(request, policy=policy, operation=operation,
                        provenance=replace(request.provenance, files=files))
 
@@ -119,7 +121,7 @@ class InstanceBackupTests(unittest.TestCase):
             self.write(self.server / name, content)
         snapshot = self.run_backup().paths[0]
         metadata = backup.verify_snapshot(snapshot, deployment_id=DEPLOYMENT, instance_id="alpha")
-        self.assertEqual(3, metadata["layout_version"])
+        self.assertEqual(4, metadata["layout_version"])
         self.assertEqual(b"save named provenance", (snapshot / "data/provenance/level.dat").read_bytes())
         self.assertEqual(b"nonregenerable database", (snapshot / "data/plugins/Other/cache/state.db").read_bytes())
         self.assertEqual(b"identity key", (snapshot / "data/plugins/floodgate/key.pem").read_bytes())
@@ -139,29 +141,15 @@ class InstanceBackupTests(unittest.TestCase):
         metadata = backup.verify_snapshot(snapshot)
         self.assertEqual("generation", metadata["provenance_source"])
         self.assertEqual("generation-a", metadata["generation"])
-        self.assertEqual(b"source template", (snapshot / "provenance/config/server.properties").read_bytes())
+        self.assertEqual(b"source template ${SECRET}", (snapshot / "provenance/config/server.properties").read_bytes())
         self.assertIn(b"env:UNRESOLVED", (snapshot / "provenance/settings.json").read_bytes())
         self.assertEqual({"alpha"}, {json.loads((snapshot / "provenance/catalog.json").read_text())["instance_id"]})
 
-    def test_old_layout3_retired_entry_settings_remain_captured_evidence(self):
-        from host_settings import read_host_settings
-        retained = {"schema_version": 1, "values": {
-            "GEYSER_ADVERTISE_ADDRESS": "old.example.com:34003",
-            "MANAGEMENT_SERVER_SECRET": "env:UNRESOLVED_OLD_SECRET"}}
-        self.settings.write_text(json.dumps(retained), encoding="utf-8")
-        with self.assertRaisesRegex(VerificationError, "GEYSER_ADVERTISE_ADDRESS"):
-            read_host_settings(self.settings)
-        # Capture/verify the historical envelope without reinterpreting archived
-        # source documents as currently usable instance settings.
-        old = replace(self.request, provenance=self.capture())
-        snapshot = self.run_backup(old).paths[0]
-        before = {path.relative_to(snapshot): path.read_bytes()
-                  for path in snapshot.rglob("*") if path.is_file()}
-        metadata = backup.verify_snapshot(snapshot, deployment_id=DEPLOYMENT, instance_id="alpha")
-        self.assertEqual(3, metadata["layout_version"])
-        self.assertEqual(retained, json.loads((snapshot / "provenance/settings.json").read_text(encoding="utf-8")))
-        self.assertEqual(before, {path.relative_to(snapshot): path.read_bytes()
-                                  for path in snapshot.rglob("*") if path.is_file()})
+    def test_current_capture_rejects_retired_entry_settings(self):
+        retained = {"schema_version": 1, "values": {"GEYSER_ADVERTISE_ADDRESS": "old.example.com:34003"}}
+        sources = {**self.sources, "settings.json": encoded(retained)}
+        with self.assertRaisesRegex(VerificationError, "settings"):
+            self.capture(sources=sources)
 
     def test_offline_observation_requires_installed_verification_and_labels_truthfully(self):
         with self.assertRaisesRegex(VerificationError, "requires installed-lock"):
@@ -315,7 +303,7 @@ class InstanceBackupTests(unittest.TestCase):
                             self.server / "nested"):
             with self.subTest(destination=destination):
                 request = replace(self.request, backup_bases=(self.base, destination))
-                with self.assertRaisesRegex(VerificationError, "overlaps protected|recorded backup targets overlap"):
+                with self.assertRaisesRegex(VerificationError, "overlaps? protected|recorded backup targets overlap"):
                     self.create(request)
                 self.assertFalse(self.base.exists())
         for targets in ((self.base, self.base / "nested"), (self.base, self.base)):
@@ -395,7 +383,7 @@ class InstanceBackupTests(unittest.TestCase):
         flat = self.root / "flat"
         self.write(flat / "COMPLETE", b"")
         self.write(flat / "snapshot.json", b'{"layout_version":1}')
-        with self.assertRaisesRegex(VerificationError, "unknown snapshot layout|layout 3|layout3"):
+        with self.assertRaisesRegex(VerificationError, "unknown snapshot layout|layout 4|layout4"):
             backup.verify_snapshot(flat)
 
     def test_context_adapter_uses_bases_once_and_refuses_implicit_legacy(self):
@@ -410,32 +398,19 @@ class InstanceBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "explicitly adopted"):
             backup.snapshot_request(context, self.provenance)
 
-    def test_context_capture_filters_catalog_and_checks_actual_offline_runtime(self):
-        runtime = {"schema_version": 1, "datapack_directories": [], "artifacts": [{
-            "id": "paper", "kind": "server", "path": "paper-server.jar", "version": "test",
-            "source": "https://example.invalid/paper", "sha256": hashlib.sha256(b"runtime excluded").hexdigest()}]}
-        (self.profile / "runtime.lock.json").write_text(json.dumps(runtime), encoding="utf-8")
-        context = SimpleNamespace(catalog_path=self.root / "settings/instances.json", world="world",
-                                  deployment_id=DEPLOYMENT, instance_id="alpha", data_dir=self.server,
-                                  profile_bytes=b"synthesized descriptor", admission_path=self.profile / "admission.json",
-                                  runtime_lock_path=self.profile / "runtime.lock.json",
-                                  config_lock_path=self.profile / "config.lock.json",
-                                  config_dir=self.profile / "config", settings_path=self.settings,
-                                  catalog_instance=self.mapping["instance"], backup_policy=self.policy, backup_bases=(self.base,),
-                                  entry=EntryContract(Endpoint("127.0.0.1", 25565), Endpoint("::1", 19132),
-                                                      Endpoint("127.0.0.1", 19132), "bedrock.example.com:34003"))
-        with patch("instance_context.validate_sources"), patch("instance_context.validate_profile_bundle"), patch("instance_context.validate_admission"):
-            captured = backup.capture_context_provenance(context, generation=None,
-                                                    argv=("java",), implementation_revision="revision")
+    def test_context_capture_preserves_full_catalog_and_checks_actual_offline_runtime(self):
+        from instance_context import load_deployment
+        context = replace(load_deployment(self.root).select("alpha", for_start=False), world="world")
+        with patch("instance_context.validate_profile_bundle"):
+            captured = backup.capture_context_provenance(context, generation=None, argv=("java",), tooling=self.tooling)
         documents = dict(captured.files)
-        self.assertEqual(b"synthesized descriptor", documents["profile.json"])
-        mapping = json.loads(documents["catalog.json"])
-        self.assertEqual("[::1]:19132", mapping["entry"]["signalling_target"])
-        self.assertNotIn("instances", mapping)
+        self.assertEqual(self.sources["profile.json"], documents["profile.json"])
+        self.assertEqual(self.sources["deployment.json"], documents["deployment.json"])
+        self.assertNotIn("instances", json.loads(documents["catalog.json"]))
+        self.assertEqual({"alpha", "beta"}, set(json.loads(documents["deployment.json"])["instances"]))
         (self.server / "paper-server.jar").write_bytes(b"drifted runtime")
-        with patch("instance_context.validate_sources"), patch("instance_context.validate_profile_bundle"), patch("instance_context.validate_admission"), self.assertRaisesRegex(VerificationError, "differs from its lock"):
-            backup.capture_context_provenance(context, generation=None,
-                                             argv=("java",), implementation_revision="revision")
+        with patch("instance_context.validate_profile_bundle"), self.assertRaisesRegex(VerificationError, "differs from its lock"):
+            backup.capture_context_provenance(context, generation=None, argv=("java",), tooling=self.tooling)
 
     def test_unavailable_mirror_lease_is_reported_without_losing_primary_copy(self):
         request = replace(self.request, backup_bases=(self.base, self.mirror))
@@ -483,6 +458,10 @@ class InstanceBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "policy|targets"):
             backup.create_snapshot(replace(self.request, policy=replace(self.policy, keep=1)))
         self.assertFalse(self.base.exists())
+        self.write(self.other / "paper-server.jar", b"other runtime")
+        with self.assertRaisesRegex(VerificationError, "data directory"):
+            backup.create_snapshot(replace(self.request, server_dir=self.other))
+        self.assertFalse(self.base.exists())
 
     def rewrite_evidence(self, snapshot, *, mapping=None, metadata=None):
         document = json.loads((snapshot / "snapshot.json").read_text())
@@ -496,21 +475,17 @@ class InstanceBackupTests(unittest.TestCase):
                            for name, path in sorted(backup._payload_files(snapshot).items()))
         (snapshot / "manifest.sha256").write_text(manifest)
 
-    def test_archived_policy_verification_does_not_probe_recorded_windows_or_missing_disks(self):
+    def test_hash_consistent_resolved_targets_must_match_full_catalog(self):
         snapshot = self.run_backup().paths[0]
         mapping = json.loads((snapshot / "provenance/catalog.json").read_text())
-        for target in ("Z:/Unavailable/Backups", "/unavailable/disconnected/backups"):
-            mapping["backup_resolved_targets"] = [target]
-            self.rewrite_evidence(snapshot, mapping=mapping)
-            backup.verify_snapshot(snapshot)
-        mapping["backup"]["keep"] = True
+        mapping["backup_resolved_targets"] = ["Z:/Unavailable/Backups"]
         self.rewrite_evidence(snapshot, mapping=mapping)
-        with self.assertRaisesRegex(VerificationError, "keep"):
+        with self.assertRaises(VerificationError):
             backup.verify_snapshot(snapshot)
 
     def test_old_unknown_and_foreign_history_has_no_freshness_or_retention_credit(self):
         old = self.run_backup().paths[0]
-        self.rewrite_evidence(old, metadata={"layout_version": 2})
+        self.rewrite_evidence(old, metadata={"layout_version": 3})
         namespace = old.parent
         unknown = namespace / "20000101-000000-000000"
         self.write(unknown / "snapshot.json", b"not identifiable JSON")

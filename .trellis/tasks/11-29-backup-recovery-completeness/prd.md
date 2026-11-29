@@ -70,8 +70,7 @@ source anchors are in research/backup-recovery-audit.md.
 
 ## Planning Status
 
-Planning is authorized. Design and execution plan passed independent review after
-all six major and two minor findings were resolved; see research/design-review.md.
-PRD convergence and context-manifest validation passed. Implementation awaits the
-user's subsequent approval of the final reviewed summary. Product source remains
-unchanged by this task.
+Design and execution plan passed independent review after all six major and two
+minor findings were resolved; see research/design-review.md. PRD convergence and
+context-manifest validation passed. The user approved implementation on 2026-11-29;
+implementation and verification proceed in the isolated feature worktree.

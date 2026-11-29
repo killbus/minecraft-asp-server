@@ -304,6 +304,10 @@ class NativeAcceptanceTests(unittest.TestCase):
         self.assertFalse(metadata["production_snapshot"])
         self.assertFalse(list(self.scratch.rglob("admission.json")))
         self.assertEqual(harness.LABEL, json.loads((snapshot / "provenance/candidate.json").read_text())["kind"])
+        from tooling_provenance import validate_tooling, validate_tooling_current
+        tooling = validate_tooling(json.loads((snapshot / "provenance/tooling.json").read_bytes()))
+        validate_tooling_current(harness.TOOLING_REPOSITORY, tooling)
+        self.assertEqual(tooling.revision, metadata["implementation_revision"])
         catalog = json.loads((snapshot / "provenance/catalog.json").read_text())
         self.assertEqual(self.catalog["entry"], catalog["entry"])
         settings = json.loads((snapshot / "provenance/settings.json").read_text())

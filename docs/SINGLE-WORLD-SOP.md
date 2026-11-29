@@ -1,7 +1,7 @@
 # Single-world Paper startup
 
 For lifecycle ownership, required catalog v2, deployment backup policy,
-layout3 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
+layout4 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
 page covers native save preparation and resource packs within that model.
 Every server requires reviewed profile admission; no no-catalog first-boot
 fallback is available. Native admission is not supplied by helper tests.
@@ -412,12 +412,13 @@ require_all and cold_start enabled/min_interval_minutes. Switch/manual snapshots
 are always fresh; stop alone does not snapshot. Retired environment overrides
 are errors, including ASP_SKIP_BACKUP, KEEP and ALLOW_ONLINE.
 
-Current layout3 copies contain all native saves and non-regenerable player/
-plugin/identity state, with selected launch/offline provenance. Runtime JARs,
+Current layout4 copies contain all native saves and non-regenerable player/
+plugin/identity state, with selected launch/offline provenance, the full catalog,
+admission report payloads and explicit tooling/secret recovery prerequisites. Runtime JARs,
 libraries and known caches remain reinstallable exclusions. Do not restore
 control/IPC state as server data or overwrite a running instance.
 
-Old flat/layout2 snapshots remain untouched and excluded from current retention
+Old flat/layout2/layout3 snapshots remain untouched and excluded from current retention
 and freshness. Verify them using the separate read-only script:
 
 ```sh

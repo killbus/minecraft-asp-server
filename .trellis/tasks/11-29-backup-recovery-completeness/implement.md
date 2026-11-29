@@ -1,8 +1,13 @@
 # Implementation plan: recoverable local-profile backups
 
-Status: planning only. Do not start implementation until the user approves the
-reviewed PRD/design. Prior profile-publication correction is separately delivered
-as commit 940afd1; it is not authorization for backup-core changes.
+Status: implementation approved by the user on 2026-11-29 after final design
+review and delivery. Work proceeds in the isolated feat/backup-recovery-completeness
+worktree. Prior profile correction was delivered separately as commit 940afd1.
+
+Completion: implementation, independent full-scope review, fixes and required
+Windows/Linux checks are complete. See research/code-review.md and
+research/implementation-verification.md for exact scope, counts, initial failure
+attribution and final passes. Delivery includes no production upgrade/admission.
 
 ## Ordered work
 

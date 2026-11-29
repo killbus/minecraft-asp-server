@@ -141,7 +141,24 @@ ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS now refuse mutation,
 even when set to `0`. Remove them from launch shells/service definitions. There
 is no per-instance or environment policy override.
 
-Current layout3 history alone counts toward keep/freshness. Removed targets and
-historical flat/layout2 snapshots are not moved/pruned. Verify old snapshots
+Current layout4 history alone counts toward keep/freshness. Removed targets and
+historical flat/layout2/layout3 snapshots are not moved/pruned. Verify old snapshots
 with the standalone `scripts/legacy_backup.py`; core does not call this tool.
 See the instance SOP for migration, restore and admission limitations.
+
+Layout4 saves the full catalog byte-for-byte as `provenance/deployment.json` and
+the selected resolved mapping as `provenance/catalog.json`. Other declarations
+provide context, not backup coverage for their source/data files. Recovery may
+derive a separate working catalog for the selected instance while preserving the
+original full document as evidence.
+
+`provenance/recovery.json` lists ordinary placeholder input names and their kinds:
+literal, explicit environment reference, ambient-required, or ambient-with-default.
+It records variable names and whether all occurrences have defaults, never resolved
+values or secret hashes. Catalog entry inputs and policy-managed PACK_URL are
+excluded. Explicit env references still need their variables because settings
+resolution is eager, even when a later CLI override masks them. A default does not
+prove that an earlier environment/CLI override was absent. Preserve actual secrets
+through the operator's existing private storage; existing literal settings/native
+bytes are captured privately and are not silently converted. Restoring archived
+native bytes and rerendering are separate actions: compare a rerender before apply.

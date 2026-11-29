@@ -265,8 +265,9 @@ class DeploymentPolicyTests(unittest.TestCase):
         def reserve(path):
             order.append(path)
             return real_lease(path)
-        def copy(context, root_lease, deployment_lease):
+        def copy(context, root_lease, deployment_lease, *, tooling):
             self.assertTrue(root_lease.held and deployment_lease.held)
+            self.assertIsNotNone(tooling)
             for path in (deployment_lease_path(context.control_dir), root_lease_path(context.data_dir)):
                 with self.assertRaises(LeaseBusy):
                     real_lease(path).acquire()
@@ -362,6 +363,9 @@ class DeploymentPolicyTests(unittest.TestCase):
         captured = snapshots.capture_context_provenance(selected, generation="running-a",
                     argv=(selected.java, "-jar", "paper-server.jar"), implementation_revision="fixture")
         prepared = lifecycle.Prepared(selected, captured.argv, "running-a", None, captured, None)
+        original_sources = dict(captured.files)
+        (self.root / "reports/fixture.md").write_bytes(b"later report must not relabel the generation")
+        (self.root / "scripts/serverctl.py").write_bytes(b"# later tools must not relabel the generation")
         self.catalog["backup"] = backup_document(targets=["different-backups"], keep=1)
         self.save()
         with Lease(root_lease_path(selected.data_dir)) as root_lease:
@@ -370,6 +374,11 @@ class DeploymentPolicyTests(unittest.TestCase):
         self.assertEqual(self.root / "backups/legacy", Path(result[0]).parent)
         mapping = json.loads((Path(result[0]) / "provenance/catalog.json").read_text())
         self.assertEqual(5, mapping["backup"]["keep"])
+        for name in ("deployment.json", "tooling.json", "admission.json",
+                     *(name for name in original_sources if name.startswith("evidence/"))):
+            self.assertEqual(original_sources[name], (Path(result[0]) / "provenance" / name).read_bytes())
+        metadata = snapshots.verify_snapshot(Path(result[0]))
+        self.assertEqual(captured.implementation_revision, metadata["implementation_revision"])
         self.assertFalse((self.root / "different-backups").exists())
         with patch.object(lifecycle, "preflight") as preflight, self.assertRaisesRegex(VerificationError, "changed|restart"):
             lifecycle.Services().revalidate(prepared)
@@ -381,10 +390,11 @@ class DeploymentPolicyTests(unittest.TestCase):
         write_admission(self.root)
         deployment = contexts.load_deployment(self.root)
         class Services(HelperServices):
+            initialize_tooling = lifecycle.Services.initialize_tooling
             prepare = lifecycle.Services.prepare
             revalidate = lifecycle.Services.revalidate
         services = Services()
-        def prepare(context, owned=None):
+        def prepare(context, owned=None, *, tooling=None):
             return lifecycle.Prepared(context, (sys._base_executable, "-B", str(HELPER), "child", str(context.data_dir)),
                                       str(uuid.uuid4()), "fixture", None, None)
         with patch.object(lifecycle, "preflight", side_effect=prepare):
@@ -424,7 +434,9 @@ class DeploymentPolicyTests(unittest.TestCase):
         admission["profile_sha256"] = second.profile_sha256
         write_json(second.admission_path, admission)
         (second.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
-        owner = lifecycle.Owner(deployment, HelperServices()).acquire()
+        class Services(HelperServices):
+            initialize_tooling = lifecycle.Services.initialize_tooling
+        owner = lifecycle.Owner(deployment, Services()).acquire()
         server = lifecycle.ControlServer(owner)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
         thread.start()
@@ -437,6 +449,14 @@ class DeploymentPolicyTests(unittest.TestCase):
                 self.assertEqual(0, gateway.main([str(second.data_dir)]))
                 self.assertTrue(alive(identity))
                 self.assertEqual(1, len(list((self.root / "backups/second").glob("*/COMPLETE"))))
+                source = self.root / "scripts/serverctl.py"
+                original = source.read_bytes()
+                source.write_bytes(b"# tooling changed after owner initialization")
+                with redirect_stderr(io.StringIO()):
+                    self.assertEqual(2, gateway.main(["--instance", "second"]))
+                self.assertTrue(alive(identity))
+                self.assertEqual(1, len(list((self.root / "backups/second").glob("*/COMPLETE"))))
+                source.write_bytes(original)
                 self.catalog["backup"]["keep"] = 1
                 self.save()
                 with redirect_stderr(io.StringIO()):

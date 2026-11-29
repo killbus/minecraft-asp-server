@@ -23,8 +23,18 @@ def write_json(path, document):
     path.write_text(json.dumps(document), encoding="utf-8")
 
 
+def tooling_fixture(root):
+    """Operational inventory fixture, never an executable or accepted runtime."""
+    from tooling_provenance import REQUIRED
+    for relative in REQUIRED:
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"# Synthetic operational identity fixture only.\n")
+
+
 def fixture(root, *, render_native=True):
     """Build a source/schema fixture; it is not native acceptance evidence."""
+    tooling_fixture(root)
     shutil.copytree(ROOT / "config", root / "config")
     for name in ("runtime.lock.json", "config.lock.json"):
         shutil.copyfile(ROOT / name, root / name)
@@ -79,11 +89,12 @@ def write_admission(root):
     report.parent.mkdir(exist_ok=True)
     report.write_text("Unit test schema fixture only; not native acceptance evidence.\n", encoding="utf-8")
     document = {
-        "schema_version": 1, "profile_sha256": selected.profile_sha256,
+        "schema_version": 2, "profile_sha256": selected.profile_sha256,
         "runtime_lock_sha256": hashlib.sha256(selected.runtime_lock_path.read_bytes()).hexdigest(),
         "config_lock_sha256": hashlib.sha256(selected.config_lock_path.read_bytes()).hexdigest(),
         "platforms": ["windows", "linux"], "readiness_adapter": context.READINESS_ADAPTER,
-        "evidence": {name: "reports/fixture.md" for name in context.EVIDENCE_CATEGORIES},
+        "evidence": {name: {"path": "reports/fixture.md", "sha256": hashlib.sha256(report.read_bytes()).hexdigest()}
+                     for name in context.EVIDENCE_CATEGORIES},
     }
     write_json(selected.admission_path, document)
     return document

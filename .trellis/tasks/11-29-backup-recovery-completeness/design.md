@@ -1,8 +1,8 @@
 # Backup recovery completeness design
 
 Status: independent review PASS after six major and two minor findings were
-resolved. See research/design-review.md. Implementation has not started and
-awaits subsequent user approval of this reviewed proposal.
+resolved. See research/design-review.md. The user approved implementation on
+2026-11-29; work proceeds in the isolated feature worktree.
 
 ## 1. Outcome and scope
 

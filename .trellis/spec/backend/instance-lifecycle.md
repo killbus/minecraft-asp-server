@@ -47,8 +47,11 @@ the same evaluator as installed checks; production wrappers retain runtime and
 admission gates, and startup/switch never apply. Source validation requires the
 exact reserved template bindings without resolving unrelated credentials.
 
-Admission binds descriptor/runtime/config hashes, platform and fixed readiness
-adapter to repository-local native evidence. Hash integrity alone is not
+Admission2 binds descriptor/runtime/config hashes, platform and fixed readiness
+adapter to repository-local native evidence with exact `{path, sha256}` report
+references. Validation returns frozen original admission/report bytes; fresh capture
+rechecks them. Admission1 requires the reviewed offline migration recipe in
+INSTANCE-SOP; missing admission cannot be synthesized. Hash integrity alone is not
 version compatibility. No runtime admission is supplied until native gameplay
 and lifecycle evidence exists. Fixture tests do not authorize 26.3/1.21 or the
 baseline catalog for production use.
@@ -62,7 +65,8 @@ The production `validate_semantics()` admission gate remains intact; the harness
 uses the shared private semantic reader only after its isolation checks.
 Both source and candidate require v2 before scratch writes. Candidate snapshots
 require a held canonical root lease and a separate labelled envelope, never
-production admission or layout3 evidence. They use the shared frozen policy and
+production admission or layout4 evidence. Their tooling manifest identifies the
+executing checkout, which can differ from the candidate deployment root. They use the shared frozen policy and
 mirror outcomes, always copy fresh even when cold backups are disabled, never
 prune, and label keep/cold enable/interval as unapplied. Captured destinations
 are rechecked against current candidate and source protected paths. Observations keep
@@ -125,15 +129,23 @@ Readiness requires fresh Paper/Geyser startup events, continued process identity
 Minecraft status with the configured PROXY header and owned Java/signalling/media
 listeners. This proves local readiness, not public client login.
 
+Tooling identity freezes in `Services.initialize_tooling(repository)` when Owner
+initializes. Fresh prepare/revalidate/manual effects verify exact operational file
+membership and bytes against it. Stopped-B manual backup receives the same frozen
+Tooling through Owner into `perform_offline_backup`; it cannot invent a new identity.
+Outgoing generation snapshots retain captured source/tooling after disk changes;
+status/stop remain available. Updates require stopping the owner and child first.
+
 Current snapshots use `<base>/<instance>/<UTC timestamp>/` with namespace
-`OWNER.json` and a namespace lease. Layout3 separates `data/`, `provenance/`,
+`OWNER.json` and a namespace lease. Layout4 separates `data/`, `provenance/`,
 `snapshot.json`, `manifest.sha256` and completion-last `COMPLETE`; provenance
-records catalog2 policy and resolved bases. The outgoing generation's captured
+records catalog2 policy and resolved bases, full deployment catalog, admission2
+report payloads, tooling manifest and recovery prerequisites. The outgoing generation's captured
 sources enter its snapshot. Manual snapshots are labelled `offline-observed`
 and capture one fresh coherent context. Namespace/snapshot files restrict
 access to the operator on POSIX and Windows. Retention/freshness count only
-verified owned layout3; old/unknown/foreign history stays untouched. Old flat
-and layout2 verification belongs only to standalone `legacy_backup.py`.
+verified owned layout4; old/unknown/foreign history stays untouched. Old flat,
+layout2 and layout3 verification belongs only to standalone `legacy_backup.py`.
 
 All manual routes share `dispatch_backup(context)`. A live owner receives
 authenticated IPC before any selected root lease. Failed/uncertain IPC refuses;
@@ -172,6 +184,8 @@ Catalog pack assets are outside instance roots and use immutable URLs.
 | Missing/v1 catalog | Refuse with migration guidance, including stop/status |
 | Changed policy during switch/manual | Refuse; stop/edit/start a new owner |
 | Broken backup/settings with valid v2 control fields | Status/stop still route to authenticated owner |
+| Tooling source changes during owner lifetime | Fresh preparation/manual backup refuses; status/stop and captured outgoing backup remain available |
+| Admission1 or changed report digest | Refuse current operation with offline migration/evidence requirement |
 
 Lifecycle exit codes: 0 success, 1 runtime failure, 2 invalid/unsafe preflight,
 3 busy. Foreground run propagates the final child exit after startup.
@@ -203,7 +217,7 @@ ordered stop/snapshot/start, stop timeout, snapshot failure, one recovery,
 source drift, same-root switching, console/IPC generation isolation and retries.
 Snapshot tests cover manifests, namespaces, mirrors, freshness, retention and
 captured sources, coherent manual observation, mixed historical inventory and
-policy/topology drift. `test_deployment_backup_policy.py` exercises real Services,
+policy/topology drift, tooling lifetime and stopped-B propagation. `test_deployment_backup_policy.py` exercises real Services,
 shared dispatch, lease ordering and narrow control routing. Entrypoint suites cover actual CMD/Bash arguments, exits,
 scene teardown and stable sidecar composition. Public Java/Bedrock login,
 UUID/inventory/save/pack/real-IP and reconnect require separate native evidence.

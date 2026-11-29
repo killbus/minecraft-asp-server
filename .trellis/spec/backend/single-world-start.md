@@ -90,7 +90,8 @@ preserve full native dimension/player/plugin state. Exclude session.lock,
 level.dat_old, runtime JARs and known caches. Reserved config/provenance save-name
 collisions refuse before copy. Lock datapacks stay scoped to their declared path;
 selecting another save does not install datapacks there. Core captures selected
-sources as layout3 provenance; historical flat verification is standalone only.
+sources as layout4 provenance, with the full catalog, admission2 reports and
+recovery prerequisites. Historical flat/layout2/layout3 verification is standalone only.
 
 ## 4. Validation & Error Matrix
 
@@ -127,7 +128,7 @@ neutral pack rendering and conflicting explicit overrides. Context/entrypoint
 suites cover v2, prepared saves, shell argv/exits and CMD quoting. Scenes cover
 preflight-before-sidecars, serverless/deferred composition, TLS/PROXY/shared packs.
 Snapshots cover complete saves/current provenance; standalone legacy tests cover
-old formats. Windows runtime tests remain paused; native Java/Bedrock behavior
+old formats. Windows helper tests are authorized; native Java/Bedrock behavior
 requires separate authorized acceptance.
 
 ## 7. Wrong vs Correct

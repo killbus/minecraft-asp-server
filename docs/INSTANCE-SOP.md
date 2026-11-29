@@ -159,14 +159,15 @@ Arbitrary JSON/control corruption requires existing console/process recovery.
 
 Existing native saves are not moved. Old flat snapshots remain at their old
 base/timestamps; managed histories retain namespaces and OWNER identity. New
-core creates layout3 only. No automatic format conversion, historical cleanup,
+core creates layout4 only. No automatic format conversion, historical cleanup,
 restore, save upgrade/downgrade or admission creation occurs.
 
 Rollback requires stop and coordinated code/configuration restore. After an
 implicit root has been adopted, do not delete/restore markers or control trees
 to force implicit operation. The prior release can use an explicit v1 root
 adapter with the adopted identity and its admission requirements; any other
-identity rollback needs separate offline review. Old core cannot read layout3.
+identity rollback needs separate offline review. Old core cannot read layout4;
+leave those archives intact and retain the matching verifier.
 
 ## Migrate entry inputs
 
@@ -199,13 +200,200 @@ An entry-only change still requires stopped explicit apply and native/network
 checks appropriate to its new coordinates, even if no lock digest changes.
 Rollback restores compatible code, profile/locks, settings, native files and
 admission together; putting a retired settings key back under new code refuses.
-This migration does not rewrite backup history: old valid layout3 settings are
-verified as captured evidence, without the new current-settings decoder.
+This migration does not rewrite backup history: the standalone legacy verifier
+checks old valid layout3 settings as captured evidence, without the new
+current-settings decoder.
 
 Generic file comparison requires explicit `--artifact --check` or
 `--artifact --dry-run`. It accepts only bundles without reserved entry inputs,
 never writes or makes a deployment/admission claim, and does not depend on a
 catalog. It cannot apply or silently replace failed selected validation.
+
+## Migrate existing admission
+
+Admission1 has no report digests. Migration binds the exact reports that a reviewer
+has established were the original supporting evidence; hashing whichever files
+happen to exist today cannot establish that history. Missing/stale/uncertain reports
+require acceptance review or retesting. An instance with no admission cannot use
+this procedure to create one.
+
+1. Before replacing code, stop the owner and prove child exit with the old tools.
+   Under deployment/root leases, run the old `validate_profile_bundle(context)` and
+   `validate_admission(context)` for the actual platform. Review all ten reports
+   against the native acceptance record. Take and verify an old-format backup with
+   that version. Retain a private complete old tool copy and exact catalog, settings,
+   descriptor (if ordinary), locks, templates, admission1 and reports outside active
+   paths. Record a source-path to saved-file mapping and SHA-256 for every copy;
+   read both sides and compare. Keep the old profile/source hashes unchanged.
+2. Update tools while stopped. In a fresh maintenance Python process, load the new
+   selected context with `load_deployment(root).select(ID, for_start=False)`. Build
+   `reviewed` as a dictionary whose keys are canonical original `Path` objects and
+   whose values are bytes read from the verified, reviewed old copies. Include exactly
+   the selected catalog/settings/descriptor/locks/templates, admission1 and unique
+   reports. Do not regenerate this approval baseline by rereading current live files.
+3. Execute the bounded recipe below from the new tools, keeping its maintenance
+   process alive through candidate review. `retained` must be a new private directory
+   outside the repository, all declared protected paths and backup bases. The
+   `approve_candidate(path)` callback must review the private candidate diff and
+   return exactly `True` only after operator approval. It must never log report or
+   secret contents. The recipe retains the original bytes and a private source index,
+   holds both leases, rechecks source bytes after review, and atomically installs only
+   admission2. It introduces no reusable production admission-writer command.
+
+<!-- admission-migration-recipe:start -->
+```python
+def migrate_reviewed_admission(context, retained, reviewed, approve_candidate):
+    import hashlib
+    import json
+    import os
+    import tempfile
+    from pathlib import Path
+    from admission_evidence import (EVIDENCE_CATEGORIES, TOTAL_REPORT_LIMIT,
+                                    decode_admission, read_regular_bytes, report_path)
+    from apply_config import capture_sources, recheck_sources
+    from instance_context import (_read_report, checked_path, overlaps,
+                                  validate_admission, validate_profile_bundle)
+    from instance_inspect import assert_no_foreign_game
+    from instance_private import private_directory, protect
+    from instance_process import (Lease, deployment_lease_path,
+                                  ensure_previous_exited, root_lease_path)
+    from verify_runtime import VerificationError, unique_json_object
+
+    def refuse(message):
+        raise VerificationError(message)
+
+    def exclusive_private(path, payload):
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            protect(path)
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if read_regular_bytes(path) != payload:
+            refuse("private migration copy differs")
+
+    def replace_bytes(payload):
+        # Same directory/filesystem; protect before publishing either version.
+        descriptor, name = tempfile.mkstemp(prefix=".admission-review-", dir=context.admission_path.parent)
+        temporary = Path(name)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                protect(temporary)
+                stream.write(payload)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if os.name == "nt":
+                from instance_process_windows import durable_replace
+                durable_replace(temporary, context.admission_path)
+            else:
+                os.replace(temporary, context.admission_path)
+                descriptor = os.open(context.admission_path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(descriptor)
+                finally:
+                    os.close(descriptor)
+        finally:
+            temporary.unlink(missing_ok=True)  # Only this process's temporary file.
+
+    retained = checked_path(retained)
+    if any(overlaps(retained, path) for path in (
+            context.repository, *context.protected_paths, *context.backup_bases)):
+        refuse("migration checkpoint overlaps active paths")
+    with Lease(deployment_lease_path(context.control_dir)), Lease(root_lease_path(context.data_dir)):
+        ensure_previous_exited(context.control_dir / "launch.json")
+        ensure_previous_exited(context.data_dir / ".instance-control/launch.json")
+        assert_no_foreign_game()
+        validate_profile_bundle(context)
+        sources = capture_sources(context)
+        original = read_regular_bytes(context.admission_path, label="original admission")
+        old = json.loads(original, object_pairs_hook=unique_json_object)
+        if not isinstance(old, dict) or type(old.get("schema_version")) is not int or old["schema_version"] != 1:
+            refuse("migration requires an existing reviewed admission1")
+        evidence = old.get("evidence")
+        if not isinstance(evidence, dict) or set(evidence) != EVIDENCE_CATEGORIES:
+            refuse("original admission evidence categories differ")
+        reports = {}
+        candidate = {**old, "schema_version": 2, "evidence": {}}
+        for category, relative in evidence.items():
+            report_path(relative)
+            report = _read_report(context, relative)
+            reports[context.repository / relative] = report
+            candidate["evidence"][category] = {
+                "path": relative, "sha256": hashlib.sha256(report).hexdigest()}
+        candidate_bytes = json.dumps(candidate, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+        document = decode_admission(candidate_bytes)
+        unique_reports = {(hashlib.sha256(payload).hexdigest(), path.suffix.lower()): payload
+                          for path, payload in reports.items()}
+        if sum(map(len, unique_reports.values())) > TOTAL_REPORT_LIMIT:
+            refuse("reviewed evidence exceeds the total byte limit")
+        if document["profile_sha256"] != context.profile_sha256:
+            refuse("original admission descriptor digest is stale")
+        # Validate both unchanged lock hashes; the descriptor check above covers
+        # the synthesized root descriptor without writing a synthetic source file.
+        for name, path in (("runtime_lock_sha256", context.runtime_lock_path),
+                           ("config_lock_sha256", context.config_lock_path)):
+            if document[name] != hashlib.sha256(sources.files[path]).hexdigest():
+                refuse("original admission lock digest is stale")
+        expected = {**sources.files, **reports, context.admission_path: original}
+        if expected != reviewed:
+            refuse("current sources differ from the reviewed old copies")
+
+        def recheck():
+            recheck_sources(context, sources)
+            for path, payload in expected.items():
+                if read_regular_bytes(path) != payload:
+                    refuse("reviewed source changed during migration")
+
+        recheck()
+        retained.mkdir(mode=0o700)  # Exclusive checkpoint; never reuse/overwrite.
+        private_directory(retained)
+        index = []
+        for number, (path, payload) in enumerate(sorted(expected.items(), key=lambda item: str(item[0]))):
+            name = f"source-{number:04d}.bin"
+            exclusive_private(retained / name, payload)
+            index.append({"source": str(path), "file": name, "sha256": hashlib.sha256(payload).hexdigest()})
+        exclusive_private(retained / "sources.json", json.dumps(index, sort_keys=True).encode())
+        exclusive_private(retained / "admission1.json", original)
+        exclusive_private(retained / "candidate.json", candidate_bytes)
+        if approve_candidate(retained / "candidate.json") is not True:
+            refuse("candidate has not been approved")
+        if read_regular_bytes(retained / "candidate.json") != candidate_bytes:
+            refuse("candidate changed after review")
+        recheck()
+        try:
+            replace_bytes(candidate_bytes)
+            validate_admission(context)  # New read-only platform/report/hash checks.
+            recheck_sources(context, sources)
+            for relative in evidence.values():
+                if _read_report(context, relative) != reports[context.repository / relative]:
+                    refuse("report changed during publication")
+        except BaseException:
+            if read_regular_bytes(context.admission_path) != original:
+                replace_bytes(original)
+            if read_regular_bytes(context.admission_path) != original:
+                refuse("rollback could not restore original admission; remain stopped")
+            raise
+        return retained / "candidate.json"
+```
+<!-- admission-migration-recipe:end -->
+
+4. While still stopped, rerun read-only profile/admission validation and review the
+   retained diff: only schema_version and evidence path-to-object wrapping may
+   change; paths, source hashes, readiness adapter and platforms stay identical.
+   Run the current backup and `verify_backup.py` when its other prerequisites are
+   met. No native apply, save write, startup or new-platform admission is implicit.
+5. Failure retains the private checkpoint. The recipe restores exact admission1
+   bytes on post-replacement validation failure. If replacement/rollback itself
+   fails, remain stopped and inspect the active bytes; do not delete control state
+   or report success. For a later rollback, stop updated owners, hold the same
+   leases, atomically restore retained admission1 and the matching old tools/source
+   set, then use the old validator. Leave layout4 archives unchanged. A changed
+   report/source requires review; never update its hash just to clear a refusal.
+
+`tests/test_admission_migration_recipe.py` executes this exact code fence against
+disposable fixtures, including busy leases, stale/missing originals, source drift,
+private copy failures, atomic replacement failure and validation rollback. Those
+fixtures validate the maintenance transaction, not any native admission evidence.
 
 ## Collect isolated candidate evidence
 
@@ -335,18 +523,28 @@ and always starts from canonical native properties.
 
 ## Snapshots and restoration
 
-Current layout3 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
+Current layout4 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
 `OWNER.json` and the namespace lease bind retention to deployment UUID and
 instance ID. An occupied unmarked namespace, another deployment's namespace or
 unsafe path refuses. Adoption creates a new `legacy/` namespace; historical flat
 snapshots are neither moved nor pruned automatically.
 
 ```text
-snapshot.json
+snapshot.json                         layout_version: 4
 data/<runtime-relative native state>
-provenance/<profile, admission, locks, templates, settings, selected catalog>
+provenance/profile.json
+provenance/admission.json             schema_version: 2
+provenance/runtime.lock.json
+provenance/config.lock.json
+provenance/config/<locked templates>
+provenance/settings.json              exact unresolved settings
+provenance/catalog.json               selected resolved mapping
+provenance/deployment.json            exact complete catalog
+provenance/evidence/<sha256>.<suffix>  all referenced report bytes
+provenance/tooling.json               external tools/dependencies identity
+provenance/recovery.json              scope, bindings and input requirements
 manifest.sha256
-COMPLETE
+COMPLETE                             empty, published last
 ```
 
 All native saves and non-regenerable player/plugin/identity state enter `data/`.
@@ -354,16 +552,36 @@ Runtime JARs and known caches remain reinstallable exclusions. Generation
 provenance contains the captured sources used at launch; later source edits do
 not silently replace it. A manual backup without a captured generation is
 labelled `offline-observed`, checks installed locks and records current sources.
-Secret references require separate operator secret backup.
+All provenance files are hashed in both source metadata and the payload manifest.
+Verification checks their semantic relations as well as file hashes.
 
-Captured provenance includes descriptor, admission, runtime/config locks,
-templates, selected settings, and a selected catalog mapping with entry and
-backup policy. It does not include the full catalog (other instances, default,
-control directory and timeouts), files referenced by `admission.evidence`, or
-the implementation checkout; metadata records only its revision. Preserve
-these deployment inputs and acceptance reports separately with the backup.
-Runtime JARs must remain retrievable from the captured pinned lock. Local
-profiles do not need public Git tracking for snapshot capture.
+The complete catalog preserves other declarations, default, control directory,
+timeouts and shared policy. Only the selected instance's data/profile/settings
+are backed up. Report bytes are deduplicated by SHA-256 and lowercase suffix;
+each admission path identifies the payload from which to recreate its report.
+Local profiles do not need public Git tracking for capture.
+
+The archive does not embed the implementation checkout, Python, Java, runtime
+JARs, environment secrets, pack ZIPs or scene/frpc/HAProxy/TLS configuration.
+`tooling.json` inventories exactly operational `.py`, `.sh` and `.cmd` files under
+`scripts/`, plus `requirements.txt`, with a digest for each and exact dependency
+text. A Git revision is a locator only: `git_match: matched` proves the observed
+tree matched that commit at capture; `modified` or `unavailable` requires an
+independently retained matching source copy. Extra operational files also change
+the identity. Stop owners before updating sources; fresh operations refuse
+observed tooling drift while stop/status and frozen outgoing snapshots remain
+available. The archive itself cannot prove remote Git/source availability.
+
+`recovery.json` identifies literal and environment input requirements by name,
+without reading process values or storing their hashes. Existing exact settings
+and rendered native data may already contain secrets and remain private. A default
+does not prove that no environment/CLI override was used. Explicit `env:NAME`
+references remain required even when a later CLI override masked them. Restoring
+native bytes and rerendering from declared inputs are separate operations.
+Catalog-generated entry and policy-managed PACK_URL do not appear as ambient
+inputs. Recover enabled pack ZIPs from the recorded URL/SHA-1 policy or a retained
+copy; disabled policy requires no pack. Root `packs/` and shared served packs are
+not copied. Legacy PACK_URL must be reconciled with recorded input/native state.
 
 An unadmitted instance cannot yet produce a current core snapshot. During
 offline preparation, maintain a separately verified copy of its local profile,
@@ -375,8 +593,8 @@ See [profiles/README.md](../profiles/README.md#recovery-and-previously-tracked-p
 
 The first target is primary; mirrors are independently attempted. Optional
 failures warn; catalog require_all=true makes every copy required. Keep applies
-only to verified complete layout3 snapshots in that owned namespace, after a
-successful new copy. Old/unknown history is never counted/pruned and can make
+only to verified complete layout4 snapshots in that owned namespace, after a
+successful new copy. Flat/layout2/layout3 and unknown history is never counted/pruned and can make
 total directories exceed keep. It does not satisfy cold freshness. Removing a
 destination from policy never cleans it.
 
@@ -391,32 +609,79 @@ rendered configuration may contain identity keys or credentials.
 
 There is no automatic restore command. Restore is an explicit offline operation:
 
-1. Stop the selected instance, prove exit and preserve its current state.
-2. Verify `COMPLETE`, layout version 3, expected deployment/instance identity and
-   the entire manifest. `instance_backup.verify_snapshot(Path(...),
-   deployment_id=..., instance_id=...)` is the read-only Python verifier.
-   Refuse unknown layouts, incomplete copies or any checksum mismatch.
-3. Reinstall the original pinned runtime and review captured configuration and
-   host settings. Re-provision selected profile inputs from `provenance/`, and
-   recover the separately retained complete catalog, implementation revision,
-   acceptance reports and secrets. Do not copy provenance blindly into runtime.
-4. Restore only `data/` contents into the same stopped instance, preserving the
-   intended identity. Verify the selected save and native client behavior before
-   admitting players. Do not restore into another running instance.
+1. Stop the owner/child, prove exit, preserve current state, and hold deployment
+   then canonical instance root leases throughout restoration. A free lock or port
+   alone does not prove exit; check durable launch evidence and actual processes.
+2. Run `python -B scripts/verify_backup.py /path/to/snapshot --json`. Exit 0 means
+   archive integrity and contract checks passed; exit 1 means refusal, exit 2 usage.
+   Review the selected deployment/instance identity, scope and external requirements.
+   This read-only command does not mount recorded disks, resolve secrets, restore,
+   acquire locks, or establish readiness. Optional expected-identity assertions are
+   available through `instance_backup.verify_snapshot(Path(...), deployment_id=...,
+   instance_id=...)`. Preserve the snapshot and its directory timestamp unchanged.
+3. Obtain external tools matching `tooling.json` and verify the exact operational
+   membership and every digest before invoking that tree. With the trusted verifier
+   checkout's `scripts/` on `sys.path`, the following read-only comparison includes
+   extra-file rejection; it does not import code from the external candidate:
 
-Old flat/layout2 snapshots are checked separately:
+   ```python
+   import json
+   from pathlib import Path
+   from tooling_provenance import validate_tooling, validate_tooling_current
+
+   recorded = validate_tooling(json.loads(Path("/private/snapshot/provenance/tooling.json").read_bytes()))
+   validate_tooling_current(Path("/private/recovered-tools"), recorded)
+   ```
+
+   Supply a compatible Python and the recorded dependency requirements, the profile's
+   required Java major, and exact runtime artifacts from `runtime.lock.json`. Restore
+   required environment secrets through the operator's existing secret source.
+   Independently recover packs and external entry services as required.
+4. Keep `provenance/deployment.json` untouched as historical evidence. For a same-root
+   recovery, review every declaration and backup destination before restoring a
+   working catalog. When other declared instances' sources are unavailable, derive
+   a separate selected-only catalog: retain UUID, selected ID, entry, backup policy
+   and timeouts; set `default_instance` to the selected ID and remove other entries.
+   Review its data/profile/settings/control paths and backup disks for the destination.
+   The normal loader otherwise requires all declared profiles/settings. A derived
+   catalog does not alter the archive or provide coverage for removed instances.
+5. Restore selected descriptor/locks/templates/settings from exact provenance bytes.
+   For each admission evidence object, recreate its reviewed repository-relative
+   `path` from `evidence/<sha256>.<lowercase original suffix>`; shared payloads can
+   restore several original report paths. Use the recorded recovery bindings to
+   understand original locations, never as automatic write destinations. The root
+   adapter has a synthesized descriptor and admission at
+   `profiles/legacy-root/admission.json`; ordinary profiles use `profile.json` and
+   `admission.json` inside their local bundle. Protect all restored private files.
+6. Restore only `data/` into the intended stopped instance. A surviving same-root
+   identity marker remains authoritative. Lost/relocated roots need explicit offline
+   `serverctl.py adopt ID` and identity/path review; an existing mismatched marker
+   refuses and must not be deleted to force adoption. Never restore old PID/IPC/lease
+   state, automatically rebind identity, or run two copies of one deployment identity.
+7. Validate the restored profile/admission and pinned runtime, then run selected
+   `apply_config.py --instance ID --check`. If rerendering would differ, compare
+   against archived native bytes and supply missing inputs before any explicit apply.
+   Prior reports prove earlier acceptance, not a new platform/host. Complete the
+   appropriate readiness, save/UUID, native Java/Bedrock and entry checks before
+   reopening service. Fixture reconstruction does not satisfy native acceptance.
+
+Old flat/layout2/layout3 snapshots are checked separately:
 
 ```sh
 python -B scripts/legacy_backup.py /path/to/old/snapshot --json
 ```
 
-For layout2, optional --deployment-id and --instance-id assert expected identity.
+For layout2/layout3, optional --deployment-id and --instance-id assert expected identity.
 Flat history has no deployment identity or retention provenance. The script is
 read-only, uses only standard-library modules and never creates locks, copies,
 prunes or restores files. It rejects corruption/incomplete or unsafe trees and
-unsupported formats. Core never calls it. Flat history follows its historical
-MANIFEST.txt/data layout, not layout3 provenance; inspect format before manual
-restore. All restored servers must migrate to v2 before running.
+unsupported formats, including current layout4. Core never calls it. Layout3
+checks the historical policy, timestamp and empty COMPLETE, while old settings
+and admission remain hashed captured bytes; it cannot establish the new recovery
+contract. Its missing full catalog/report bytes and tooling must be recovered
+separately. Flat history follows its historical MANIFEST.txt/data layout; inspect
+format before manual restore. All restored servers require catalog2 and current
+admission before running. No history is converted or assigned new freshness credit.
 
 A newer engine belongs in a separate prepared copy; an older engine must not
 open the upgraded copy as a rollback.

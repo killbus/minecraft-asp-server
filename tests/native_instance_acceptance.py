@@ -50,7 +50,7 @@ from instance_backup import CapturedProvenance, _collect_data, _write_new
 from instance_guard import identity_for
 from instance_inspect import assert_no_foreign_game
 from instance_lifecycle import (ControlServer, Owner, Prepared, Services,
-                                _java, _runtime, implementation_revision, request)
+                                _java, _runtime, request)
 from instance_private import private_directory, protect
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, atomic_json,
                               root_lease_path)
@@ -61,6 +61,7 @@ from verify_runtime import VerificationError, fingerprint
 
 
 LABEL = "isolated-native-candidate-not-admitted"
+TOOLING_REPOSITORY = Path(__file__).resolve().parents[1]
 
 
 def _json_bytes(value):
@@ -179,7 +180,7 @@ class CandidateDeployment:
         validate_profile_bundle(context)
         payload = _json_bytes(candidate_record(context))
         admission = Admission(context.admission_path, READINESS_ADAPTER, (), freeze({}),
-                              hashlib.sha256(payload).hexdigest())
+                              hashlib.sha256(payload).hexdigest(), payload, freeze({}))
         return replace(context, world=selected, explicit_world=world is not None, admission=admission)
 
 
@@ -248,11 +249,12 @@ def load_candidate(root, source_root, scratch_root, *, authorized=False):
     return candidate
 
 
-def _capture(context, generation, argv):
+def _capture(context, generation, argv, tooling):
     sources = {"profile.json": context.profile_bytes, "candidate.json": _json_bytes(candidate_record(context)),
                "runtime.lock.json": context.runtime_lock_path.read_bytes(),
                "config.lock.json": context.config_lock_path.read_bytes(),
                "settings.json": context.settings_path.read_bytes(),
+               "tooling.json": tooling.payload,
                "catalog.json": _json_bytes({"schema_version": 2, "deployment_id": context.deployment_id,
                                              "instance_id": context.instance_id,
                                              "instance": dict(context.catalog_instance),
@@ -265,7 +267,7 @@ def _capture(context, generation, argv):
     for path in context.config_dir.rglob("*"):
         if path.is_file():
             sources["config/" + path.relative_to(context.config_dir).as_posix()] = path.read_bytes()
-    return CapturedProvenance(generation, context.world, tuple(argv), implementation_revision(context.repository),
+    return CapturedProvenance(generation, context.world, tuple(argv), tooling.revision,
                               tuple(sorted(sources.items())))
 
 
@@ -275,12 +277,18 @@ class CandidateServices(Services):
     def __init__(self, deployment):
         self.deployment = deployment
 
+    def initialize_tooling(self, repository):
+        # Candidate roots contain deployment fixtures; the executing tools live
+        # in this checkout. Preserve the same owner-lifetime drift check there.
+        return super().initialize_tooling(TOOLING_REPOSITORY)
+
     def cold_backup_enabled(self, context):
         # Native acceptance always observes a fresh copy; declared production
         # startup skipping/interval and retention are explicitly unapplied.
         return True
 
     def prepare(self, deployment, instance, world, owned=None, *, execute_java=True):
+        tooling = self.initialize_tooling(deployment.repository)
         fresh = deployment.reload()
         if fresh.declared != deployment.declared:
             raise VerificationError("candidate declarations changed; restart the acceptance owner")
@@ -299,7 +307,7 @@ class CandidateServices(Services):
         assert_endpoints_available(context, owned)
         generation = str(uuid.uuid4())
         prepared = Prepared(context, tuple(argv), generation, semantics.critical_sha256,
-                            _capture(context, generation, argv), projection)
+                            _capture(context, generation, argv, tooling), projection)
         self.validate_snapshot(prepared)
         return prepared
 

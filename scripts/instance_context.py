@@ -18,6 +18,8 @@ import uuid
 
 from host_settings import read_host_settings, require_world
 from backup_policy import BackupPolicy, decode_backup_policy
+from admission_evidence import (EVIDENCE_CATEGORIES, READINESS_ADAPTER, REPORT_LIMIT, TOTAL_REPORT_LIMIT,
+                                decode_admission, evidence_payload_name, read_regular_bytes)
 from verify_runtime import VerificationError, fingerprint, read_lock, require_text, unique_json_object
 
 
@@ -26,9 +28,6 @@ DEVICE = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9
 SHA256 = re.compile(r"[0-9a-f]{64}")
 BASELINE_SHA256 = "ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1"
 BASELINE_JVM_ARGS = ("-Xms2G", "-Xmx4G", "-XX:+UseG1GC", "-Dpaper.disableStartupVersionCheck=true")
-READINESS_ADAPTER = "paper-geyser-nethernet-v1"
-EVIDENCE_CATEGORIES = frozenset(("build", "java", "plugins", "save", "java_login",
-                                 "bedrock_login", "uuid", "real_ip", "packs", "readiness"))
 
 
 def freeze(value):
@@ -220,6 +219,8 @@ class Admission:
     platforms: tuple
     evidence: Mapping
     sha256: str
+    payload: bytes
+    reports: Mapping
 
 
 @dataclass(frozen=True)
@@ -532,38 +533,66 @@ def validate_profile_bundle(context):
     return lock
 
 
+def _evidence_exclusions(context):
+    # protected_paths includes all other instances and config trees, but the whole
+    # profiles/ directory is allowed: ignored profile evidence lives there.
+    return tuple(path for path in context.protected_paths if path != context.repository / "profiles") + (
+        context.repository / ".tmp", context.admission_path, context.runtime_lock_path,
+        context.config_lock_path, context.config_dir, *(() if context.profile_path is None else (context.profile_path,)))
+
+
+def _read_report(context, relative):
+    path = checked_path(context.repository / relative, directory=False)
+    if (not path.is_relative_to(context.repository) or
+            any(overlaps(path, protected) for protected in _evidence_exclusions(context))):
+        raise VerificationError("admission evidence must be a repository report outside protected sources")
+    payload = read_regular_bytes(path, limit=REPORT_LIMIT, label="admission evidence report")
+    if not payload:
+        raise VerificationError("admission evidence report must not be empty")
+    return payload
+
+
 def validate_admission(context, platform=None):
     validate_sources(context)
     platform = platform or ("windows" if os.name == "nt" else "linux" if sys.platform.startswith("linux") else sys.platform)
-    document = read_json(context.admission_path)
-    _object(document, ("schema_version", "profile_sha256", "runtime_lock_sha256", "config_lock_sha256",
-                       "platforms", "readiness_adapter", "evidence"), label="admission")
-    _version(document, "admission")
+    payload = read_regular_bytes(context.admission_path, label="admission")
+    document = decode_admission(payload)
     expected = {"profile_sha256": context.profile_sha256,
                 "runtime_lock_sha256": fingerprint(checked_path(context.runtime_lock_path, directory=False)),
                 "config_lock_sha256": fingerprint(checked_path(context.config_lock_path, directory=False))}
     for name, digest in expected.items():
-        if not isinstance(document[name], str) or not SHA256.fullmatch(document[name]) or document[name] != digest:
+        if document[name] != digest:
             raise VerificationError(f"admission is stale or invalid: {name}")
     platforms = document["platforms"]
-    if (not isinstance(platforms, list) or not platforms or
-            any(value not in ("linux", "windows") for value in platforms) or len(set(platforms)) != len(platforms)):
-        raise VerificationError("admission platforms must be unique tested linux/windows values")
     if platform not in platforms:
         raise VerificationError(f"profile is not admitted on {platform}")
-    if document["readiness_adapter"] != READINESS_ADAPTER:
-        raise VerificationError("admission readiness_adapter is not supported")
-    evidence = document["evidence"]
-    _object(evidence, EVIDENCE_CATEGORIES, label="admission evidence")
-    for category, value in evidence.items():
-        from verify_runtime import relative_path
-        relative = relative_path(value, f"admission evidence {category}")
-        path = checked_path(context.repository / str(relative), directory=False)
-        if (not path.is_relative_to(context.repository) or not path.is_file() or path.stat().st_size == 0 or
-                path.suffix.lower() not in (".md", ".txt", ".json") or
-                any(overlaps(path, protected) for protected in (context.data_dir, context.control_dir, context.settings_path, context.repository / "settings", context.repository / ".tmp"))):
-            raise VerificationError(f"admission evidence must be a repository report: {category}")
-    return Admission(context.admission_path, READINESS_ADAPTER, tuple(platforms), freeze(evidence), fingerprint(context.admission_path))
+    reports, unique_payloads = {}, set()
+    total = 0
+    for item in document["evidence"].values():
+        relative, digest = item["path"], item["sha256"]
+        if relative in reports:
+            continue
+        report = _read_report(context, relative)
+        if hashlib.sha256(report).hexdigest() != digest:
+            raise VerificationError("admission evidence report hash mismatch")
+        archived_name = evidence_payload_name(relative, digest)
+        if archived_name not in unique_payloads:
+            total += len(report)
+            if total > TOTAL_REPORT_LIMIT:
+                raise VerificationError("admission evidence exceeds the total byte limit")
+            unique_payloads.add(archived_name)
+        reports[relative] = report
+    return Admission(context.admission_path, READINESS_ADAPTER, tuple(platforms), freeze(document["evidence"]),
+                     hashlib.sha256(payload).hexdigest(), payload, freeze(reports))
+
+
+def recheck_admission(context, admission):
+    """Fresh capture boundary only; generation snapshots retain their frozen bytes."""
+    if read_regular_bytes(context.admission_path, label="admission") != admission.payload:
+        raise VerificationError("admission changed during capture")
+    for relative, payload in admission.reports.items():
+        if _read_report(context, relative) != payload:
+            raise VerificationError("admission evidence report changed during capture")
 
 
 def validate_sources(context):

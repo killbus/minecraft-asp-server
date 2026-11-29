@@ -92,6 +92,30 @@ class LegacyBackupTests(unittest.TestCase):
         self.write(snapshot / "manifest.sha256", "".join(
             f"{value}  {name}\n" for name, value in sorted(entries.items())).encode())
 
+    def layout3(self, name="layout3", *, generation="generation-a", windows=False):
+        snapshot = self.layout2(f"{name}/20261128-101530-123456", generation=generation)
+        mapping = {"schema_version": 2, "deployment_id": DEPLOYMENT, "instance_id": "alpha",
+                   "instance": {"profile": "profiles/alpha", "directory": "instances/alpha",
+                                "settings": "settings/alpha.json", "java": "java"},
+                   "entry": {"java_target": "127.0.0.1:25565", "signalling_target": "127.0.0.1:19132",
+                             "media_target": "127.0.0.1:19132", "geyser_advertise_address": "host:19132"},
+                   "backup": {"targets": ["backups"], "keep": 5, "require_all": False,
+                              "cold_start": {"enabled": True, "min_interval_minutes": 60}},
+                   "backup_resolved_targets": ["Z:/unmounted/backups" if windows else "/unmounted/backups"]}
+        self.write(snapshot / "provenance/catalog.json", json.dumps(mapping).encode())
+        # These were valid captured source bytes, even though new operational
+        # settings/admission readers would reject them. Reports were not copied.
+        self.write(snapshot / "provenance/settings.json", b'{"schema_version":1,"values":{"PAPER_SERVER_PORT":"25565","TOKEN":"env:MISSING"}}')
+        self.write(snapshot / "provenance/admission.json", b'{"schema_version":1,"evidence":{"build":"missing/old-report.md"}}')
+        self.rehash_sources(snapshot)
+        self.rewrite_metadata(snapshot, layout_version=3)
+        return snapshot
+
+    def rehash_sources(self, snapshot):
+        sources = {path.relative_to(snapshot / "provenance").as_posix(): digest(path.read_bytes())
+                   for path in (snapshot / "provenance").rglob("*") if path.is_file()}
+        self.rewrite_metadata(snapshot, source_sha256=sources)
+
     def rewrite_metadata(self, snapshot, **changes):
         path = snapshot / "snapshot.json"
         metadata = json.loads(path.read_bytes())
@@ -113,6 +137,12 @@ class LegacyBackupTests(unittest.TestCase):
         self.assertIsNone(report.deployment_id)
         self.assertTrue(any("Exact file coverage" in note for note in report.notes))
         self.assertTrue(any("No deployment/instance identity" in note for note in report.notes))
+
+    def test_historical_native_script_with_executable_extension_verifies(self):
+        snapshot = self.layout3()
+        self.write(snapshot / "data/world/script.cmd", b"echo historical native script\r\n")
+        self.rehash(snapshot)
+        self.assertEqual("layout3", history.verify_snapshot(snapshot).format)
 
     def test_layout2_refuses_unexpected_empty_envelope_directory(self):
         snapshot = self.layout2()
@@ -204,7 +234,7 @@ class LegacyBackupTests(unittest.TestCase):
 
     def test_layout2_exact_envelope_and_metadata_types_refuse(self):
         cases = [
-            ({"layout_version": 3}, "unsupported"), ({"layout_version": True}, "unsupported"),
+            ({"layout_version": 4}, "unsupported"), ({"layout_version": True}, "unsupported"),
             ({"extra": 1}, "fields"), ({"created_at": "bad"}, "values"),
             ({"argv": []}, "values"), ({"argv": ["java\x00"]}, "values"),
             ({"effective_save": None}, "values"), ({"implementation_revision": ""}, "values"),
@@ -349,7 +379,7 @@ class LegacyBackupTests(unittest.TestCase):
                 history.verify_snapshot(snapshot)
 
     def test_read_only_host_independent_and_does_not_resolve_credentials(self):
-        snapshots = (self.flat(), self.layout2())
+        snapshots = (self.flat(), self.layout2(), self.layout3(windows=True))
         before = self.inventory(self.root)
         real_open = os.open
 
@@ -383,11 +413,11 @@ class LegacyBackupTests(unittest.TestCase):
     def test_script_runs_standalone_without_core_imports(self):
         standalone = self.root / "standalone" / "legacy_backup.py"
         self.write(standalone, (ROOT / "scripts/legacy_backup.py").read_bytes())
-        snapshot = self.layout2()
+        snapshot = self.layout3()
         result = subprocess.run([sys.executable, "-I", "-B", str(standalone), str(snapshot), "--json"],
                                 cwd=self.root, capture_output=True, text=True, timeout=20)
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual("layout2", json.loads(result.stdout)["format"])
+        self.assertEqual("layout3", json.loads(result.stdout)["format"])
         self.assertEqual([standalone], list(standalone.parent.iterdir()))
         syntax = ast.parse(standalone.read_text(encoding="utf-8"))
         imports = {alias.name.split(".")[0] for node in ast.walk(syntax)
@@ -404,6 +434,135 @@ class LegacyBackupTests(unittest.TestCase):
                     self.assertFalse(any("legacy_backup" in name.name for name in node.names), str(path))
                 elif isinstance(node, ast.ImportFrom):
                     self.assertNotIn("legacy_backup", node.module or "", str(path))
+
+    def test_layout3_historical_policy_and_retired_sources_verify(self):
+        for index, (generation, windows) in enumerate(((None, False), ("old-generation", True))):
+            snapshot = self.layout3(str(index), generation=generation, windows=windows)
+            report = history.verify_snapshot(snapshot, deployment_id=DEPLOYMENT, instance_id="alpha")
+            self.assertEqual("layout3", report.format)
+            self.assertTrue(any("no current retention/freshness credit" in note for note in report.notes))
+            self.assertFalse((snapshot / "provenance/evidence").exists())
+
+    def test_layout3_requires_empty_complete_and_timestamp_binding(self):
+        snapshot = self.layout3()
+        (snapshot / "COMPLETE").write_bytes(b"not historical layout3 completion")
+        with self.assertRaisesRegex(history.LegacyBackupError, "empty"):
+            history.verify_snapshot(snapshot)
+        (snapshot / "COMPLETE").write_bytes(b"")
+        self.rewrite_metadata(snapshot, created_at="20261128-101530-000000")
+        with self.assertRaisesRegex(history.LegacyBackupError, "timestamp"):
+            history.verify_snapshot(snapshot)
+        # Older envelopes deliberately had neither of these requirements.
+        older = self.layout2()
+        (older / "COMPLETE").write_bytes(b"historical marker")
+        self.assertEqual("layout2", history.verify_snapshot(older).format)
+
+    def test_layout3_refuses_nil_identity_and_current_layout4(self):
+        snapshot = self.layout3()
+        self.rewrite_metadata(snapshot, deployment_id="00000000-0000-0000-0000-000000000000")
+        with self.assertRaisesRegex(history.LegacyBackupError, "nonzero UUID"):
+            history.verify_snapshot(snapshot)
+        self.rewrite_metadata(snapshot, deployment_id=DEPLOYMENT, layout_version=4)
+        with self.assertRaisesRegex(history.LegacyBackupError, "verify_backup.py"):
+            history.verify_snapshot(snapshot)
+
+    def test_layout3_rehashed_catalog_semantic_corruption_refuses(self):
+        mutations = {
+            "identity": lambda m: m.update(instance_id="beta"),
+            "version": lambda m: m.update(schema_version=True),
+            "extra": lambda m: m.update(control_dir="outside"),
+            "missing": lambda m: m.pop("backup"),
+            "instance": lambda m: m["instance"].update(java=None),
+            "entry": lambda m: m["entry"].update(other="value"),
+            "keep": lambda m: m["backup"].update(keep=True),
+            "require": lambda m: m["backup"].update(require_all=1),
+            "cold": lambda m: m["backup"]["cold_start"].update(min_interval_minutes=-1),
+            "template": lambda m: m["backup"].update(targets=["${BACKUP}"]),
+            "relative": lambda m: m.update(backup_resolved_targets=["relative"]),
+            "traversal": lambda m: m.update(backup_resolved_targets=["/old/../backups"]),
+            "unc": lambda m: m.update(backup_resolved_targets=["//host/share/backups"]),
+            "device": lambda m: m.update(backup_resolved_targets=["Z:/NUL/backups"]),
+            "alias": lambda m: m.update(backup_resolved_targets=["Z:/SHORT~1/backups"]),
+            "count": lambda m: m.update(backup_resolved_targets=[]),
+        }
+        for name, mutate in mutations.items():
+            with self.subTest(name=name):
+                snapshot = self.layout3(name)
+                path = snapshot / "provenance/catalog.json"
+                mapping = json.loads(path.read_bytes())
+                mutate(mapping)
+                path.write_bytes(json.dumps(mapping).encode())
+                self.rehash_sources(snapshot)
+                with self.assertRaises(history.LegacyBackupError):
+                    history.verify_snapshot(snapshot)
+
+    def test_layout3_optional_entry_and_archived_base_overlap(self):
+        snapshot = self.layout3()
+        path = snapshot / "provenance/catalog.json"
+        mapping = json.loads(path.read_bytes())
+        mapping.pop("entry")
+        path.write_bytes(json.dumps(mapping).encode())
+        self.rehash_sources(snapshot)
+        self.assertEqual("layout3", history.verify_snapshot(snapshot).format)
+        mapping["backup"]["targets"].append("mirror")
+        mapping["backup_resolved_targets"].append("/unmounted/backups/child")
+        path.write_bytes(json.dumps(mapping).encode())
+        self.rehash_sources(snapshot)
+        with self.assertRaisesRegex(history.LegacyBackupError, "overlap"):
+            history.verify_snapshot(snapshot)
+
+    def test_layout3_inherits_corruption_exact_sources_and_unsafe_tree_checks(self):
+        for name in ("corrupt", "extra", "missing-source", "hardlink"):
+            with self.subTest(name=name):
+                snapshot = self.layout3(name)
+                if name == "corrupt":
+                    (snapshot / "data/world/level.dat").write_bytes(b"corrupt")
+                elif name == "extra":
+                    self.write(snapshot / "provenance/config/extra.yml", b"unlisted")
+                    self.rehash(snapshot)
+                elif name == "missing-source":
+                    sources = json.loads((snapshot / "snapshot.json").read_bytes())["source_sha256"]
+                    sources.pop("admission.json")
+                    self.rewrite_metadata(snapshot, source_sha256=sources)
+                else:
+                    try:
+                        os.link(snapshot / "data/world/level.dat", self.root / "hardlink.dat")
+                    except OSError as error:
+                        self.skipTest(f"hardlinks unavailable: {error}")
+                with self.assertRaises(history.LegacyBackupError):
+                    history.verify_snapshot(snapshot)
+
+    def test_snapshot_file_replacement_during_read_refuses(self):
+        snapshot = self.layout3()
+        path = snapshot / "data/world/level.dat"
+        original_open = os.open
+        swapped = False
+
+        def swap_before_open(target, flags, *args, **kwargs):
+            nonlocal swapped
+            if Path(target) == path and not swapped:
+                swapped = True
+                replacement = self.root / "replacement.dat"
+                replacement.write_bytes(path.read_bytes())
+                os.replace(replacement, path)
+            return original_open(target, flags, *args, **kwargs)
+
+        with patch.object(os, "open", side_effect=swap_before_open):
+            with self.assertRaisesRegex(history.LegacyBackupError, "changed before reading"):
+                history.verify_snapshot(snapshot)
+
+    @unittest.skipUnless(os.name == "nt", "Windows junction coverage")
+    def test_windows_junction_refuses_with_real_file_metadata(self):
+        snapshot = self.layout3()
+        junction = snapshot / "data/junction"
+        result = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(snapshot / "data/world")],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(0, result.returncode, result.stderr)
+        try:
+            with self.assertRaisesRegex(history.LegacyBackupError, "links and junctions"):
+                history.verify_snapshot(snapshot)
+        finally:
+            junction.rmdir()  # Remove only the junction, never its target tree.
 
 
 if __name__ == "__main__":

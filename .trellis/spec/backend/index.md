@@ -22,7 +22,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [frpc Scenes](./frpc-scenes.md) | Declarative optional frpc process composition | Active |
 | [Single-world Startup](./single-world-start.md) | Native primary-save selection and complete offline snapshots | Active |
 | [Instance Lifecycle](./instance-lifecycle.md) | Isolated instances, ownership, switch transactions and snapshot namespaces | Active; native admission pending |
-| [Deployment Backup](./deployment-backup.md) | Catalog2 shared policy, layout3 snapshots, migration and standalone history | Active; Windows/native acceptance pending |
+| [Deployment Backup](./deployment-backup.md) | Catalog2 policy, layout4 recovery, admission2 reports, tooling identity and standalone history | Active; native gameplay acceptance separate |
 | [Runtime Inventory](./runtime-inventory.md) | `runtime.lock.json`, read-only verification, installer contract | Active |
 | [Configuration Bundle](./config-bundle.md) | Tracking `server/` config as source, rendering secrets, apply contract | Active |
 
