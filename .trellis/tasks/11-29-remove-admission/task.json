@@ -15,7 +15,7 @@
   "branch": "fix/remove-admission",
   "base_branch": "main",
   "worktree_path": "D:\\Repositories\\minecraft-asp-server\\.tmp\\remove-admission",
-  "commit": null,
+  "commit": "77b9a267cb5023a874e91c69a74c77547d98d722",
   "pr_url": null,
   "subtasks": [],
   "children": [],
