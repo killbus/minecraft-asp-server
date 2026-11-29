@@ -65,7 +65,7 @@ The production `validate_semantics()` admission gate remains intact; the harness
 uses the shared private semantic reader only after its isolation checks.
 Both source and candidate require v2 before scratch writes. Candidate snapshots
 require a held canonical root lease and a separate labelled envelope, never
-production admission or layout4 evidence. Their tooling manifest identifies the
+production admission or layout5 evidence. Their tooling manifest identifies the
 executing checkout, which can differ from the candidate deployment root. They use the shared frozen policy and
 mirror outcomes, always copy fresh even when cold backups are disabled, never
 prune, and label keep/cold enable/interval as unapplied. Captured destinations
@@ -90,8 +90,9 @@ flags; raw apply/check/dry-run must explicitly supply matching settings. No
 missing declaration or settings falls back to environment/artifact input.
 Per-root launch evidence is checked even when no identity marker exists. Declared
 adoption is explicit and offline; it does not move data or render templates.
-Preparation may precede installed runtime/admission; startup and current backup
-retain their evidence gates. Explicit `--artifact --check|--dry-run` alone
+Preparation may precede installed runtime/admission. Startup retains affirmative
+admission; offline backup records admission status while requiring valid sources
+and installed runtime bytes. Explicit `--artifact --check|--dry-run` alone
 permits generic byte comparison; it makes no catalog consistency/admission claim
 and rejects reserved entry inputs. See config-bundle for source capture details.
 An old implicit legacy marker can be rebound only to its exact same-root
@@ -108,6 +109,16 @@ transition-time input cannot reach the next instance. Stop timeouts retain
 ownership and never force-kill. Windows owner crash containment is a distinct
 exception and may lose unsaved data.
 POSIX SIGHUP requests the same graceful stop as SIGINT/SIGTERM.
+
+Windows state publication uses MoveFileExW REPLACE_EXISTING | WRITE_THROUGH.
+Ordinary state-file readers may temporarily deny replacement even when ownership
+and permissions are valid. The shared durable_replace helper retries only
+WinError 5/32 against the same staged bytes, with a one-second monotonic bound
+and sleep capped to the remaining time. Persistent denial and all other errors
+still fail. Do not fall back to non-atomic copy/delete or regenerate launch
+evidence during retry. Regression tests must hold a real destination read handle:
+release during the bound permits replacement; continued holding preserves the
+old target and staged source and returns an error.
 
 Switch reserves the target while retaining the original lease, checks target
 listeners against the outgoing process identity and validates outgoing snapshot
@@ -137,15 +148,15 @@ Outgoing generation snapshots retain captured source/tooling after disk changes;
 status/stop remain available. Updates require stopping the owner and child first.
 
 Current snapshots use `<base>/<instance>/<UTC timestamp>/` with namespace
-`OWNER.json` and a namespace lease. Layout4 separates `data/`, `provenance/`,
+`OWNER.json` and a namespace lease. Layout5 separates `data/`, `assets/`, `provenance/`,
 `snapshot.json`, `manifest.sha256` and completion-last `COMPLETE`; provenance
-records catalog2 policy and resolved bases, full deployment catalog, admission2
-report payloads, tooling manifest and recovery prerequisites. The outgoing generation's captured
+records catalog2 policy/bases, full deployment catalog, admission observation and
+safe report payloads, selected local pack inventory, tooling and recovery2. The outgoing generation's captured
 sources enter its snapshot. Manual snapshots are labelled `offline-observed`
 and capture one fresh coherent context. Namespace/snapshot files restrict
 access to the operator on POSIX and Windows. Retention/freshness count only
-verified owned layout4; old/unknown/foreign history stays untouched. Old flat,
-layout2 and layout3 verification belongs only to standalone `legacy_backup.py`.
+verified owned layout5; old/unknown/foreign history stays untouched. Old flat,
+layout2/layout3/layout4 verification belongs only to standalone `legacy_backup.py`.
 
 All manual routes share `dispatch_backup(context)`. A live owner receives
 authenticated IPC before any selected root lease. Failed/uncertain IPC refuses;
@@ -168,6 +179,14 @@ Scenes preflight before sidecars, forward selection, and leave entry services
 running during switch. Scene down authenticates stop and waits for owner-pane
 completion before teardown. Shutdown failure leaves sidecars/session intact.
 Catalog pack assets are outside instance roots and use immutable URLs.
+
+Interpreter selection and detached startup follow
+[python-entry-environment.md](python-entry-environment.md). Preserve sys.executable
+through a venv launcher; readiness binds the parent-selected owner UUID to the
+published actual process identity and authenticated status. IPC waits cannot
+outlive the remaining overall startup deadline. Explicit admission maintenance
+follows [admission-publication.md](admission-publication.md); it does not change
+the runtime admission validator or launch a JVM.
 
 ## 4. Validation and errors
 

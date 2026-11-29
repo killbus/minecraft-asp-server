@@ -30,11 +30,9 @@ while [ "$#" -gt 0 ]; do
             ;;
     esac
 done
-if ! command -v python3 >/dev/null 2>&1; then
-    echo "[start] ERROR: python3 is required for lifecycle ownership" >&2
-    exit 2
-fi
+. "$SCRIPT_DIR/python-env.sh"
+asp_python "$(cd "$SCRIPT_DIR/.." && pwd)" runtime
 ARGS=(run)
 if [ -n "$INSTANCE_NAME" ]; then ARGS+=("$INSTANCE_NAME"); fi
 if [ -n "$WORLD_NAME" ]; then ARGS+=("--world=$WORLD_NAME"); fi
-exec python3 -B "$SCRIPT_DIR/serverctl.py" "${ARGS[@]}"
+exec "$ASP_PYTHON" -B "$SCRIPT_DIR/serverctl.py" "${ARGS[@]}"

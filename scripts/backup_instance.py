@@ -8,7 +8,7 @@ import sys
 from backup_policy import reject_backup_environment
 from instance_context import (load_deployment, checked_path, read_json, validate_sources,
                               validate_policy_binding)
-from instance_guard import declared_context, identity_for
+from instance_guard import declared_context, registered_context, identity_for
 from instance_inspect import assert_no_foreign_game
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, root_lease_path,
                               deployment_lease_path, ensure_previous_exited, alive)
@@ -28,7 +28,9 @@ def _fresh_manual_context(context):
             current.entry != context.entry or current.timeouts != context.timeouts or
             current.protected_paths != context.protected_paths or current.catalog_layout != context.catalog_layout):
         raise VerificationError("instance declaration changed; restart the owner before manual backup")
-    registered = declared_context(current.data_dir, current.repository)
+    registered = registered_context(current.data_dir)
+    if registered is None:
+        raise VerificationError("manual backup requires an instance adopted offline with serverctl adopt")
     if identity_for(registered) != identity_for(current):
         raise VerificationError("instance registration changed during backup")
     from select_resource_pack import read_properties

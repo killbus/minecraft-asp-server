@@ -21,7 +21,8 @@ class SingleWorldScriptsTests(unittest.TestCase):
         self.scripts = self.root / "scripts"
         shutil.copytree(ROOT / "scripts", self.scripts, ignore=shutil.ignore_patterns("__pycache__"))
         self.log = self.root / "calls.jsonl"
-        self.environment = dict(os.environ, CONTROL_LOG=str(self.log))
+        self.environment = dict(os.environ, CONTROL_LOG=str(self.log), ASP_PYTHON=sys.executable)
+        shutil.copyfile(ROOT / "requirements.txt", self.root / "requirements.txt")
         for name in ("KEEP", "BACKUP_REQUIRE_ALL", "BACKUP_MIN_INTERVAL", "ASP_SKIP_BACKUP",
                      "ALLOW_ONLINE", "SETTINGS_DIR", "BACKUP_ROOT", "BACKUP_TARGETS"):
             self.environment.pop(name, None)

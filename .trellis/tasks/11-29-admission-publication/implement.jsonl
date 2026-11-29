@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Exact runtime admission and isolated native harness boundaries"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Report capture, private source retention and current publication recipe invariants"}
+{"file":".trellis/spec/backend/config-bundle.md","reason":"Capture/recheck guarded target source inputs"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/admission-backup.md","reason":"Candidate correspondence, digest review and atomic rollback evidence"}

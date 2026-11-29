@@ -25,10 +25,11 @@ from backup_policy import (BackupPolicy, decode_backup_policy, policy_document,
 from instance_context import checked_path, overlaps
 from instance_private import private_directory, protect
 from instance_process import Lease, ProcessSafetyError, atomic_json
-from verify_runtime import (VerificationError, fingerprint, read_lock, relative_path,
+from verify_runtime import (VerificationError, read_lock, relative_path,
                             unique_json_object, verify)
 from backup_recovery import (SOURCE_NAMES, decode_json, recovery_document, settings_document,
                              validate_provenance)
+from admission_evidence import read_regular_bytes
 
 
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*")
@@ -39,6 +40,7 @@ ROOT_FILES = (
     "spigot.yml", "commands.yml", "permissions.yml", "server-icon.png",
 )
 REQUIRED_SOURCES = SOURCE_NAMES - {"catalog.json"}
+OPTIONAL_SOURCES = frozenset(("admission.json",))
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,7 @@ class CapturedProvenance:
     argv: tuple[str, ...]
     implementation_revision: str
     files: tuple[tuple[str, bytes], ...]
+    packs: object | None = None
 
     @property
     def source(self):
@@ -107,11 +110,35 @@ def _read_json(path):
     return value
 
 
-def _read_file(path):
-    path = checked_path(path, directory=False)
-    if not stat.S_ISREG(path.stat().st_mode) or path.stat().st_nlink != 1:
-        raise VerificationError(f"snapshot source must be a regular file: {path}")
-    return path.read_bytes()
+def _read_file(path, *, limit=None):
+    return read_regular_bytes(path, limit=limit, label="snapshot source")
+
+
+def _read_provenance(snapshot, sources):
+    from admission_evidence import REPORT_LIMIT, TOTAL_REPORT_LIMIT
+    from admission_observation import RECORD_LIMIT
+    files, report_size = {}, 0
+    for name in sources:
+        limit = RECORD_LIMIT if name == "admission.json" else REPORT_LIMIT if name.startswith("evidence/") else None
+        payload = _read_file(snapshot / "provenance" / name, limit=limit)
+        if name.startswith("evidence/"):
+            report_size += len(payload)
+            if report_size > TOTAL_REPORT_LIMIT:
+                raise VerificationError("archived admission reports exceed total byte limit")
+        files[name] = payload
+    return files
+
+
+def fingerprint(path):
+    from resource_pack_assets import open_regular, stream_hash
+    with open_regular(path) as (stream, _):
+        return stream_hash(stream)[1]
+
+
+def _native_properties(server):
+    from admission_observation import read_optional_regular
+    payload = read_optional_regular(server / "server.properties", limit=None, label="native properties")
+    return b"" if payload is None else payload
 
 
 def _relative(name):
@@ -136,7 +163,8 @@ def _identities(deployment_id, instance_id):
 
 def capture_provenance(*, sources: Mapping[str, Path | bytes], generation: str | None,
                        effective_save: str, argv: Sequence[str], implementation_revision: str,
-                       catalog_mapping: Mapping, offline_verifier: Callable | None = None):
+                       catalog_mapping: Mapping, offline_verifier: Callable | None = None,
+                       packs=None, native_properties=b""):
     """Freeze approved sources. Offline observations require an installed-lock check.
 
     ``sources`` names are relative to provenance/ and include complete recovery
@@ -164,16 +192,16 @@ def capture_provenance(*, sources: Mapping[str, Path | bytes], generation: str |
     captured, names = [], set()
     for name, source in sorted(sources.items()):
         _relative(name)
-        if name not in REQUIRED_SOURCES and not name.startswith(("config/", "evidence/")):
+        if name not in REQUIRED_SOURCES | OPTIONAL_SOURCES and not name.startswith(("config/", "evidence/")):
             raise VerificationError(f"unexpected provenance source: {name}")
         if name.casefold() in names:
             raise VerificationError(f"aliased provenance source: {name}")
         names.add(name.casefold())
         captured.append((name, bytes(source) if isinstance(source, bytes) else _read_file(source)))
     captured.append(("catalog.json", _json_bytes(dict(catalog_mapping))))
-    validate_provenance(dict(captured), implementation_revision)
+    validate_provenance(dict(captured), implementation_revision, native_properties=native_properties, generation=generation)
     return CapturedProvenance(generation, effective_save, tuple(argv), implementation_revision,
-                              tuple(captured))
+                              tuple(captured), packs)
 
 
 def _validate_catalog_mapping(catalog_mapping):
@@ -206,9 +234,9 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
     """Capture a resolved context before launch, or verify an offline observation."""
     if context.catalog_path is None:
         raise VerificationError("catalog provenance requires an explicitly adopted instance")
-    from instance_context import (validate_sources, validate_profile_bundle, validate_admission,
-                                  recheck_admission, freeze)
-    from admission_evidence import evidence_payload_name
+    from instance_context import validate_sources, validate_profile_bundle, validate_admission, freeze
+    from admission_observation import observe_admission, recheck_admission_observation
+    from resource_pack_assets import capture_assets, recheck_assets
     from tooling_provenance import capture_tooling, validate_tooling_current
     tooling = tooling if tooling is not None else capture_tooling(context.repository)
     validate_tooling_current(context.repository, tooling)
@@ -216,13 +244,12 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
     implementation_revision = tooling.revision
     validate_sources(context)
     validate_profile_bundle(context)
-    admission = validate_admission(context)
-    sources = {"profile.json": context.profile_bytes, "admission.json": admission.payload,
+    if generation is not None:
+        validate_admission(context)
+    sources = {"profile.json": context.profile_path if context.profile_path is not None else context.profile_bytes,
                "runtime.lock.json": context.runtime_lock_path,
                "config.lock.json": context.config_lock_path, "settings.json": context.settings_path,
                "deployment.json": context.catalog_path, "tooling.json": _json_bytes(tooling.document())}
-    for report in admission.evidence.values():
-        sources[evidence_payload_name(report["path"], report["sha256"])] = admission.reports[report["path"]]
     config = checked_path(context.config_dir)
     validate_tree(config)
     for directory, _, filenames in os.walk(config, onerror=_raise):
@@ -233,12 +260,19 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
     source_paths = {name: value for name, value in sources.items() if not isinstance(value, bytes)}
     sources = {name: value if isinstance(value, bytes) else _read_file(value)
                for name, value in sources.items()}
+    if sources["profile.json"] != context.profile_bytes:
+        raise VerificationError("profile descriptor changed during capture")
+    admission = observe_admission(context, sources)
+    sources.update(admission.source_files())
     deployment = decode_json(sources["deployment.json"], "deployment catalog")
     if (freeze({name: value for name, value in deployment.items() if name != "backup"}) != context.catalog_layout
             or freeze(settings_document(sources["settings.json"])) != context.settings_document):
         raise VerificationError("captured deployment/settings differs from selected context")
+    native_properties = _native_properties(context.data_dir)
+    packs = capture_assets(context.repository, settings_document(sources["settings.json"]), native_properties)
+    sources["packs.json"] = _json_bytes(packs.document)
     sources["recovery.json"] = _json_bytes(recovery_document(context, sources["config.lock.json"],
-                                                            sources["settings.json"]))
+                                                            sources["settings.json"], packs.document))
 
     def installed():
         results = verify(read_lock(context.runtime_lock_path), context.data_dir)
@@ -257,10 +291,11 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
                                    "signalling_target": str(context.entry.signalling_target),
                                    "media_target": str(context.entry.media_target),
                                    "geyser_advertise_address": context.entry.geyser_advertise_address}},
-        offline_verifier=installed if generation is None else None)
+        offline_verifier=installed if generation is None else None, packs=packs, native_properties=native_properties)
     validate_sources(context)
     validate_profile_bundle(context)
-    recheck_admission(context, admission)
+    recheck_admission_observation(context, admission)
+    recheck_assets(packs)
     validate_tooling_current(context.repository, tooling)
     validate_tree(config)
     current_config_names = {f"config/{(Path(directory) / name).relative_to(config).as_posix()}"
@@ -277,7 +312,7 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
 def snapshot_request(context, provenance, *, operation="manual", source_check=None):
     """Project an already resolved catalog context; inputs are BASE destinations."""
     if context.catalog_path is None:
-        raise VerificationError("snapshot v4 requires an explicitly adopted catalog instance")
+        raise VerificationError("snapshot v5 requires an explicitly adopted catalog instance")
     if context.world is not None and context.world != provenance.effective_save:
         raise VerificationError("snapshot effective save does not match the selected context")
     return SnapshotRequest(context.deployment_id, context.instance_id, context.data_dir,
@@ -340,7 +375,16 @@ def validate_request(request):
         names.add(name.casefold())
     if not REQUIRED_SOURCES | {"catalog.json"} <= names:
         raise VerificationError("snapshot requires complete captured provenance")
-    validate_provenance(dict(request.provenance.files), request.provenance.implementation_revision)
+    native_properties = _native_properties(server)
+    validate_provenance(dict(request.provenance.files), request.provenance.implementation_revision,
+                        native_properties=native_properties, generation=request.provenance.generation)
+    if request.provenance.packs is not None:
+        from resource_pack_assets import recheck_assets
+        if request.provenance.packs.document != decode_json(dict(request.provenance.files)["packs.json"], "packs"):
+            raise VerificationError("frozen pack inventory differs from captured provenance")
+        recheck_assets(request.provenance.packs)
+    elif decode_json(dict(request.provenance.files)["packs.json"], "packs")["assets"]:
+        raise VerificationError("local pack payloads require a frozen source inventory")
     binding = decode_json(dict(request.provenance.files)["recovery.json"], "recovery")["binding"]
     path_type = PureWindowsPath if binding["path_flavor"] == "windows" else PurePosixPath
     if path_type(binding["data_dir"]) != path_type(str(server)):
@@ -458,7 +502,7 @@ def _write_new(path, payload):
 
 def _metadata(request, stamp):
     provenance = request.provenance
-    return {"layout_version": 4, "deployment_id": request.deployment_id,
+    return {"layout_version": 5, "deployment_id": request.deployment_id,
             "instance_id": request.instance_id, "effective_save": provenance.effective_save,
             "generation": provenance.generation, "provenance_source": provenance.source,
             "implementation_revision": provenance.implementation_revision, "created_at": stamp,
@@ -478,8 +522,8 @@ def _payload_files(snapshot):
             if relative.casefold() in aliases:
                 raise VerificationError("snapshot contains aliased paths")
             aliases.add(relative.casefold())
-            if (relative not in {"data", "provenance", "snapshot.json", "manifest.sha256", "COMPLETE"}
-                    and not relative.startswith(("data/", "provenance/"))):
+            if (relative not in {"data", "provenance", "assets", "snapshot.json", "manifest.sha256", "COMPLETE"}
+                    and not relative.startswith(("data/", "provenance/", "assets/"))):
                 raise VerificationError("snapshot has an unexpected envelope path")
             if name in subdirectories and relative in {"snapshot.json", "manifest.sha256", "COMPLETE"}:
                 raise VerificationError("snapshot envelope metadata must be files")
@@ -501,8 +545,8 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_c
         if _read_file(snapshot / "COMPLETE") != b"":
             raise VerificationError("snapshot COMPLETE marker must be empty")
     metadata = _read_json(snapshot / "snapshot.json")
-    if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 4:
-        raise VerificationError("core verifies layout 4 only; use standalone legacy_backup.py for historical snapshots")
+    if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 5:
+        raise VerificationError("core verifies layout 5 only; use standalone legacy_backup.py for historical snapshots")
     if set(metadata) != {"layout_version", "deployment_id", "instance_id", "effective_save",
                         "generation", "provenance_source", "implementation_revision", "created_at",
                         "argv", "source_sha256"}:
@@ -521,7 +565,7 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_c
         raise VerificationError("snapshot generation is invalid")
     if metadata["provenance_source"] != ("offline-observed" if generation is None else "generation"):
         raise VerificationError("snapshot provenance observation does not match its generation")
-    for name in ("data", "provenance"):
+    for name in ("data", "provenance", "assets"):
         if not checked_path(snapshot / name).is_dir():
             raise VerificationError(f"snapshot requires its {name} directory")
     _identities(metadata.get("deployment_id"), metadata.get("instance_id"))
@@ -536,8 +580,8 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_c
             raise VerificationError("invalid snapshot hash manifest")
         digest, name = match.groups()
         _relative(name)
-        if name != "snapshot.json" and not name.startswith(("data/", "provenance/")):
-            raise VerificationError("snapshot payload must be inside data or provenance")
+        if name != "snapshot.json" and not name.startswith(("data/", "provenance/", "assets/")):
+            raise VerificationError("snapshot payload must be inside data, provenance or assets")
         if name in entries:
             raise VerificationError("duplicate snapshot manifest path")
         entries[name] = digest
@@ -552,20 +596,23 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_c
         raise VerificationError("snapshot lacks required source provenance")
     for name, digest in sources.items():
         _relative(name)
-        if name not in REQUIRED_SOURCES | {"catalog.json"} and not name.startswith(("config/", "evidence/")):
+        if name not in REQUIRED_SOURCES | OPTIONAL_SOURCES | {"catalog.json"} and not name.startswith(("config/", "evidence/")):
             raise VerificationError("unknown snapshot provenance source")
         if entries.get(f"provenance/{name}") != digest:
             raise VerificationError(f"snapshot provenance digest mismatch: {name}")
     if {name.removeprefix("provenance/") for name in entries if name.startswith("provenance/")} != set(sources):
         raise VerificationError("snapshot provenance source set differs from metadata")
-    source_payloads = {name: _read_file(snapshot / "provenance" / name) for name in sources}
+    source_payloads = _read_provenance(snapshot, sources)
     if any(hashlib.sha256(payload).hexdigest() != sources[name] for name, payload in source_payloads.items()):
         raise VerificationError("snapshot provenance changed during verification")
     mapping = decode_json(source_payloads["catalog.json"], "selected catalog")
     _validate_catalog_mapping(mapping)
     if any(mapping[name] != metadata[name] for name in ("deployment_id", "instance_id")):
         raise VerificationError("snapshot catalog provenance identity mismatch")
-    validate_provenance(source_payloads, metadata["implementation_revision"])
+    validate_provenance(source_payloads, metadata["implementation_revision"],
+                        native_properties=_native_properties(snapshot / "data"), generation=generation)
+    from resource_pack_assets import verify_pack_payloads
+    verify_pack_payloads(snapshot, decode_json(source_payloads["packs.json"], "packs"))
     expected_directories = {parent.as_posix() for name in sources
                             for parent in Path(name).parents if parent.as_posix() != "."}
     actual_directories = {(Path(directory) / name).relative_to(snapshot / "provenance").as_posix()
@@ -587,21 +634,31 @@ def _copy_target(request, namespace, stamp, files, directories):
         _write_new(snapshot / "snapshot.json", _json_bytes(_metadata(request, stamp)))
         private_directory(snapshot / "data")
         private_directory(snapshot / "provenance")
+        private_directory(snapshot / "assets")
         for relative in sorted(directories):
             (snapshot / "data" / relative).mkdir(parents=True, exist_ok=True, mode=0o700)
         for relative, source in sorted(files.items()):
             destination = snapshot / "data" / relative
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            expected = fingerprint(source)
-            checked_path(source, directory=False)
-            shutil.copyfile(source, destination)
-            protect(destination)
+            # Open and compare the same descriptor, so a replacement cannot make
+            # the copier follow a link or special file after source enumeration.
+            from resource_pack_assets import open_regular, stream_hash
+            with open_regular(source) as (stream, _), destination.open("xb") as output:
+                protect(destination)
+                _, expected, _ = stream_hash(stream, output)
+                output.flush()
+                os.fsync(output.fileno())
             if fingerprint(destination) != expected or fingerprint(source) != expected:
                 raise VerificationError(f"snapshot source changed or copy was incomplete: {source}")
         for relative, payload in request.provenance.files:
             destination = snapshot / "provenance" / str(_relative(relative))
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             _write_new(destination, payload)
+        if request.provenance.packs is not None:
+            from resource_pack_assets import copy_assets
+            copy_assets(request.provenance.packs, snapshot)
+        else:
+            private_directory(snapshot / "assets/packs")
         # Discover once again: a newly appearing save/file must not be missed.
         current_files, current_directories = _collect_data(checked_path(request.server_dir))
         if current_files != files or current_directories != directories:
@@ -657,7 +714,7 @@ def _owned_snapshots(namespace, request):
             # Malformed metadata is unidentified history, never a deletion candidate.
             _read_file(metadata_path)
             continue
-        if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 4:
+        if type(metadata.get("layout_version")) is not int or metadata["layout_version"] != 5:
             continue
         if (metadata.get("deployment_id") != request.deployment_id
                 or metadata.get("instance_id") != request.instance_id):
@@ -673,7 +730,7 @@ def _owned_snapshots(namespace, request):
 
 
 def create_snapshot(request, *, required=None, min_interval=None, keep=None, require_all=None):
-    """Copy independent mirrors and retain only verified owned layout4 snapshots.
+    """Copy independent mirrors and retain only verified owned layout5 snapshots.
 
     The caller must hold the selected instance root lease and prove its process
     exited. Switch operations always require a fresh copy; nonempty retired

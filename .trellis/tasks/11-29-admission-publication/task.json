@@ -1,0 +1,31 @@
+{
+  "id": "admission-publication",
+  "name": "admission-publication",
+  "title": "Make native admission review and publication executable",
+  "description": "Provide candidate generation, inspection and explicit guarded publication of admission2 from real reviewed native evidence.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "killbus",
+  "assignee": "killbus",
+  "createdAt": "2026-11-29",
+  "completedAt": null,
+  "branch": "feat/deployment-operation-boundaries",
+  "base_branch": "main",
+  "worktree_path": "D:\\Repositories\\minecraft-asp-server\\.tmp\\deployment-operation-boundaries",
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-29-deployment-operation-boundaries",
+  "relatedFiles": [],
+  "notes": "Final reviewed design approved explicitly by user on 2026-11-29. Implement children in order; parent owns integration. No production JVM startup authorized by this implementation approval.",
+  "meta": {
+    "implementation": "handed off; independent static review PASS after durable publication and restoration correction",
+    "windows_testing": "24 publication + 18 context + native harness24 (2 Linux skips) + focused shared-primitive9 PASS",
+    "linux_testing": "PASS: 45 modules, 678 unique tests, 666 executed passes, 12 Windows-only skips, all 27 Linux sentinels; see parent research/linux-validation.md",
+    "quality_gate": "PASS: independent final integration review, Linux complete and affected Windows fixes verified; no production gameplay/admission claim"
+  }
+}

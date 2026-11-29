@@ -1,0 +1,7 @@
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Independent archive/current-history and safety verification"}
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Runtime gate and frozen generation regression"}
+{"file":".trellis/spec/backend/frpc-scenes.md","reason":"Scene order and directory/prefix convergence"}
+{"file":".trellis/spec/backend/single-world-start.md","reason":"All-world pack policy and native fallback correctness"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Settings through capture and reconstruction"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/admission-backup.md","reason":"Adversarial missing/unsafe report and derived observation tests"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/resource-packs.md","reason":"Source-loss/membership/streaming/HTTP attack matrix"}

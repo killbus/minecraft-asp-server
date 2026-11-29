@@ -6,6 +6,7 @@ import msvcrt
 import os
 import subprocess
 import sys
+import time
 
 
 K = C.WinDLL("kernel32", use_last_error=True)
@@ -109,7 +110,16 @@ def lock(fd):
 
 
 def durable_replace(source, destination):
-    _check(MoveFileExW(str(source), str(destination), 0x1 | 0x8))
+    # Ordinary Windows readers do not share deletion: even a brief status read
+    # can deny replacement. Retry the same staged bytes, never regenerate them.
+    # A persistent denial still fails; no copy/delete or permission fallback.
+    deadline = time.monotonic() + 1.0
+    while not MoveFileExW(str(source), str(destination), 0x1 | 0x8):
+        error = C.get_last_error()
+        remaining = deadline - time.monotonic()
+        if error not in (5, 32) or remaining <= 0:
+            raise C.WinError(error)
+        time.sleep(min(0.01, remaining))
 
 
 def process_identity(pid):

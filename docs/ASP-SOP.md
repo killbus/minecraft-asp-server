@@ -7,6 +7,10 @@
 > Git does not contain a rollback runtime because `server/` is ignored.
 > Restore from an operator-owned complete snapshot when rollback is needed.
 
+Current scene commands use the persistent Python selection documented in
+[INSTANCE-SOP.md](INSTANCE-SOP.md#requirements-and-files). Prepare `.venv` or set
+the ignored `settings/python.path` once; routine scene startup needs no activation.
+
 How to take an ASP server from scratch to production-ready.
 Target: ASP 26.2 (Minecraft 26.2). Last updated: 2026-11-14.
 
@@ -1426,17 +1430,17 @@ that backend serves.
 
 `--serve-packs` declares that the backend is this entry's own and removes
 that second statement. The endpoint is `127.0.0.1:8000` (`--packs-port`
-moves the port), the prefix is the served directory's name - `server/packs`
-is `/packs/` - and the entry starts `scripts/serve-packs.sh` in a `packs`
-window with exactly those two values on its command line. Nothing in that
-mode reads `PACK_PORT` or `MUX_PACKS_PREFIX` to get them: a value with one writer and
-two readers cannot disagree with itself, but two independent readers of a
-host-level environment variable can, and the failure looks like a working
-mux plus a 503.
+moves the port), and the prefix is fixed `/packs/`. The entry starts
+`scripts/serve-packs.sh` in a `packs` window serving deployment `public/packs/`.
+An owned directory/prefix override can only assert those values; a conflicting
+value refuses before sidecars. Instance settings asset references identify the
+local bytes protected by snapshots.
 
-Either form serves `server/packs/`, because the mux forwards the request path
-unchanged; without the mapping the backend would look for
-`server/packs/packs/<file>`. Set `PACK_URL` in host settings to the public address:
+The mux forwards the request path unchanged. Owned serving strips `/packs/`
+and opens the corresponding checked ZIP in `public/packs/`; an external backend
+owns its own mapping. For legacy native configuration, set `PACK_URL` in host
+settings to the public address. For local backup coverage use resource_packs
+with url, sha1 and asset as described in INSTANCE-SOP:
 
 ```json
 "PACK_URL": "https://<public-host>:<port>/packs/pack-a.zip"

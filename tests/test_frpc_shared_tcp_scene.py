@@ -42,7 +42,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         self.runtime = self.directory / "runtime"
         scenes = install_scene_fixture(self.runtime)
         self.scene = scenes / "frpc-shared-tcp.sh"
-        (self.runtime / "server" / "packs").mkdir(parents=True)
+        (self.runtime / "public" / "packs").mkdir(parents=True)
         self.configs = self.directory / "configs"
         self.configs.mkdir()
         (self.configs / "frpc.toml").write_text("serverAddr = 'example.org'\n", encoding="utf-8")
@@ -450,9 +450,19 @@ class SharedTcpSceneTests(unittest.TestCase):
         self.assertIn("--bind '127.0.0.1'", output)
         self.assertIn("--port 8000", output)
         self.assertIn("--prefix /packs/", output)
+        self.assertIn("/public/packs", output)
         # The pack server is part of the entry, so it starts before the Java
         # server, the same way the sidecars and the mux do.
         self.assertLess(output.index("-n packs"), output.index("bash scripts/start.sh"))
+
+    def test_owned_pack_directory_override_is_only_an_equality_assertion(self):
+        output = self.run_scene("--dry-run", "--serve-packs", env={"MUX_PACKS_DIR": "public/./packs"})
+        self.assertEqual(0, output.returncode, output.stderr)
+        for environment in ({"MUX_PACKS_DIR": "server"}, {"MUX_PACKS_PREFIX": "/alternate/"}):
+            output = self.run_scene("--dry-run", "--serve-packs", env=environment)
+            self.assertEqual(2, output.returncode, output.stderr)
+            self.assertNotIn("new-session", output.stdout)
+            self.assertIn("MUX_PACKS_", output.stderr)
 
     def test_serve_packs_takes_the_port_from_the_command_line(self):
         config = self.config("--serve-packs", "--packs-port", "9100")
@@ -805,7 +815,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         self.executable(stubs, "haproxy", "#!/bin/sh\nexit 0\n")
         scenes = self.directory / "a" / "b" / "scenes"
         install_scene_fixture(scenes.parents[1], scene_directory=scenes)
-        (self.directory / "a" / "packs").mkdir()
+        (self.directory / "a" / "public" / "packs").mkdir(parents=True)
         script = scenes / "frpc-shared-tcp.sh"
         frpc = scenes / "frpc.sh"
         frpc.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
@@ -814,7 +824,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         environment.update({
             "PATH": os.pathsep.join([stubs.as_posix(), environment["PATH"]]),
             "HAPROXY": (stubs / "haproxy").as_posix(),
-            "MUX_PACKS_DIR": "packs",
+            "MUX_PACKS_DIR": "public/packs",
             "MUX_PACKS_STATE": "state",
             "MUX_READY_TIMEOUT": "3",
         })

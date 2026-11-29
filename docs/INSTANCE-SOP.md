@@ -14,21 +14,56 @@ readiness checks remain outstanding. Do not create an admission record from
 unit-test results. Every server requires catalog v2, including the existing
 `server/` root adapter. No-catalog operation must migrate; there is no admission
 fallback. Offline configuration preparation/adoption remains possible before
-admission, but startup and current backup retain their evidence requirements.
+admission. Startup retains its affirmative admission gate; offline backup records
+admission status and requires valid sources, matching installed runtime and proven
+owner/child exit. Backup success does not grant permission to start.
 
 ## Requirements and files
 
-Use Python 3.11+ on Linux or supported Windows 10/11 and install the pinned YAML
-reader into the interpreter used by the launchers:
+Use Python 3.11+ on Linux or supported Windows 10/11. Prepare the deployment
+environment once with a suitable installed Python:
 
 ```sh
-python -m pip install -r requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-Linux shell entrypoints use `python3`; Windows CMD entrypoints use `python`.
-Activate the intended environment before launching. Process ownership supports
-Linux and Windows; macOS refuses safely. Java is selected per instance and must
-match its admitted major. The root baseline is Paper 26.2 build 135 and Java 25.
+On Windows CMD:
+
+```bat
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Launchers select a present `ASP_PYTHON`, otherwise `settings/python.path` if it
+exists, otherwise the deployment `.venv` executable shown above. They refuse an
+invalid selection rather than searching PATH, and never install dependencies.
+No activation is required. To reuse an existing external venv, write its absolute
+Python executable path once into the ignored `settings/python.path`, as plain
+UTF-8 without BOM, with at most one final newline. For example on Linux:
+
+```sh
+printf '%s\n' '/absolute/existing/venv/bin/python' > settings/python.path
+```
+
+Review an existing pointer before replacing it. Do not put shell commands, quotes
+or environment-variable expressions in that file. An explicit `ASP_PYTHON` is a
+literal absolute executable path too; an empty value is an error. Use `unset
+ASP_PYTHON` to return to pointer/default selection in Bash. Python and dependencies
+are external recovery prerequisites; the pointer does not package an environment.
+
+Commands below written as `python -B scripts/...` mean an explicit invocation
+using that same prepared interpreter: substitute `.venv/bin/python`,
+`.venv\Scripts\python.exe`, or the external executable path. Direct `.py` calls
+use the interpreter you invoke. Wrappers, nested scenes, tmux panes and detached
+owners preserve the selected environment. `status`/`stop` need Python but no YAML;
+runtime operations require the pinned YAML reader. Genuine serverless scene
+operations remain independent of Python. If a live owner needs stopping and Python
+is unavailable, scene teardown refuses before removing its sidecars.
+
+Process ownership supports Linux and Windows; macOS refuses safely. Java is
+selected per instance and must match its admitted major. The root baseline is
+Paper 26.2 build 135 and Java 25.
 
 The layout separates reviewed profile inputs from mutable state. Actual
 `profiles/<profile>/` bundles, like host settings, are deployment-local and
@@ -44,6 +79,9 @@ profiles/<profile>/config/              complete template bundle
 profiles/<profile>/admission.json       reviewed native evidence and source digests
 settings/instances.json                 ignored v2 catalog and shared backup policy
 settings/<instance>.json                ignored host settings for that instance
+settings/python.path                    optional ignored external Python pointer
+.venv/                                  optional ignored deployment Python environment
+public/packs/                           ignored immutable shared resource-pack ZIPs
 instances/<instance>/                   ignored complete runtime and mutable state
 server/                                existing legacy data, adopted in place
 var/instance-control/                   private owner state and local IPC credentials
@@ -100,19 +138,22 @@ unverified build, compatibility claim or automatic data conversion is supplied.
    comes from `level-name`. Explicit `--world` always requires that marker.
    Copies diverge after play; switching back neither downgrades nor merges saves.
 6. Collect and review native acceptance for each exact profile/platform using an
-   isolated test deployment and copied saves. Add the digest-bound admission only
-   when that evidence exists. No production skip-admission switch exists.
+   isolated test deployment and copied saves. Retain the platform-labelled native
+   observations and reviewed originals for the publication procedure below.
 7. Bind the selected instance identity explicitly while offline:
 
    ```sh
    python -B scripts/serverctl.py adopt legacy
    python -B scripts/serverctl.py list
-   python -B scripts/serverctl.py --check run legacy
    ```
 
    `adopt` writes only the private identity binding. It does not move data or
    bypass startup admission. It can convert this checkout's implicit legacy
    identity to the declared catalog UUID; another deployment's identity refuses.
+8. [Prepare and publish the reviewed admission](#prepare-and-publish-reviewed-admission)
+   for the registered instance. Then run `python -B scripts/serverctl.py --check
+   run legacy` (substitute the actual instance). No production skip-admission
+   switch exists, and publication itself starts no server.
 
 IDs are lowercase `[a-z0-9][a-z0-9_-]*` and exclude Windows device names. Paths
 resolve from the deployment root, not caller cwd. Links/junctions, Windows path
@@ -159,15 +200,16 @@ Arbitrary JSON/control corruption requires existing console/process recovery.
 
 Existing native saves are not moved. Old flat snapshots remain at their old
 base/timestamps; managed histories retain namespaces and OWNER identity. New
-core creates layout4 only. No automatic format conversion, historical cleanup,
+core creates layout5 only. No automatic format conversion, historical cleanup,
 restore, save upgrade/downgrade or admission creation occurs.
 
 Rollback requires stop and coordinated code/configuration restore. After an
 implicit root has been adopted, do not delete/restore markers or control trees
 to force implicit operation. The prior release can use an explicit v1 root
 adapter with the adopted identity and its admission requirements; any other
-identity rollback needs separate offline review. Old core cannot read layout4;
-leave those archives intact and retain the matching verifier.
+identity rollback needs separate offline review. Old core cannot read layout5;
+leave those archives intact and retain the matching verifier. Layout4 is now
+verified by the standalone historical tool, without rewriting its evidence.
 
 ## Migrate entry inputs
 
@@ -180,8 +222,9 @@ options remain profile-owned; an incompatible bind refuses before application.
 
 1. Stop the owner and take/verify any required backup using the prior matching
    code, settings, templates/locks and admission. Preserve those sources and
-   native files before upgrading: the new config-lock invalidates old admission,
-   and current backup itself requires valid admission.
+   native files before upgrading: the new config-lock invalidates old admission.
+   Current layout5 can preserve that stale record offline when source/runtime
+   prerequisites remain valid; older releases may still require valid admission.
 2. Update code and every affected profile's complete templates/lock. Keep
    catalog2, deployment/instance identities, paths and backup policy. Remove the
    four reserved names from every instance settings file, CLI snippets and
@@ -435,11 +478,87 @@ fresh (including cold observation), apply primary/optional/required mirror
 outcomes, and never prune candidate history. Observations label keep and cold
 enable/interval as declared but unapplied; production tests cover those rules.
 
-`<control_dir>/native-observations.json` records local lifecycle observations.
+`<control_dir>/native-observations.json` records local lifecycle observations,
+schema version 1 and the actual collecting platform (`linux` or `windows`).
 It leaves client login, save/identity, packs, real IP, reconnect and sidecar
 lifetime pending. Review those observations together with actual native client
-evidence before producing admission through the schema in `profiles/README.md`.
+evidence before preparing the reviewed publication bundle below.
 Helper-process tests of this harness do not establish native compatibility.
+
+## Prepare and publish reviewed admission
+
+This procedure needs real reviewed evidence for the ten categories in
+[profiles/README.md](../profiles/README.md). Every claimed platform needs its own
+versioned native observation and reviewed report mapping. A Linux observation
+cannot support a Windows claim. Native descriptor, runtime-lock and config-lock
+digests must match the exact target; the reviewer explains temporary native-test
+settings/entry differences and judges the gameplay claims. Pending manual harness
+checks remain pending. Software verifies correspondence and integrity, not report
+authorship or gameplay truth.
+The native record must include successful RUNNING readiness for the final candidate's
+deployment, instance and generation, and finish RUNNING or STOPPED without a recorded
+failure. An earlier successful run of a different candidate does not satisfy this.
+
+1. Stop the target deployment and retain the native observation and reviewed
+   original reports in private storage. Copy the reviewed reports into unique
+   filenames under the target profile's ignored `evidence/` directory, outside
+   locked templates and protected instance/settings/control/public paths. Verify
+   exact copy hashes. These files must exist before preparation; publication
+   will install only `admission.json`.
+2. Write a private review-input JSON file. Its exact top-level keys are
+   `schema_version` (1), `instance_id`, `evidence`, `platforms` and
+   `reviewer_statement`. `evidence` contains exactly `build`, `java`, `plugins`,
+   `save`, `java_login`, `bedrock_login`, `uuid`, `real_ip`, `packs`, `readiness`.
+   Each value is `{ "path": "profiles/<profile>/evidence/<report>.md",
+   "sha256": "<actual lowercase SHA256>" }`, pointing to the staged target copy.
+   `platforms` is a sorted unique array of objects with exactly `platform`,
+   `observation`, `reports`. `observation` uses the same path/hash pair with an
+   absolute local path to the reviewed native observation; `reports` repeats all
+   ten categories using absolute paths/hashes of reviewed originals. Each original
+   must equal its target copy. A combined report may cover multiple categories or
+   platforms if the reviewer establishes that coverage. Include a nonblank reviewer
+   statement explaining coverage and settings/entry differences (at most 16 KiB).
+3. Prepare a new private bundle outside active sources, instance data, control,
+   public packs and backup targets. For example, with operator-owned review
+   storage at `/private/admission-review/`:
+
+   ```sh
+   python -B scripts/admission.py prepare main \
+     --review-input /private/admission-review/input.json \
+     --output /private/admission-review/main-reviewed-bundle
+   ```
+
+   Preparation refuses an existing output. It retains exact sources, candidate,
+   staged reports, reviewed imports and original admission bytes or absence.
+   It prints sanitized coverage and the manifest SHA256; active admission stays
+   unchanged. Imports/reports are bounded and unsafe files refuse. The current
+   platform must be included among the reviewed platforms.
+4. Inspect the private candidate, reports, review input and manifest. Record the
+   exact manifest SHA256 after review. The digest covers source/report membership
+   and payload hashes. Keep the complete bundle private; it contains deployment
+   inputs and is the pre-write checkpoint. Do not edit it after review.
+5. Explicitly publish the reviewed digest:
+
+   ```sh
+   python -B scripts/admission.py publish main \
+     --bundle /private/admission-review/main-reviewed-bundle \
+     --reviewed-sha256 <reviewed-manifest-sha256>
+   python -B scripts/serverctl.py --check run main
+   ```
+
+Publication holds the existing deployment/root leases and proves registration and
+owner/child exit. Target sources, reports and original admission presence/bytes must
+still match. Native scratch paths can have disappeared because the bundle retains
+their reviewed bytes. Source drift requires new preparation and review; the command
+never refreshes hashes to make changed inputs pass. Post-write failure restores exact
+prior bytes or absence only while the active record is still its own candidate;
+an unrelated concurrent replacement is preserved and reported. Keep failed bundles
+for inspection. No reports, Java process or gameplay approval are created as a
+side effect. Host preflight and explicit startup remain separate operations.
+
+Existing schema1 admission still uses the separate historical migration procedure
+above. Missing real evidence keeps production stopped, even when backups or helper
+tests pass.
 
 ## Start, inspect, switch and stop
 
@@ -507,42 +626,73 @@ requests authenticated lifecycle stop and waits for the owner pane to finish
 before teardown. If shutdown fails, the session, mux and entry state remain.
 Serverless scenes and deferred server composition remain supported.
 
-Catalog pack serving requires an explicit shared asset directory outside every
-instance/source/control directory, for example `public-packs/`. Use immutable
-uniquely named ZIPs and matching SHA-1 URLs; do not overwrite bytes behind a URL
-used by another instance. Direct serving:
+### Shared public resource packs
+
+The Minecraft deployment owns `public/packs/`, ignored by Git and separate from
+instance/private/control data. Its URL prefix is fixed `/packs/`. Publish complete
+ZIPs while the lifecycle owner is stopped; the publisher copies without overwriting
+a different file at an existing name:
 
 ```sh
-scripts/serve-packs.sh --directory public-packs --bind 127.0.0.1 --port 8000
+python -B scripts/publish_pack.py /path/to/pack.zip
+python -B scripts/publish_pack.py /path/to/pack-a.zip --name pack-a.zip
 ```
 
-For shared scenes using `--serve-packs`, set `MUX_PACKS_DIR` to that directory.
-The old `server/packs` default is inside instance data and is refused for
-shared serving; explicitly choose the shared asset directory. Startup pack projection is private to its instance
-and always starts from canonical native properties.
+The default name is the content SHA-256 plus `.zip`. Explicit names preserve an
+existing URL during migration. The result supplies SHA-1/SHA-256 and a descriptor
+template; review its public host before putting it into instance settings:
+
+```json
+{"url":"https://bedrock.example.com:34003/packs/pack-a.zip","sha1":"<40 hex from publication>","asset":"pack-a.zip"}
+```
+
+`asset` means the file is locally owned and required for complete backup. Omit it
+for remote-only packs; backup records those as external and does not download them.
+Names are flat portable ZIP filenames, and local URLs must have exactly the matching
+`/packs/<asset>` path without query/fragment. Direct serving:
+
+```sh
+scripts/serve-packs.sh --bind 127.0.0.1 --port 8000
+```
+
+Shared scenes use `--serve-packs` with the same default root and prefix; no
+`MUX_PACKS_DIR` is needed. A differing owned directory or prefix refuses; an equal
+override is only an assertion. `--packs HOST:PORT` remains an external backend.
+GET/HEAD serve checked ZIP files only, without listings, traversal or links, including
+files replaced after service startup. Startup projection remains instance-private.
+
+To migrate existing instance packs, copy/publish exact bytes using the old filename,
+verify the existing URL path and SHA-1, then add asset to each applicable default/world
+slot. Retain the old copy until HTTP and recovery verification pass. Adding only
+asset with unchanged URL/SHA-1 does not require apply_config. A different old URL
+prefix requires an explicit URL/configuration transition; directory copying alone
+cannot preserve it. This command does not build packs or collect old versions.
 
 ## Snapshots and restoration
 
-Current layout4 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
+Current layout5 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
 `OWNER.json` and the namespace lease bind retention to deployment UUID and
 instance ID. An occupied unmarked namespace, another deployment's namespace or
 unsafe path refuses. Adoption creates a new `legacy/` namespace; historical flat
 snapshots are neither moved nor pruned automatically.
 
 ```text
-snapshot.json                         layout_version: 4
+snapshot.json                         layout_version: 5
 data/<runtime-relative native state>
 provenance/profile.json
-provenance/admission.json             schema_version: 2
+provenance/admission-observation.json recorded status and available evidence
+provenance/admission.json             exact original, only if present
 provenance/runtime.lock.json
 provenance/config.lock.json
 provenance/config/<locked templates>
 provenance/settings.json              exact unresolved settings
 provenance/catalog.json               selected resolved mapping
 provenance/deployment.json            exact complete catalog
-provenance/evidence/<sha256>.<suffix>  all referenced report bytes
+provenance/evidence/<sha256>.<suffix>  safely observed report bytes
+provenance/packs.json                 complete selected-instance pack inventory
+assets/packs/<sha256>.zip             deduplicated referenced local ZIPs
 provenance/tooling.json               external tools/dependencies identity
-provenance/recovery.json              scope, bindings and input requirements
+provenance/recovery.json              schema2 scope/bindings/input requirements
 manifest.sha256
 COMPLETE                             empty, published last
 ```
@@ -558,11 +708,13 @@ Verification checks their semantic relations as well as file hashes.
 The complete catalog preserves other declarations, default, control directory,
 timeouts and shared policy. Only the selected instance's data/profile/settings
 are backed up. Report bytes are deduplicated by SHA-256 and lowercase suffix;
-each admission path identifies the payload from which to recreate its report.
+the admission observation maps each report path to its actual payload or missing
+state, including stale expected hashes retained in the raw record.
 Local profiles do not need public Git tracking for capture.
 
 The archive does not embed the implementation checkout, Python, Java, runtime
-JARs, environment secrets, pack ZIPs or scene/frpc/HAProxy/TLS configuration.
+JARs, environment secrets or scene/frpc/HAProxy/TLS configuration. Local ZIPs
+explicitly referenced by asset are included; remote-only references remain external.
 `tooling.json` inventories exactly operational `.py`, `.sh` and `.cmd` files under
 `scripts/`, plus `requirements.txt`, with a digest for each and exact dependency
 text. A Git revision is a locator only: `git_match: matched` proves the observed
@@ -579,13 +731,18 @@ does not prove that no environment/CLI override was used. Explicit `env:NAME`
 references remain required even when a later CLI override masked them. Restoring
 native bytes and rerendering from declared inputs are separate operations.
 Catalog-generated entry and policy-managed PACK_URL do not appear as ambient
-inputs. Recover enabled pack ZIPs from the recorded URL/SHA-1 policy or a retained
-copy; disabled policy requires no pack. Root `packs/` and shared served packs are
-not copied. Legacy PACK_URL must be reconciled with recorded input/native state.
+inputs. Pack coverage includes the default and every named world in the selected
+instance policy. Referenced local bytes are streamed into assets/packs; unreferenced
+public files and other instances' packs are excluded. Remote-only and native-fallback
+URLs remain external requirements. The latter retain canonical URL/hash strings,
+including an omitted hash; backup does not infer local ownership from a URL.
 
-An unadmitted instance cannot yet produce a current core snapshot. During
-offline preparation, maintain a separately verified copy of its local profile,
-settings and native state; successful apply/check alone is not backup coverage.
+A safely stopped instance can produce a current snapshot without admission, or
+with safe invalid/stale admission. Verification reports that condition separately
+from archive integrity. Raw bytes remain exact; no record is repaired or granted.
+Valid selected sources, matching installed runtime and required local pack bytes
+remain prerequisites. Unsafe/unreadable evidence and capture drift refuse; this
+command is not arbitrary damaged-source salvage.
 When an incoming source update removes a formerly tracked profile, first save
 and verify that bundle outside the repository under deployment/root leases,
 then restore its exact bytes to the ignored path before releasing the leases.
@@ -593,8 +750,8 @@ See [profiles/README.md](../profiles/README.md#recovery-and-previously-tracked-p
 
 The first target is primary; mirrors are independently attempted. Optional
 failures warn; catalog require_all=true makes every copy required. Keep applies
-only to verified complete layout4 snapshots in that owned namespace, after a
-successful new copy. Flat/layout2/layout3 and unknown history is never counted/pruned and can make
+only to verified complete layout5 snapshots in that owned namespace, after a
+successful new copy. Flat/layout2/layout3/layout4 and unknown history is never counted/pruned and can make
 total directories exceed keep. It does not satisfy cold freshness. Removing a
 destination from policy never cleans it.
 
@@ -636,7 +793,8 @@ There is no automatic restore command. Restore is an explicit offline operation:
    Supply a compatible Python and the recorded dependency requirements, the profile's
    required Java major, and exact runtime artifacts from `runtime.lock.json`. Restore
    required environment secrets through the operator's existing secret source.
-   Independently recover packs and external entry services as required.
+   Independently recover remote-only packs and external entry services as required.
+   Configure the chosen Python environment before invoking recovered wrappers.
 4. Keep `provenance/deployment.json` untouched as historical evidence. For a same-root
    recovery, review every declaration and backup destination before restoring a
    working catalog. When other declared instances' sources are unavailable, derive
@@ -646,9 +804,10 @@ There is no automatic restore command. Restore is an explicit offline operation:
    The normal loader otherwise requires all declared profiles/settings. A derived
    catalog does not alter the archive or provide coverage for removed instances.
 5. Restore selected descriptor/locks/templates/settings from exact provenance bytes.
-   For each admission evidence object, recreate its reviewed repository-relative
-   `path` from `evidence/<sha256>.<lowercase original suffix>`; shared payloads can
-   restore several original report paths. Use the recorded recovery bindings to
+   Use admission-observation.json to reconstruct present reports from their actual
+   payloads and preserve missing states. Shared payloads can restore several paths.
+   Restore raw admission only if present, without rewriting stale hashes or creating
+   an absent record. Raw-only evidence does not claim complete supporting reports. Use the recorded recovery bindings to
    understand original locations, never as automatic write destinations. The root
    adapter has a synthesized descriptor and admission at
    `profiles/legacy-root/admission.json`; ordinary profiles use `profile.json` and
@@ -658,24 +817,29 @@ There is no automatic restore command. Restore is an explicit offline operation:
    `serverctl.py adopt ID` and identity/path review; an existing mismatched marker
    refuses and must not be deleted to force adoption. Never restore old PID/IPC/lease
    state, automatically rebind identity, or run two copies of one deployment identity.
-7. Validate the restored profile/admission and pinned runtime, then run selected
+7. Restore local packs from assets/packs using packs.json filename/hash mappings
+   into public/packs. A same-name different-content destination is a conflict, never
+   an overwrite. Preserve the snapshot and independently recover external slots.
+8. Validate the restored profile, recorded admission state and pinned runtime, then run selected
    `apply_config.py --instance ID --check`. If rerendering would differ, compare
    against archived native bytes and supply missing inputs before any explicit apply.
    Prior reports prove earlier acceptance, not a new platform/host. Complete the
    appropriate readiness, save/UUID, native Java/Bedrock and entry checks before
    reopening service. Fixture reconstruction does not satisfy native acceptance.
 
-Old flat/layout2/layout3 snapshots are checked separately:
+Old flat/layout2/layout3/layout4 snapshots are checked separately:
 
 ```sh
 python -B scripts/legacy_backup.py /path/to/old/snapshot --json
 ```
 
-For layout2/layout3, optional --deployment-id and --instance-id assert expected identity.
+For layout2/layout3/layout4, optional --deployment-id and --instance-id assert expected identity.
 Flat history has no deployment identity or retention provenance. The script is
 read-only, uses only standard-library modules and never creates locks, copies,
 prunes or restores files. It rejects corruption/incomplete or unsafe trees and
-unsupported formats, including current layout4. Core never calls it. Layout3
+unsupported formats, including current layout5. Core never calls it. Layout4
+retains its frozen source/admission2/report/catalog/tooling/recovery semantics;
+its packs were external and new asset syntax does not change that. Layout3
 checks the historical policy, timestamp and empty COMPLETE, while old settings
 and admission remain hashed captured bytes; it cannot establish the new recovery
 contract. Its missing full catalog/report bytes and tooling must be recovered

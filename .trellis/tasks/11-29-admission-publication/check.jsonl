@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"No fixture-to-admission or startup bypass"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Exact source/report and original-record transaction guarantees"}
+{"file":".trellis/spec/backend/config-bundle.md","reason":"Unresolved secrets and source drift boundary"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Native observations through reviewed bundle and formal preflight"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/admission-backup.md","reason":"Per-platform and failure-injection review requirements"}

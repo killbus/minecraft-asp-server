@@ -71,7 +71,7 @@ def decode_admission(payload):
             raise VerificationError("admission contains non-JSON number")
         document = json.loads(payload.decode("utf-8"), object_pairs_hook=unique_json_object,
                               parse_constant=refuse_constant)
-    except (ValueError, UnicodeError, VerificationError) as error:
+    except (ValueError, UnicodeError, VerificationError, RecursionError) as error:
         raise VerificationError("cannot decode admission JSON") from error
     return validate_admission_shape(document)
 
@@ -94,30 +94,37 @@ def evidence_payload_name(path, digest):
 
 def read_regular_bytes(path, *, limit=None, label="source"):
     """Read one safe file and detect replacement, links and growth around the read."""
+    def signature(item, *, bridge=False):
+        # Windows 3.14 fstat/Path.stat expose different ctime semantics.
+        creation = getattr(item, "st_birthtime_ns", item.st_ctime_ns) if os.name == "nt" else item.st_ctime_ns
+        mode = item.st_mode
+        if bridge and os.name == "nt":
+            # Path.stat infers executable bits from .cmd/.bat/.exe names;
+            # fstat has no filename. Compare those bits within each API,
+            # while retaining actual type/write/read bits across the APIs.
+            mode &= ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        return (item.st_dev, item.st_ino, mode, item.st_nlink, item.st_size,
+                item.st_mtime_ns, creation, getattr(item, "st_file_attributes", 0))
+
     try:
         path = checked_path(path, directory=False)
-        before = path.stat()
+        before = path.lstat()
         if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1:
             raise VerificationError(label + " must be a regular file without hard links")
         if limit is not None and before.st_size > limit:
             raise VerificationError(label + " exceeds the byte limit")
-        with path.open("rb") as stream:
+        flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+        with os.fdopen(os.open(path, flags), "rb") as stream:
             opened = os.fstat(stream.fileno())
+            checked_path(path, directory=False)
+            if (signature(opened, bridge=True) != signature(before, bridge=True)
+                    or signature(path.lstat()) != signature(before)):
+                raise VerificationError(label + " changed while opening")
             payload = stream.read() if limit is None else stream.read(limit + 1)
             after = os.fstat(stream.fileno())
         checked_path(path, directory=False)
-        current = path.stat()
-        def signature(item, *, bridge=False):
-            # Windows 3.14 fstat/Path.stat expose different ctime semantics.
-            creation = getattr(item, "st_birthtime_ns", item.st_ctime_ns) if os.name == "nt" else item.st_ctime_ns
-            mode = item.st_mode
-            if bridge and os.name == "nt":
-                # Path.stat infers executable bits from .cmd/.bat/.exe names;
-                # fstat has no filename. Compare those bits within each API,
-                # while retaining actual type/write/read bits across the APIs.
-                mode &= ~(stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-            return (item.st_dev, item.st_ino, mode, item.st_nlink, item.st_size,
-                    item.st_mtime_ns, creation, getattr(item, "st_file_attributes", 0))
+        current = path.lstat()
         if (signature(current) != signature(before) or signature(after) != signature(opened) or
                 signature(opened, bridge=True) != signature(before, bridge=True)):
             raise VerificationError(label + " changed during capture")

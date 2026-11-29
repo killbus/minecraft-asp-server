@@ -1,0 +1,28 @@
+{
+  "argv": [
+    "/removed/jdk/bin/java",
+    "-jar",
+    "paper-server.jar"
+  ],
+  "created_at": "20261128-101530-123456",
+  "deployment_id": "48d4bd9e-bb81-4904-865b-1c255cb26a28",
+  "effective_save": "world",
+  "generation": "frozen-layout4",
+  "implementation_revision": "sha256:c70e162262c9bc54399c589c32a50fff2521bd56c576a980aa8a61df40a33e7b",
+  "instance_id": "alpha",
+  "layout_version": 4,
+  "provenance_source": "generation",
+  "source_sha256": {
+    "admission.json": "13edcc95deb265386ef70e2c6aa9eb2bc4ff226951082a76488ccde9142f52cc",
+    "catalog.json": "9adb52dede48b9b20487de66cbb50d1d5249d400b640993285d93faed7186f00",
+    "config.lock.json": "a00467d523f194db2630cad054934953639b8cc1afd0a8d617d5ec2f5d70a7d9",
+    "config/server.properties": "e24c72db5415eebb512789036cf267f6b91070057e4cb7cb6b6c4bd4ec76980b",
+    "deployment.json": "312bd592dfd39a458b308963cb6a9a07b926a129a55fc49db8bd15c09dc04187",
+    "evidence/9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7.md": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7",
+    "profile.json": "44ef466eb64436b7bae3c05ed1f3af9f93572f3fd3388e4355b4681fe9cfe938",
+    "recovery.json": "235992f6e87efc1c0d0c34d38be01fb8013701ed06cd8d5a27e42ecfc762168f",
+    "runtime.lock.json": "f750a8c6780fafbd737aa2ff717b4abf2144c6f5a0e69620a85ad43ec30d0e96",
+    "settings.json": "f363e4ab501ad82cb02dc2452953537060ba72932270fb62e84df2e7072a8093",
+    "tooling.json": "dedbcd2c958d64312cbda296ca692f5057d13d3487b64526affa6c784eaaa6d0"
+  }
+}

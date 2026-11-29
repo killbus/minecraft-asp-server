@@ -13,6 +13,7 @@ configuration file lives.
 
 from pathlib import Path
 import os
+import sys
 import re
 import shutil
 import subprocess
@@ -142,7 +143,7 @@ class FrpcSceneSpawnTests(unittest.TestCase):
         result = self.up(SCENE, "--config", directory.as_posix(), "--no-attach")
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(["bash scripts/start.sh"], [
+        self.assertEqual([f"ASP_PYTHON='{sys.executable}' bash scripts/start.sh"], [
             command for command in self.commands() if not command.startswith("cd '")
         ])
 

@@ -5,6 +5,7 @@ var/instance-control/
 **/.instance-control/
 *.jar
 artifacts/
+/public/packs/
 
 # scratch
 .tmp/
@@ -25,3 +26,7 @@ settings/**/*.json
 # Python bytecode (tests import scripts/ as a namespace package)
 __pycache__/
 *.pyc
+
+# Deployment Python environment and optional external interpreter pointer
+/.venv/
+/settings/python.path

@@ -37,14 +37,15 @@ goto :parse_args
 echo [start] ERROR: usage: scripts\start.cmd [--instance ID] [--world NAME] [-pause] 1>&2
 exit /b 2
 :args_done
-where python >nul 2>nul
-if errorlevel 1 (
-    echo [start] ERROR: python is required for lifecycle ownership 1>&2
-    exit /b 2
-)
+pushd "%SCRIPT_DIR%" || exit /b 2
+set "ASP_PYTHON_MODE=runtime"
+call .\python-env.cmd
+set "PYTHON_RESULT=%errorlevel%"
+popd
+if not "%PYTHON_RESULT%"=="0" exit /b 2
 set "WORLD_ARGS="
 if defined WORLD_NAME set "WORLD_ARGS=--world=%WORLD_NAME%"
-python -B "%SCRIPT_DIR%serverctl.py" run %INSTANCE_NAME% %WORLD_ARGS%
+"%ASP_PYTHON%" -B "%SCRIPT_DIR%serverctl.py" run %INSTANCE_NAME% %WORLD_ARGS%
 set "EXITCODE=%errorlevel%"
 echo.
 echo [start] Server exited (code %EXITCODE%).

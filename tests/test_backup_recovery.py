@@ -1,4 +1,4 @@
-"""Layout4 source-loss reconstruction and semantic archive verification fixtures."""
+"""Layout5 source-loss reconstruction and semantic archive verification fixtures."""
 
 from dataclasses import replace
 import hashlib
@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import backup_recovery as recovery
 import instance_backup as backup
 from admission_evidence import EVIDENCE_CATEGORIES, evidence_payload_name
+from admission_observation import evaluate_observation
+from resource_pack_assets import derive_slots
 from backup_policy import decode_backup_policy
 from tooling_provenance import capture_tooling, validate_tooling_current
 from verify_runtime import VerificationError
@@ -85,7 +87,11 @@ def fixture(root):
     sources.update({"settings.json": settings.read_bytes(), "deployment.json": encoded(catalog),
                     "tooling.json": encoded(tooling.document()), "config/server.properties": template,
                     evidence_payload_name("native.md", recovery.digest(report)): report})
-    sources["recovery.json"] = encoded(recovery.recovery_document(context, sources["config.lock.json"], sources["settings.json"]))
+    packs = {"schema_version": 1, "slots": derive_slots(document, b""), "assets": []}
+    sources["packs.json"] = encoded(packs)
+    sources["admission-observation.json"] = encoded(evaluate_observation(sources["admission.json"],
+        {"profiles/paper/evidence/native.md": report}, sources, platform="windows" if os.name == "nt" else "linux"))
+    sources["recovery.json"] = encoded(recovery.recovery_document(context, sources["config.lock.json"], sources["settings.json"], packs))
     return sources, mapping, tooling
 
 
@@ -93,6 +99,18 @@ def recapture(sources, mapping, tooling):
     return backup.capture_provenance(sources=sources, generation="generation-a", effective_save="world",
                                      argv=("java", "-jar", "paper-server.jar"),
                                      implementation_revision=tooling.revision, catalog_mapping=mapping)
+
+
+def refresh_observation(files):
+    """An intentional fixture edit supplies a new truthful observation."""
+    from admission_observation import recognized_reports, _interpret
+    raw = files.get("admission.json")
+    document, _, _ = _interpret(raw)
+    reports = {}
+    for name, expected in recognized_reports(document).items():
+        reports[name] = files.get(evidence_payload_name(name, expected))
+    files["admission-observation.json"] = encoded(evaluate_observation(raw, reports, files,
+        platform="windows" if os.name == "nt" else "linux"))
 
 
 class BackupRecoveryTests(unittest.TestCase):
@@ -164,7 +182,7 @@ class BackupRecoveryTests(unittest.TestCase):
                            profile_descriptor=str(path / "profiles/paper/profile.json"),
                            admission=str(path / "profiles/paper/admission.json"),
                            settings=str(path.parent / "external/alpha.json"), data_dir=str(path / "instances/alpha"),
-                           control_dir=str(path / "control"))
+                           control_dir=str(path / "control"), pack_root=str(path / "public/packs"))
             mapping["backup_resolved_targets"] = [str(path.parent / "offline-disk/backups")]
             files.update({"deployment.json": encoded(deployment), "catalog.json": encoded(mapping), "recovery.json": encoded(document)})
             with self.subTest(flavor=flavor), patch.object(Path, "resolve", side_effect=AssertionError("must not resolve host paths")):
@@ -294,6 +312,7 @@ class BackupRecoveryTests(unittest.TestCase):
             item = next(iter(admission["evidence"].values()))
             payload = next(value for name, value in base.items() if name.startswith("evidence/"))
             files[evidence_payload_name(target, item["sha256"])] = payload
+            refresh_observation(files)
             with self.subTest(target=target), self.assertRaisesRegex(VerificationError, "protected"):
                 recovery.validate_provenance(files, self.tooling.revision)
 
@@ -308,6 +327,7 @@ class BackupRecoveryTests(unittest.TestCase):
             files = {name: value for name, value in base.items() if not name.startswith("evidence/")}
             files["admission.json"] = encoded(admission)
             files[evidence_payload_name(report_path, recovery.digest(payload))] = payload
+            refresh_observation(files)
             with self.subTest(target=target), self.assertRaisesRegex(VerificationError, "protected"):
                 recovery.validate_provenance(files, self.tooling.revision)
 
@@ -319,6 +339,7 @@ class BackupRecoveryTests(unittest.TestCase):
         admission = json.loads(files["admission.json"])
         admission["config_lock_sha256"] = recovery.digest(files["config.lock.json"])
         files["admission.json"] = encoded(admission)
+        refresh_observation(files)
         result = recovery.validate_provenance(files, self.tooling.revision)
         self.assertEqual("alpha", result["instance_id"])
         self.assertEqual(lock["files"][0]["sha256"],
@@ -329,6 +350,7 @@ class BackupRecoveryTests(unittest.TestCase):
         admission = json.loads(files["admission.json"])
         admission["evidence"]["java_login"]["path"] = "reports/another-copy.MD"
         files["admission.json"] = encoded(admission)
+        refresh_observation(files)
         result = recovery.validate_provenance(files, self.tooling.revision)
         self.assertEqual(1, result["report_payload_count"])
         request = backup.SnapshotRequest(DEPLOYMENT, "alpha", self.original / "instances/alpha",
@@ -379,12 +401,11 @@ class BackupRecoveryTests(unittest.TestCase):
         sources = self.documents()
         metadata = {"source_sha256": {name: recovery.digest(payload) for name, payload in sources.items()},
                     "implementation_revision": self.tooling.revision}
-        def changed(path):
-            name = path.relative_to(Path("unused") / "provenance").as_posix()
-            return sources[name] + b" " if name == "recovery.json" else sources[name]
+        def changed(snapshot, names):
+            return {name: sources[name] + b" " if name == "recovery.json" else sources[name] for name in names}
         output = io.StringIO()
         with patch.object(verify_backup, "verify_snapshot", return_value=metadata), \
-                patch.object(verify_backup, "_read_file", side_effect=changed), contextlib.redirect_stdout(output):
+                patch.object(verify_backup, "_read_provenance", side_effect=changed), contextlib.redirect_stdout(output):
             self.assertEqual(1, verify_backup.main(["unused", "--json"]))
         self.assertFalse(json.loads(output.getvalue())["verified"])
 

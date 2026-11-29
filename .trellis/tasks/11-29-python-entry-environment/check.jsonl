@@ -1,0 +1,5 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Ensure generation handoff retains actual owner identity/lease gates"}
+{"file":".trellis/spec/backend/frpc-scenes.md","reason":"Real stale-tmux environment and teardown regression"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"No uncaptured operational helper or hidden environment dependency"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"One interpreter through every synchronous/background process boundary"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/python-entry.md","reason":"Native venv and control/serverless test cases and limits"}

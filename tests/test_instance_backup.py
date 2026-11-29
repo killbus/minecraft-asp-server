@@ -121,7 +121,7 @@ class InstanceBackupTests(unittest.TestCase):
             self.write(self.server / name, content)
         snapshot = self.run_backup().paths[0]
         metadata = backup.verify_snapshot(snapshot, deployment_id=DEPLOYMENT, instance_id="alpha")
-        self.assertEqual(4, metadata["layout_version"])
+        self.assertEqual(5, metadata["layout_version"])
         self.assertEqual(b"save named provenance", (snapshot / "data/provenance/level.dat").read_bytes())
         self.assertEqual(b"nonregenerable database", (snapshot / "data/plugins/Other/cache/state.db").read_bytes())
         self.assertEqual(b"identity key", (snapshot / "data/plugins/floodgate/key.pem").read_bytes())
@@ -260,11 +260,14 @@ class InstanceBackupTests(unittest.TestCase):
 
     def test_copy_corruption_removes_partial_and_never_prunes_previous_complete(self):
         old = self.run_backup().paths[0]
+        from resource_pack_assets import stream_hash
 
-        def corrupt(source, destination):
-            Path(destination).write_bytes(b"incomplete")
+        def corrupt(source, destination=None):
+            if destination is not None:
+                destination.write(b"incomplete")
+            return stream_hash(source)
 
-        with patch.object(backup.shutil, "copyfile", side_effect=corrupt):
+        with patch("resource_pack_assets.stream_hash", side_effect=corrupt):
             result = self.create(self.request, keep=1, required=True)
         self.assertFalse(result.success)
         self.assertEqual([old], list(old.parent.glob("*-*-*")))
@@ -383,7 +386,7 @@ class InstanceBackupTests(unittest.TestCase):
         flat = self.root / "flat"
         self.write(flat / "COMPLETE", b"")
         self.write(flat / "snapshot.json", b'{"layout_version":1}')
-        with self.assertRaisesRegex(VerificationError, "unknown snapshot layout|layout 4|layout4"):
+        with self.assertRaisesRegex(VerificationError, "unknown snapshot layout|layout 5|layout5"):
             backup.verify_snapshot(flat)
 
     def test_context_adapter_uses_bases_once_and_refuses_implicit_legacy(self):
@@ -485,7 +488,7 @@ class InstanceBackupTests(unittest.TestCase):
 
     def test_old_unknown_and_foreign_history_has_no_freshness_or_retention_credit(self):
         old = self.run_backup().paths[0]
-        self.rewrite_evidence(old, metadata={"layout_version": 3})
+        self.rewrite_evidence(old, metadata={"layout_version": 4})
         namespace = old.parent
         unknown = namespace / "20000101-000000-000000"
         self.write(unknown / "snapshot.json", b"not identifiable JSON")

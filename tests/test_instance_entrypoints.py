@@ -36,14 +36,15 @@ class InstanceEntrypointTests(unittest.TestCase):
         self.root = self.enterContext(scratch.directory("instance-entrypoints-"))
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("start.sh", "start.cmd"):
+        for name in ("start.sh", "start.cmd", "python-env.sh", "python-env.cmd", "python_environment.py"):
             path = scripts / name
             path.write_text((ROOT / "scripts" / name).read_text(encoding="utf-8"), encoding="utf-8",
                             newline="\r\n" if name.endswith(".cmd") else "\n")
         for name in ("serverctl.py", "check_scene.py"):
             (scripts / name).write_text(RECORDER, encoding="utf-8")
         self.log = self.root / "control.jsonl"
-        self.environment = dict(os.environ, CONTROL_LOG=str(self.log))
+        self.environment = dict(os.environ, CONTROL_LOG=str(self.log), ASP_PYTHON=sys.executable)
+        shutil.copyfile(ROOT / "requirements.txt", self.root / "requirements.txt")
 
     def run_launcher(self, shell, *arguments):
         path = self.root / "scripts" / f"start.{shell}"
@@ -179,18 +180,19 @@ class EntryContractTests(unittest.TestCase):
                                   for path in self.root.rglob("*") if path.is_file()})
         self.assertFalse(self.context.control_dir.exists())
 
-    def test_catalog_pack_assets_require_explicit_separate_directory(self):
-        shared = self.root / "public-packs"
-        shared.mkdir()
+    def test_catalog_pack_assets_use_fixed_deployment_directory(self):
+        shared = self.root / "public/packs"
+        shared.mkdir(parents=True)
         (shared / "sha256-pack.zip").write_bytes(b"pack fixture")
         self.assertEqual(shared, serve_packs.validate_directory(self.root, shared))
-        for raw in (None, "server", "server/plugins", "settings", "config", "profiles", "."):
+        self.assertEqual(shared, serve_packs.validate_directory(self.root))
+        for raw in ("public-packs", "server", "server/plugins", "settings", "config", "profiles", "."):
             with self.subTest(directory=raw), self.assertRaises(VerificationError):
                 serve_packs.validate_directory(self.root, raw)
 
     def test_pack_asset_symlink_cannot_expose_private_instance_data(self):
-        shared = self.root / "public-packs"
-        shared.mkdir()
+        shared = self.root / "public/packs"
+        shared.mkdir(parents=True)
         try:
             (shared / "secret").symlink_to(self.root / "settings/minecraft-server.json")
         except OSError:

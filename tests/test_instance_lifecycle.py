@@ -7,7 +7,6 @@ from pathlib import Path
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from types import SimpleNamespace
@@ -20,6 +19,7 @@ from instance_lifecycle import ControlServer, Owner, Prepared, RuntimeFailure, S
 from instance_process import Lease, LeaseBusy, ProcessSafetyError, alive, launch, root_lease_path
 from backup_policy import decode_backup_policy
 from tests.test_instance_context import backup_document
+from tests import scratch
 from verify_runtime import VerificationError
 
 HELPER = Path(__file__).parent / "fixtures" / "instance_process_helper.py"
@@ -129,9 +129,7 @@ class HelperServices:
 
 class LifecycleTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="instance-lifecycle-")
-        self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = self.enterContext(scratch.strict_directory("instance-lifecycle-"))
         self.deployment = FakeDeployment(self.root)
         self.services = HelperServices()
         self.owner = Owner(self.deployment, self.services).acquire()
@@ -142,7 +140,12 @@ class LifecycleTests(unittest.TestCase):
             (context.data_dir / "helper-exit").touch()
         if self.owner.child is not None:
             self.owner.child.wait(8)
+        if self.owner.reader is not None:
+            self.owner.reader.join(2)
+            self.assertFalse(self.owner.reader.is_alive(), "fixture output reader survived child exit")
         self.owner.close()
+        for child in self.services.children:
+            self.assertFalse(alive(child.identity), "fixture child survived owner cleanup")
 
     def start(self):
         result = self.owner.execute("run", "a")

@@ -11,12 +11,13 @@ import subprocess
 import sys
 import threading
 import time
+import uuid
 
 from instance_context import load_deployment, load_control_reference, read_json
 from backup_policy import policy_document, policy_fingerprint, reject_backup_environment
 from instance_lifecycle import ControlServer, Owner, preflight, request
 from instance_private import private_directory
-from instance_process import LeaseBusy, ProcessSafetyError, alive, ensure_previous_exited, process_identity
+from instance_process import LeaseBusy, ProcessSafetyError, alive, ensure_previous_exited
 from verify_runtime import VerificationError
 
 
@@ -84,8 +85,8 @@ def _console(owner):
                 print("WARN: console command refused during lifecycle transition.", file=sys.stderr, flush=True)
 
 
-def run_owner(deployment, instance=None, world=None, foreground=True):
-    owner = Owner(deployment, foreground=foreground).acquire()
+def run_owner(deployment, instance=None, world=None, foreground=True, owner_generation=None):
+    owner = Owner(deployment, foreground=foreground, owner_generation=owner_generation).acquire()
     server = ControlServer(owner)
     serving = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
     serving.start()
@@ -151,7 +152,9 @@ def background_start(deployment, instance, world):
     preflight(context)
     ensure_previous_exited(deployment.control_dir / "launch.json")
     private_directory(deployment.control_dir)
-    command = [sys._base_executable, "-B", str(Path(__file__).resolve()), "_owner"]
+    generation = str(uuid.uuid4())
+    command = [sys.executable, "-B", str(Path(__file__).resolve()), "_owner",
+               "--owner-generation", generation]
     if instance is not None:
         command.append(instance)
     if world is not None:
@@ -160,23 +163,31 @@ def background_start(deployment, instance, world):
         child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                                  start_new_session=os.name != "nt", close_fds=True)
-    identity = process_identity(child.pid)
-    if identity is None:
-        return {"code": 1, "message": "owner exited before identity publication; inspect owner.log"}
     deadline = time.monotonic() + deployment.timeouts.ready + 60
+    matched_owner = None
     while time.monotonic() < deadline:
-        if child.poll() is not None:
-            return {"code": child.returncode or 1, "message": "owner exited before ready; inspect owner.log"}
         try:
             state = read_json(deployment.control_dir / "state.json")
-            if state["owner"] == identity:
-                if state["phase"] == "RUNNING":
-                    return {"code": 0, "message": "ready", "status": state}
-                if state["phase"] in ("FAILED", "RECOVERY_REQUIRED", "BACKUP_FAILED"):
-                    return {"code": 1, "message": state["last_failure"] or state["phase"], "status": state}
-        except (OSError, VerificationError, KeyError):
+            if (state.get("deployment_id") == deployment.deployment_id and
+                    state.get("owner_generation") == generation and alive(state["owner"])):
+                matched_owner = state["owner"]
+                result = request(deployment, "status", deadline=deadline)
+                status = result.get("status", {})
+                if (status.get("owner") == matched_owner and status.get("owner_generation") == generation
+                        and status.get("deployment_id") == deployment.deployment_id and alive(matched_owner)):
+                    if result.get("code") == 0 and status.get("phase") == "RUNNING":
+                        return {"code": 0, "message": "ready", "status": status}
+                    if status.get("phase") in ("FAILED", "RECOVERY_REQUIRED", "BACKUP_FAILED"):
+                        return {"code": 1, "message": status.get("last_failure") or status["phase"], "status": status}
+        except (OSError, VerificationError, ProcessSafetyError, ValueError, KeyError, TypeError, AttributeError):
             pass
-        time.sleep(0.1)
+        # Windows venv launchers can have a different PID and exit before their
+        # Python owner. Published actual identity takes precedence over poll().
+        if matched_owner is not None and not alive(matched_owner):
+            return {"code": 1,
+                    "message": "owner readiness unconfirmed; inspect status and owner.log before retrying"}
+        child.poll()  # Reap a finished redirector without treating it as the owner.
+        time.sleep(min(0.1, max(0, deadline - time.monotonic())))
     return {"code": 1, "message": "owner readiness wait expired; inspect status before retrying"}
 
 
@@ -221,6 +232,9 @@ def main(argv=None):
         if action not in ("backup", "adopt"):
             command.add_argument("--world")
         command.add_argument("--check", dest="command_check", action="store_true")
+        if action == "_owner":
+            command.add_argument("--owner-generation", type=lambda value: str(uuid.UUID(value)), required=True,
+                                 help=argparse.SUPPRESS)
     try:
         args = parser.parse_args(argv)
         deployment = (load_control_reference(REPOSITORY) if args.action in ("status", "stop")
@@ -245,7 +259,8 @@ def main(argv=None):
         elif args.action == "status":
             result = _status(deployment)
         elif args.action in ("run", "_owner"):
-            return run_owner(deployment, instance, world, foreground=args.action == "run")
+            return run_owner(deployment, instance, world, foreground=args.action == "run",
+                             owner_generation=getattr(args, "owner_generation", None))
         elif args.action == "start":
             result = background_start(deployment, instance, world)
         elif args.action == "adopt":

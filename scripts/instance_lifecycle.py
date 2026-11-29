@@ -216,7 +216,7 @@ class Services:
 class Owner:
     """Own one deployment lease and serialize all mutations, including console."""
 
-    def __init__(self, deployment, services=None, foreground=False):
+    def __init__(self, deployment, services=None, foreground=False, owner_generation=None):
         self.deployment = deployment
         self.services = services or Services()
         initialize = getattr(self.services, "initialize_tooling", None)
@@ -224,7 +224,7 @@ class Owner:
         self.foreground = foreground
         self.control_dir = deployment.control_dir
         self.owner_identity = process_identity(os.getpid())
-        self.owner_generation = str(uuid.uuid4())
+        self.owner_generation = str(uuid.UUID(owner_generation)) if owner_generation is not None else str(uuid.uuid4())
         self.deployment_lease = None
         self.root_leases = {}
         self.prepared = None
@@ -626,7 +626,7 @@ class ControlHandler(socketserver.StreamRequestHandler):
             pass  # The completed operation stays inspectable/retryable by ID.
 
 
-def request(deployment, action, instance=None, world=None, operation_id=None):
+def request(deployment, action, instance=None, world=None, operation_id=None, *, deadline=None):
     from instance_context import read_json
     record = read_json(deployment.control_dir / "ipc.json")
     if (not isinstance(record, dict) or set(record) != {"schema_version", "port", "token", "owner", "owner_generation"}
@@ -641,13 +641,28 @@ def request(deployment, action, instance=None, world=None, operation_id=None):
             state.get("deployment_id") != deployment.deployment_id):
         raise ProcessSafetyError("owner state/IPC does not match the selected deployment")
     timeout = 3 * (deployment.timeouts.stop + deployment.timeouts.ready) + deployment.timeouts.announce + 60
-    with socket.create_connection(("127.0.0.1", record["port"]), timeout=5) as connection:
-        connection.settimeout(timeout)
+    def remaining(limit):
+        if deadline is None:
+            return limit
+        value = deadline - time.monotonic()
+        if value <= 0:
+            raise TimeoutError("owner readiness deadline expired")
+        return min(limit, value)
+
+    with socket.create_connection(("127.0.0.1", record["port"]), timeout=remaining(5)) as connection:
+        connection.settimeout(remaining(timeout))
         payload = {"token": record["token"], "action": action, "instance": instance,
                    "world": world, "operation_id": operation_id or str(uuid.uuid4())}
         connection.sendall((json.dumps(payload) + "\n").encode("utf-8"))
-        with connection.makefile("rb") as stream:
-            response = stream.readline(1024 * 1024)
+        # Each receive observes the same deadline, including a peer that drips
+        # bytes without ever completing a response.
+        response = bytearray()
+        while len(response) < 1024 * 1024 and not response.endswith(b"\n"):
+            connection.settimeout(remaining(timeout))
+            block = connection.recv(min(65536, 1024 * 1024 - len(response)))
+            if not block:
+                break
+            response.extend(block)
     if not response.endswith(b"\n"):
         raise ProcessSafetyError("owner response incomplete; inspect operation status")
     result = json.loads(response)

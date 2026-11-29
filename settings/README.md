@@ -33,6 +33,17 @@ ignored. Prepare its descriptor, locks and templates explicitly from a reviewed
 baseline; pulling this repository does not synchronize an existing local profile.
 See [profiles/README.md](../profiles/README.md) for provisioning and recovery.
 
+## Python executable selection
+
+Shell/CMD entrypoints select present `ASP_PYTHON`, then the ignored
+`settings/python.path`, then the deployment `.venv` executable for the current
+platform. The pointer is one literal absolute UTF-8 executable path without BOM,
+with an optional final LF/CRLF. It contains no quotes, variables or shell code.
+An invalid/empty explicit selection refuses; there is no PATH fallback or automatic
+installation. The pointer is deployment-wide, independently of instance settings
+and Java selection. Reusing an existing external venv needs no activation or copy.
+See [environment setup](../docs/INSTANCE-SOP.md#requirements-and-files).
+
 ## Template values and shared entry
 
 `values` maps ordinary template placeholder names to strings. Uppercase names
@@ -68,8 +79,8 @@ Selected mode obtains settings/profile/destination paths from catalog2; do not
 combine it with raw path flags. Raw apply/check/dry-run still requires an exact
 catalog declaration and explicit selected `--settings`. Apply takes the canonical
 root lease. An unmarked declared root can be prepared before adoption, installed
-runtime or admission. Undeclared/nested roots refuse. Startup and current backup
-retain admission requirements. Previews create no files or leases.
+runtime or admission. Undeclared/nested roots refuse. Startup requires admission;
+offline backup records its status while retaining source/runtime integrity checks. Previews create no files or leases.
 
 For a generic bundle with no reserved entry inputs, use explicit
 `--artifact --check` or `--artifact --dry-run` with its raw paths. This is only
@@ -93,7 +104,8 @@ set for rollback. See [the migration procedure](../docs/INSTANCE-SOP.md#migrate-
 ## Resource packs
 
 resource_packs contains exactly default and worlds. A descriptor is null or an
-object with url and a 40-hex sha1 for the exact served ZIP. Unspecified saves use
+object with url and a 40-hex sha1 for the exact served ZIP, optionally asset for
+a local published filename in public/packs. Unspecified saves use
 default; named worlds override it, including null to disable a default pack.
 Use HTTPS for public URLs; HTTP is accepted only for loopback. Pack descriptors
 contain literal values, not environment references.
@@ -107,8 +119,10 @@ This optional pack behavior does not enable no-catalog server operation.
 
 If a previous release used settings/resource-packs.json, manually merge its
 policy into each applicable instance settings file, then remove the redundant
-file after review. A leftover standalone file refuses startup. Store shared
-served ZIPs outside instance/source/control paths, for example public-packs/.
+file after review. A leftover standalone file refuses startup. Publish local ZIPs
+in deployment public/packs. An asset filename binds the URL path /packs/<asset>
+to exact local bytes; omit asset for remote-only dependencies. See the
+[pack publication and backup procedure](../docs/INSTANCE-SOP.md#shared-public-resource-packs).
 
 ## Deployment backup policy
 
@@ -141,12 +155,12 @@ ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS now refuse mutation,
 even when set to `0`. Remove them from launch shells/service definitions. There
 is no per-instance or environment policy override.
 
-Current layout4 history alone counts toward keep/freshness. Removed targets and
-historical flat/layout2/layout3 snapshots are not moved/pruned. Verify old snapshots
+Current layout5 history alone counts toward keep/freshness. Removed targets and
+historical flat/layout2/layout3/layout4 snapshots are not moved/pruned. Verify old snapshots
 with the standalone `scripts/legacy_backup.py`; core does not call this tool.
 See the instance SOP for migration, restore and admission limitations.
 
-Layout4 saves the full catalog byte-for-byte as `provenance/deployment.json` and
+Layout5 saves the full catalog byte-for-byte as `provenance/deployment.json` and
 the selected resolved mapping as `provenance/catalog.json`. Other declarations
 provide context, not backup coverage for their source/data files. Recovery may
 derive a separate working catalog for the selected instance while preserving the

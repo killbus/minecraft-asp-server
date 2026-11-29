@@ -3,8 +3,8 @@
 Both scene entrypoints support `--instance ID` alongside `--world NAME` and
 validate the selected instance before starting sidecars. The server pane runs
 the lifecycle owner; `down` requests normal shutdown and waits for owner exit.
-Catalog pack serving needs an explicit shared asset directory outside instance
-roots. See [INSTANCE-SOP.md](../../docs/INSTANCE-SOP.md) for the catalog/admission
+Owned pack serving uses the deployment's `public/packs/` directory with the fixed
+`/packs/` URL prefix. See [INSTANCE-SOP.md](../../docs/INSTANCE-SOP.md) for the catalog/admission
 requirements and stable entry contracts; the examples below remain host-owned
 entry composition examples.
 

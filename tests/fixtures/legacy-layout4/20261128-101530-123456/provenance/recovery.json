@@ -1,0 +1,49 @@
+{
+  "binding": {
+    "admission": "/removed/layout4-deployment/profiles/paper/admission.json",
+    "catalog": "/removed/layout4-deployment/settings/instances.json",
+    "control_dir": "/removed/layout4-deployment/control",
+    "data_dir": "/removed/layout4-deployment/instances/alpha",
+    "path_flavor": "posix",
+    "profile_descriptor": "/removed/layout4-deployment/profiles/paper/profile.json",
+    "profile_dir": "/removed/layout4-deployment/profiles/paper",
+    "repository": "/removed/layout4-deployment",
+    "root_adapter": false,
+    "settings": "/removed/layout4-deployment/settings/alpha.json"
+  },
+  "external_assets": {
+    "entry-services": {
+      "status": "not-captured"
+    },
+    "implementation": {
+      "reference": "tooling.json",
+      "status": "external"
+    },
+    "java": {
+      "reference": "profile.json",
+      "status": "external"
+    },
+    "python": {
+      "reference": "tooling.json",
+      "status": "external"
+    },
+    "resource-packs": {
+      "reference": "settings.json",
+      "status": "conditional-external"
+    },
+    "runtime-artifacts": {
+      "reference": "runtime.lock.json",
+      "status": "external"
+    }
+  },
+  "inputs": [
+    {
+      "defaults_complete": false,
+      "environment": "UNRESOLVED",
+      "kind": "environment-reference",
+      "name": "SECRET"
+    }
+  ],
+  "schema_version": 1,
+  "scope": "selected-instance"
+}

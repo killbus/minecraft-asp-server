@@ -8,7 +8,7 @@ import threading
 import time
 
 
-def child(root):
+def child(root, lifetime=30):
     root = Path(root)
     (root / "helper-started.json").write_text(json.dumps({"pid": os.getpid()}))
     print("READY", flush=True)
@@ -24,7 +24,7 @@ def child(root):
         # EOF simulates a game that remains alive after its owner disappears.
 
     threading.Thread(target=read_console, daemon=True).start()
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + lifetime
     while not stopped.wait(0.02):
         if (root / "helper-exit").exists() or time.monotonic() > deadline:
             break
@@ -84,13 +84,14 @@ def lifecycle_owner(root):
 
     deployment = FakeDeployment(Path(root))
     services = HelperServices()
-    serverctl.Owner = lambda declared, foreground=False: Owner(declared, services, foreground)
+    serverctl.Owner = lambda declared, foreground=False, owner_generation=None: Owner(
+        declared, services, foreground, owner_generation=owner_generation)
     raise SystemExit(serverctl.run_owner(deployment, "a", foreground=True))
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "child":
-        child(sys.argv[2])
+        child(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 30)
     elif sys.argv[1] == "owner":
         owner(sys.argv[2], sys.argv[3])
     elif sys.argv[1] == "lifecycle":

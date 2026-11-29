@@ -73,8 +73,8 @@ server.properties, never prior generated output. Override only native pack
 URL/SHA-1/ID and clear deprecated resource-pack-hash. Clear ID so Paper derives
 stable URL identity. Preserve required/prompt/unrelated keys. Native --config
 points at the projection; persisted CLI/API writes there are disposable. Selected
-source settings enter snapshot provenance. Shared assets use immutable URLs and
-an explicit directory outside instance/source/control roots.
+source settings enter snapshot provenance. Shared local assets use immutable URLs
+at deployment public/packs and explicit asset references; see resource-pack-assets.md.
 
 Check lexical ancestors and file types, refusing links/junctions. --check is
 read-only. A standalone mutating projection resolves exact declared v2 context,
@@ -90,8 +90,9 @@ preserve full native dimension/player/plugin state. Exclude session.lock,
 level.dat_old, runtime JARs and known caches. Reserved config/provenance save-name
 collisions refuse before copy. Lock datapacks stay scoped to their declared path;
 selecting another save does not install datapacks there. Core captures selected
-sources as layout4 provenance, with the full catalog, admission2 reports and
-recovery prerequisites. Historical flat/layout2/layout3 verification is standalone only.
+sources as layout5 provenance, with the full catalog, admission observations,
+safe report bytes, referenced local packs and recovery prerequisites. Historical
+flat/layout2/layout3/layout4 verification is standalone only.
 
 ## 4. Validation & Error Matrix
 

@@ -160,16 +160,10 @@ MUX_BEDROCK=${MUX_BEDROCK:-127.0.0.1:19132}
 MUX_TLS_LISTEN=${MUX_TLS_LISTEN:-127.0.0.1:25567}
 MUX_LAN_JAVA=${MUX_LAN_JAVA:-0.0.0.0:25564}
 MUX_STOP_TIMEOUT=${MUX_STOP_TIMEOUT:-10}
-# The pack route's prefix is not an operator input: it is the name the
-# served directory has in the URL. Deriving it here keeps the ACL and the
-# pack server on one value; MUX_PACKS_PREFIX stays as the override for a
-# foreign backend whose URL shape this repository does not own.
+# Owned assets always use /packs/. Foreign backends may declare another prefix.
 PACKS_PREFIX=${MUX_PACKS_PREFIX:-/packs/}
 MUX_PACKS_PORT=${MUX_PACKS_PORT:-8000}
-# The directory the pack server serves. Its basename is the URL path, so it
-# lives here, next to the prefix it produces, rather than being repeated as
-# a literal in the window command.
-PACKS_DIR=${MUX_PACKS_DIR:-server/packs}
+PACKS_DIR=public/packs
 
 # Captured before the C locale below, which belongs to this script alone.
 _caller_locale=${LC_ALL-}
@@ -223,16 +217,8 @@ if ! ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/../.." 2>/dev/null && pwd -P); then
 fi
 
 FRPC_SH=$SCRIPT_DIR/frpc.sh
-# The pack directory is named the way the repository names it ("server/packs")
-# and resolved against the repository root, not the operator's cwd, because
-# the window that serves it starts in that root.
-case "$PACKS_DIR" in
-    /*)
-        ;;
-    *)
-        PACKS_DIR=$ROOT/$PACKS_DIR
-        ;;
-esac
+# Public deployment assets resolve from this checkout, independent of caller cwd.
+PACKS_DIR=$ROOT/public/packs
 DEFAULT_HAPROXY_CONFIG=$ROOT/.tmp/frpc-shared-tcp/haproxy.cfg
 DEFAULT_HAPROXY_PID=$ROOT/.tmp/frpc-shared-tcp/haproxy.pid
 DEFAULT_CERT_STATE=$ROOT/.tmp/frpc-shared-tcp/certs
@@ -1415,10 +1401,21 @@ cmd_up() {
             exit 2
         fi
         PACKS_ENDPOINT=127.0.0.1:$MUX_PACKS_PORT
-        PACKS_PREFIX=/${PACKS_DIR##*/}/
+        PACKS_PREFIX=/packs/
         if [ -n "${MUX_PACKS_PREFIX-}" ] && [ "$MUX_PACKS_PREFIX" != "$PACKS_PREFIX" ]; then
-            echo "[frpc-shared] ERROR: MUX_PACKS_PREFIX cannot be set with --serve-packs; the prefix is the served directory's name" >&2
+            echo "[frpc-shared] ERROR: owned MUX_PACKS_PREFIX must equal /packs/" >&2
             exit 2
+        fi
+        if [ -n "${MUX_PACKS_DIR-}" ]; then
+            case "$MUX_PACKS_DIR" in
+                /*) _packs_assertion=$MUX_PACKS_DIR ;;
+                *) _packs_assertion=$ROOT/$MUX_PACKS_DIR ;;
+            esac
+            if ! _packs_assertion=$(CDPATH= cd -- "$_packs_assertion" 2>/dev/null && pwd -P) ||
+               [ "$_packs_assertion" != "$PACKS_DIR" ]; then
+                echo "[frpc-shared] ERROR: MUX_PACKS_DIR is retired; publish owned packs in public/packs" >&2
+                exit 2
+            fi
         fi
         if [ ! -d "$PACKS_DIR" ]; then
             echo "[frpc-shared] ERROR: no such pack directory: $PACKS_DIR" >&2
@@ -1447,7 +1444,7 @@ cmd_up() {
         done
         if ! is_packs_prefix "$PACKS_PREFIX"; then
             if [ "$PACKS_OWNED" -eq 1 ]; then
-                echo "[frpc-shared] ERROR: the pack directory's name is not a literal URL segment: $PACKS_DIR" >&2
+                echo "[frpc-shared] ERROR: owned pack prefix must equal /packs/" >&2
             else
                 echo "[frpc-shared] ERROR: MUX_PACKS_PREFIX must be a literal /path/ of A-Za-z0-9._~/- without '//' or '..': $PACKS_PREFIX" >&2
             fi
@@ -1462,17 +1459,15 @@ cmd_up() {
     esac
 
     # Validate the selected backend before creating a mux, pack process or frpc.
-    if ! command -v python3 >/dev/null 2>&1; then
-        echo "[frpc-shared] ERROR: python3 is required for server lifecycle preflight" >&2
-        exit 2
-    fi
+    . "$ROOT/scripts/python-env.sh"
+    asp_python "$ROOT" runtime || return 2
     set -- --java-target "$JAVA" --signalling-target "$BEDROCK"
     if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
     if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
     if [ "$PROXY_PROTOCOL" -eq 1 ]; then set -- "$@" --proxy-protocol; fi
     if [ -n "$_haproxy_config" ]; then set -- "$@" --custom-haproxy; fi
     if [ "$PACKS_OWNED" -eq 1 ]; then set -- "$@" --packs-directory "$PACKS_DIR"; fi
-    python3 -B "$ROOT/scripts/check_scene.py" "$@" || return 2
+    "$ASP_PYTHON" -B "$ROOT/scripts/check_scene.py" "$@" || return 2
 
     # Rebuild the positional list as frpc arguments. Quote_sh cannot be used
     # here: an unquoted expansion of a quoted fragment would pass the literal
@@ -1526,7 +1521,9 @@ cmd_up() {
     _haproxy_command="$_haproxy_quoted -W -db -p $_haproxy_pid_quoted -f $_haproxy_config_quoted"
     quote_sh "$ROOT"
     _root_quoted=$_q_result
-    _server_command='bash scripts/start.sh'
+    quote_sh "$ASP_PYTHON"
+    _python_quoted=$_q_result
+    _server_command="ASP_PYTHON=$_python_quoted bash scripts/start.sh"
     if [ -n "$_instance_name" ]; then
         quote_sh "$_instance_name"
         _server_command="$_server_command --instance $_q_result"
@@ -1549,7 +1546,7 @@ cmd_up() {
         _packs_bind_quoted=$_q_result
         quote_sh "$PACKS_DIR"
         _packs_dir_quoted=$_q_result
-        _packs_command="$_packs_script_quoted --bind $_packs_bind_quoted --port $MUX_PACKS_PORT --directory $_packs_dir_quoted --prefix $PACKS_PREFIX"
+        _packs_command="ASP_PYTHON=$_python_quoted $_packs_script_quoted --bind $_packs_bind_quoted --port $MUX_PACKS_PORT --directory $_packs_dir_quoted --prefix $PACKS_PREFIX"
     fi
     _lan_java_config=
     if [ "$PROXY_PROTOCOL" -eq 1 ] && [ "$_haproxy_config" = "$DEFAULT_HAPROXY_CONFIG" ]; then

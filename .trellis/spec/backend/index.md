@@ -22,7 +22,11 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [frpc Scenes](./frpc-scenes.md) | Declarative optional frpc process composition | Active |
 | [Single-world Startup](./single-world-start.md) | Native primary-save selection and complete offline snapshots | Active |
 | [Instance Lifecycle](./instance-lifecycle.md) | Isolated instances, ownership, switch transactions and snapshot namespaces | Active; native admission pending |
-| [Deployment Backup](./deployment-backup.md) | Catalog2 policy, layout4 recovery, admission2 reports, tooling identity and standalone history | Active; native gameplay acceptance separate |
+| [Deployment Backup](./deployment-backup.md) | Catalog2 policy, layout5 recovery, admission observations, tooling identity and standalone history | Active; native gameplay acceptance separate |
+| [Admission Observation](./admission-observation.md) | Safe archival status without granting runtime admission | Active |
+| [Admission Publication](./admission-publication.md) | Exact reviewed evidence bundle and offline admission transaction | Active |
+| [Python Entry Environment](./python-entry-environment.md) | Explicit interpreter propagation and actual detached-owner identity | Active |
+| [Resource Pack Assets](./resource-pack-assets.md) | Deployment publication, immutable ZIPs and selected-instance protection | Active |
 | [Runtime Inventory](./runtime-inventory.md) | `runtime.lock.json`, read-only verification, installer contract | Active |
 | [Configuration Bundle](./config-bundle.md) | Tracking `server/` config as source, rendering secrets, apply contract | Active |
 

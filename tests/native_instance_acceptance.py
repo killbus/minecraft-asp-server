@@ -185,7 +185,8 @@ class CandidateDeployment:
 
 
 def candidate_record(context):
-    return {"kind": LABEL, "production_admission": False,
+    return {"schema_version": 1, "platform": "windows" if os.name == "nt" else sys.platform,
+            "kind": LABEL, "production_admission": False,
             "deployment_id": context.deployment_id, "instance_id": context.instance_id,
             "profile_sha256": context.profile_sha256,
             "runtime_lock_sha256": fingerprint(context.runtime_lock_path),
@@ -436,7 +437,8 @@ class AcceptanceOwner(Owner):
         super()._publish(phase)
         state = self.status()
         self.observations.append({"time": datetime.now(timezone.utc).isoformat(), **state})
-        record = {"kind": LABEL, "production_admission": False,
+        record = {"schema_version": 1, "platform": "windows" if os.name == "nt" else sys.platform,
+                  "kind": LABEL, "production_admission": False,
                   "observation_failed": self.observation_failed,
                   "pending": sorted(EVIDENCE_CATEGORIES | {"reconnect", "sidecar_lifetime"}),
                   "observations": self.observations,

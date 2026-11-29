@@ -1,4 +1,4 @@
-"""Read-only, standalone verification of historical flat, layout2 and layout3 backups.
+"""Read-only, standalone verification of flat, layout2, layout3 and layout4 backups.
 
 Run ``python -B scripts/legacy_backup.py SNAPSHOT [--json]`` on an explicit
 snapshot directory. This tool has no dependency on the current deployment code,
@@ -7,8 +7,10 @@ copies, prunes, changes permissions, or acquires a lock. Check an offline copy;
 a changing tree is refused rather than locked.
 
 Flat verification requires exact payload coverage, a stronger check than the
-old ``sha256sum -c MANIFEST.txt`` recipe. Historical provenance is hashed as
-archived bytes, not interpreted using today's settings/admission schemas.
+old ``sha256sum -c MANIFEST.txt`` recipe. Historical provenance never uses today's
+settings/admission schemas. Layout4 retains its frozen semantic checks for
+catalog, admission2, reports, templates, tooling and recovery; earlier source
+documents remain historical opaque bytes.
 """
 
 import argparse
@@ -21,6 +23,7 @@ import re
 import stat
 import sys
 from uuid import UUID
+from urllib.parse import urlsplit
 
 
 WINDOWS_DEVICE = re.compile(
@@ -340,11 +343,1045 @@ def _recorded_text(value):
         raise LegacyBackupError("layout3 recorded backup path is invalid")
 
 
+# Frozen layout4 semantic contract from e2c0cca965cb4ac4c3958aa512e264dd29cc15dc.
+# Keep these pure validators independent of operational modules. Names are scoped
+# to layout4; accepted historical schemas must not follow current core changes.
+# Only referenced pure functions/constants are retained: no original-path IO,
+# credentials, installation, admission publication or runtime probes.
+
+# Frozen pure definitions from verify_runtime.py.
+
+def _l4_require_text(value, label):
+    if not isinstance(value, str) or not value.strip():
+        raise LegacyBackupError(f"{label} must be a nonblank string")
+    if any(ord(character) < 32 for character in value):
+        raise LegacyBackupError(f"{label} must not contain control characters")
+    if any(0xD800 <= ord(character) <= 0xDFFF for character in value):
+        raise LegacyBackupError(f"{label} must not contain unpaired Unicode surrogates")
+    return value
+
+
+def _l4_relative_path(value, label):
+    value = _l4_require_text(value, label)
+    parts = value.split("/")
+    if (
+        any(part in ("", ".", "..") or part.endswith((" ", ".")) for part in parts)
+        or any(character in value for character in '\\:<>"|?*')
+    ):
+        raise LegacyBackupError(f"{label} must be a normalized relative POSIX path: {value!r}")
+    return PurePosixPath(value)
+
+
+def _l4_require_url(value, label):
+    value = _l4_require_text(value, label)
+    try:
+        parsed = urlsplit(value)
+        valid = parsed.scheme in ("http", "https") and parsed.hostname
+        parsed.port  # Validate malformed ports as well as malformed host syntax.
+    except ValueError as error:
+        raise LegacyBackupError(f"{label} is not a valid HTTP(S) URL: {error}") from error
+    if not valid or any(character.isspace() for character in value):
+        raise LegacyBackupError(f"{label} must be an absolute HTTP(S) URL")
+
+
+def _l4_unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise LegacyBackupError(f"duplicate JSON key: {key!r}")
+        result[key] = value
+    return result
+
+
+def _l4_parse_lock(payload, label="<memory>"):
+    """Validate captured lock bytes with the same schema as the file reader."""
+    try:
+        if isinstance(payload, bytes):
+            payload = payload.decode("utf-8")
+        lock = json.loads(payload, object_pairs_hook=_l4_unique_json_object)
+    except (UnicodeError, ValueError) as error:
+        raise LegacyBackupError(f"cannot read lock {label}: {error}") from error
+    if not isinstance(lock, dict):
+        raise LegacyBackupError("lock must be a JSON object")
+    if type(lock.get("schema_version")) is not int or lock["schema_version"] != 1:
+        raise LegacyBackupError("schema_version must be the integer 1")
+    if "notes" in lock and not isinstance(lock["notes"], str):
+        raise LegacyBackupError("lock notes must be a string")
+    directories = lock.get("datapack_directories")
+    if not isinstance(directories, list):
+        raise LegacyBackupError("datapack_directories must be an array")
+    directory_keys = set()
+    for index, directory in enumerate(directories):
+        _l4_relative_path(directory, f"datapack_directories[{index}]")
+        if directory.casefold() in directory_keys:
+            raise LegacyBackupError(f"duplicate datapack directory: {directory}")
+        directory_keys.add(directory.casefold())
+
+    artifacts = lock.get("artifacts")
+    if not isinstance(artifacts, list):
+        raise LegacyBackupError("artifacts must be an array")
+    ids, paths = set(), set()
+    server_count = 0
+    for index, artifact in enumerate(artifacts):
+        label = f"artifacts[{index}]"
+        if not isinstance(artifact, dict):
+            raise LegacyBackupError(f"{label} must be an object")
+        for field in ("id", "kind", "version"):
+            _l4_require_text(artifact.get(field), f"{label}.{field}")
+        path = _l4_relative_path(artifact.get("path"), f"{label}.path")
+        _l4_require_url(artifact.get("source"), f"{label}.source")
+        _l4_digest = artifact.get("sha256")
+        if not isinstance(_l4_digest, str) or re.fullmatch(r"[0-9a-fA-F]{64}", _l4_digest) is None:
+            raise LegacyBackupError(f"{label}.sha256 must contain exactly 64 hexadecimal digits")
+        if "build" in artifact:
+            _l4_require_text(artifact["build"], f"{label}.build")
+        if "notes" in artifact and not isinstance(artifact["notes"], str):
+            raise LegacyBackupError(f"{label}.notes must be a string")
+        if "download_url" in artifact:
+            _l4_require_url(artifact["download_url"], f"{label}.download_url")
+        if artifact["id"] in ids:
+            raise LegacyBackupError(f"duplicate artifact id: {artifact['id']}")
+        if str(path).casefold() in paths:
+            raise LegacyBackupError(f"duplicate artifact path: {path}")
+        ids.add(artifact["id"])
+        paths.add(str(path).casefold())
+
+        kind = artifact["kind"]
+        if kind == "server":
+            server_count += 1
+            valid_scope = str(path) == "paper-server.jar"
+        elif kind == "plugin":
+            valid_scope = str(path.parent) == "plugins" and path.suffix.lower() == ".jar"
+        elif kind == "datapack":
+            valid_scope = str(path.parent) in directories and path.suffix.lower() == ".zip"
+        else:
+            raise LegacyBackupError(f"{label}.kind must be server, plugin, or datapack")
+        if not valid_scope:
+            raise LegacyBackupError(f"{label}.path is outside the {kind} installation scope: {path}")
+    if server_count != 1:
+        raise LegacyBackupError("artifacts must declare exactly one server at paper-server.jar")
+    return lock
+
+
+# Frozen pure definitions from backup_policy.py.
+
+@dataclass(frozen=True)
+class _l4_BackupPolicy:
+    targets: tuple[str, ...]
+    keep: int
+    require_all: bool
+    cold_enabled: bool
+    cold_min_interval_minutes: int
+
+
+def _l4_decode_backup_policy(document):
+    if not isinstance(document, dict) or set(document) != {"targets", "keep", "require_all", "cold_start"}:
+        raise LegacyBackupError("backup must contain exactly targets, keep, require_all and cold_start")
+    targets = document["targets"]
+    if not isinstance(targets, list) or not targets:
+        raise LegacyBackupError("backup.targets must be a nonempty array of literal paths")
+    for target in targets:
+        _l4_require_text(target, "backup target")
+        if target.startswith("env:") or any(token in target for token in ("${", "<", ">")) or any(ord(c) < 32 or ord(c) == 127 for c in target):
+            raise LegacyBackupError("backup.targets must be literal paths without templates or environment references")
+    if len({target.casefold() for target in targets}) != len(targets):
+        raise LegacyBackupError("backup.targets must not contain duplicate paths")
+    if type(document["keep"]) is not int or document["keep"] < 1:
+        raise LegacyBackupError("backup.keep must be an integer >= 1")
+    if type(document["require_all"]) is not bool:
+        raise LegacyBackupError("backup.require_all must be a boolean")
+    cold = document["cold_start"]
+    if not isinstance(cold, dict) or set(cold) != {"enabled", "min_interval_minutes"}:
+        raise LegacyBackupError("backup.cold_start must contain exactly enabled and min_interval_minutes")
+    if type(cold["enabled"]) is not bool:
+        raise LegacyBackupError("backup.cold_start.enabled must be a boolean")
+    if type(cold["min_interval_minutes"]) is not int or cold["min_interval_minutes"] < 0:
+        raise LegacyBackupError("backup.cold_start.min_interval_minutes must be an integer >= 0")
+    return _l4_BackupPolicy(tuple(targets), document["keep"], document["require_all"],
+                        cold["enabled"], cold["min_interval_minutes"])
+
+
+def _l4_validate_recorded_bases(values, policy):
+    """Check archived syntax without resolving paths or probing recorded disks."""
+    if not isinstance(values, list) or len(values) != len(policy.targets):
+        raise LegacyBackupError("recorded backup targets must correspond to declared targets")
+    parts = []
+    for value in values:
+        _l4_require_text(value, "recorded backup target")
+        windows = PureWindowsPath(value)
+        path = windows if windows.drive else PurePosixPath(value)
+        if (not path.is_absolute() or value.startswith(("\\\\", "//")) or
+                ".." in path.parts or any(ord(c) < 32 or ord(c) == 127 for c in value)):
+            raise LegacyBackupError("recorded backup targets must be canonical absolute local paths")
+        if windows.drive:
+            canonical = value == str(windows) or value == windows.as_posix()
+            if (not re.fullmatch(r"[A-Za-z]:", windows.drive) or not canonical or
+                    any(part.endswith((" ", ".")) or
+                        any(c in ':*?"<>|' for c in part) or
+                        re.search(r"~[0-9]+(?:\.|$)", part) or
+                        WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" "))
+                        for part in path.parts[1:])):
+                raise LegacyBackupError("invalid recorded Windows backup target")
+        elif "\\" in value or str(path) != value:
+            raise LegacyBackupError("invalid recorded POSIX backup target")
+        key = tuple(part.casefold() for part in path.parts)
+        if any(key[:len(other)] == other or other[:len(key)] == key for other in parts):
+            raise LegacyBackupError("recorded backup targets overlap")
+        parts.append(key)
+    return tuple(values)
+
+
+# Frozen pure definitions from entry_config.py.
+
+_l4_RESERVED_ENTRY_NAMES = frozenset((
+    "PAPER_SERVER_PORT", "GEYSER_SIGNAL_PORT", "GEYSER_MEDIA_PORT",
+    "GEYSER_ADVERTISE_ADDRESS",
+))
+
+
+# Frozen pure definitions from apply_config.py.
+
+_l4_PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+_l4_SOURCE_ROOT_FILES = {
+    "server.properties", "bukkit.yml", "spigot.yml", "commands.yml", "permissions.yml",
+}
+
+
+_l4_INSTANCE_TOP_PREFIXES = (
+    "world/",
+    "logs/",
+    "cache/",
+    ".paper/",
+    "libraries/",
+    "versions/",
+    "packs/",
+)
+
+
+_l4_INSTANCE_PLUGIN_DIRS = (
+    "data/",
+    "players/",
+    "playerdata/",
+    "profiles/",
+    "skins/",
+    "cache/",
+    "tmp/",
+    "logs/",
+    "nethernet/",
+    "locales/",
+)
+
+
+_l4_INSTANCE_SUFFIXES = (
+    ".db",
+    ".db-shm",
+    ".db-wal",
+    ".sqlite",
+    ".sqlite3",
+    ".player",
+    ".playerskin",
+    ".customskin",
+    ".lock",
+    ".log",
+    ".7z",
+    ".zip",
+)
+
+
+_l4_INSTANCE_BASENAMES = (
+    "worlds.yml",
+    "anchors.yml",
+    "key.pem",
+    ".license",
+    "ops.json",
+    "whitelist.json",
+    "banned-ips.json",
+    "banned-players.json",
+    "usercache.json",
+    "eula.txt",
+    "start.cmd",
+)
+
+
+def _l4_classify(relative):
+    """Return the class of a server-relative path: `source` or `instance`."""
+    parts = PurePosixPath(relative).parts
+    if not parts:
+        return "instance"
+    if parts[0] not in {"config", "plugins"} and relative not in _l4_SOURCE_ROOT_FILES:
+        return "instance"
+    if f"{parts[0]}/" in _l4_INSTANCE_TOP_PREFIXES:
+        return "instance"
+    if parts[0] == "plugins":
+        if len(parts) < 3:
+            return "instance"
+        inside = "/".join(parts[2:])
+        for component in _l4_INSTANCE_PLUGIN_DIRS:
+            if inside == component or inside.startswith(component):
+                return "instance"
+    basename = parts[-1]
+    if basename in _l4_INSTANCE_BASENAMES or basename.endswith(_l4_INSTANCE_SUFFIXES):
+        return "instance"
+    return "source"
+
+
+def _l4_parse_manifest(raw):
+    """Decode exactly the manifest bytes captured for this rendering operation."""
+    try:
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        manifest = json.loads(raw, object_pairs_hook=_l4_unique_json_object)
+    except (ValueError, UnicodeError) as error:
+        raise LegacyBackupError(f"manifest is not valid JSON: {error}") from error
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), list):
+        raise LegacyBackupError("manifest must hold a `files` list")
+    entries = {}
+    for entry in manifest["files"]:
+        if not isinstance(entry, dict):
+            raise LegacyBackupError("manifest entry must be an object")
+        for key in ("path", "class", "sha256"):
+            if key not in entry:
+                raise LegacyBackupError(f"manifest entry is missing {key!r}")
+        relative = _l4_relative_path(entry["path"], "manifest path").as_posix()
+        if relative in entries:
+            raise LegacyBackupError(f"manifest declares {relative} twice")
+        specs = {}
+        placeholders = entry.get("placeholders", [])
+        if placeholders is None:
+            placeholders = []
+        if not isinstance(placeholders, list):
+            raise LegacyBackupError(f"{relative}: placeholders must be an array")
+        for placeholder in placeholders:
+            if not isinstance(placeholder, dict):
+                raise LegacyBackupError(f"{relative}: a placeholder must be an object")
+            name = _l4_require_text(placeholder.get("name"), "placeholder name")
+            if name in specs:
+                raise LegacyBackupError(f"{relative} declares ${{{name}}} twice")
+            default = placeholder.get("default")
+            if default is not None and not isinstance(default, str):
+                raise LegacyBackupError(f"{relative}: default for {name} must be a string")
+            specs[name] = default
+        entries[relative] = {
+            "path": relative,
+            "class": _l4_require_text(entry["class"], "manifest class"),
+            "sha256": _l4_require_text(entry["sha256"], "manifest sha256"),
+            "placeholders": specs,
+        }
+    return entries
+
+
+# Frozen pure definitions from host_settings.py.
+
+_l4_VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+_l4_WORLD_NAME = re.compile(r"[A-Za-z0-9_-]+")
+
+
+_l4_SHA1 = re.compile(r"[0-9a-fA-F]{40}")
+
+
+def _l4_require_world(value):
+    if not isinstance(value, str) or not _l4_WORLD_NAME.fullmatch(value):
+        raise LegacyBackupError("world name must use ASCII letters, digits, _ or -")
+    return value
+
+
+def _l4_validate_pack_url(value):
+    if value == "":
+        return
+    valid = False
+    try:
+        parsed = urlsplit(value)
+        valid = (
+            not any(character.isspace() or ord(character) < 32 or ord(character) == 127
+                    for character in value)
+            and "\\" not in parsed.netloc
+            and bool(parsed.hostname)
+            and parsed.username is None
+            and parsed.password is None
+            and (parsed.port is None or 0 < parsed.port <= 65535)
+            and (parsed.scheme == "https" or (
+                parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+            ))
+        )
+    except ValueError:
+        pass
+    if not valid:
+        raise LegacyBackupError(
+            "value for PACK_URL must be https:// with a host, loopback http://, "
+            "or an explicit empty string for no pack"
+        )
+
+
+def _l4_validate_resource_packs(policy):
+    if not isinstance(policy, dict) or set(policy) != {"default", "worlds"}:
+        raise LegacyBackupError("resource_packs must contain exactly default and worlds")
+    if not isinstance(policy["worlds"], dict):
+        raise LegacyBackupError("resource_packs worlds must be an object")
+    for name in policy["worlds"]:
+        _l4_require_world(name)
+    for label, descriptor in [("default", policy["default"]), *policy["worlds"].items()]:
+        if descriptor is None:
+            continue
+        if not isinstance(descriptor, dict) or set(descriptor) != {"url", "sha1"}:
+            raise LegacyBackupError(f"resource_packs {label}: use null or exactly url and sha1")
+        url = _l4_require_text(descriptor["url"], f"resource_packs {label} url")
+        if "${" in url or "<" in url or ">" in url:
+            raise LegacyBackupError(f"resource_packs {label} url must not contain a placeholder")
+        _l4_validate_pack_url(url)
+        _l4_digest = descriptor["sha1"]
+        if not isinstance(_l4_digest, str) or not _l4_SHA1.fullmatch(_l4_digest):
+            raise LegacyBackupError(f"resource_packs {label} sha1 must contain 40 hexadecimal characters")
+        descriptor["sha1"] = _l4_digest.lower()
+
+
+# Frozen pure definitions from instance_context.py.
+
+_l4_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+_l4_BASELINE_SHA256 = "ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1"
+
+
+_l4_BASELINE_JVM_ARGS = ("-Xms2G", "-Xmx4G", "-XX:+UseG1GC", "-Dpaper.disableStartupVersionCheck=true")
+
+
+def _l4_canonical_json(document):
+    """Bytes used for the synthesized root descriptor's admission digest."""
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def _l4_baseline_profile():
+    return {"schema_version": 1, "engine": "paper", "minecraft_version": "26.2",
+            "java_major": 25, "jvm_args": list(_l4_BASELINE_JVM_ARGS)}
+
+
+def _l4_object(document, required, optional=(), label="document"):
+    if not isinstance(document, dict):
+        raise LegacyBackupError(f"{label} must be an object")
+    missing, unknown = set(required) - set(document), set(document) - set(required) - set(optional)
+    if missing or unknown:
+        raise LegacyBackupError(f"{label} keys differ: missing={sorted(missing)}, unknown={sorted(unknown)}")
+
+
+def _l4_version(document, label):
+    if type(document.get("schema_version")) is not int or document["schema_version"] != 1:
+        raise LegacyBackupError(f"{label} schema_version must be integer 1")
+
+
+def _l4_descriptor(document):
+    _l4_object(document, ("schema_version", "engine", "minecraft_version", "java_major", "jvm_args"), label="profile")
+    _l4_version(document, "profile")
+    if document["engine"] != "paper":
+        raise LegacyBackupError("only Paper profiles are supported")
+    version = document["minecraft_version"]
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,2}", version):
+        raise LegacyBackupError("profile must pin a numeric Minecraft release, not a version family or latest")
+    if type(document["java_major"]) is not int or not 17 <= document["java_major"] <= 99:
+        raise LegacyBackupError("profile java_major must be an explicit validated integer major")
+    arguments = document["jvm_args"]
+    if not isinstance(arguments, list):
+        raise LegacyBackupError("profile jvm_args must be an argv array")
+    seen = set()
+    allowed_gc = {"-XX:+UseG1GC", "-XX:+UseZGC", "-XX:+UseParallelGC", "-XX:+UseSerialGC"}
+    for argument in arguments:
+        _l4_require_text(argument, "JVM argument")
+        if re.fullmatch(r"-Xm[sx][1-9][0-9]*[kKmMgG]", argument):
+            key = argument[:4]
+        elif argument in allowed_gc:
+            key = "gc"
+        elif argument in ("-Dpaper.disableStartupVersionCheck=true", "-Dpaper.disableStartupVersionCheck=false"):
+            key = "paper.disableStartupVersionCheck"
+        else:
+            raise LegacyBackupError(f"unsupported JVM argument: {argument!r}; only heap, GC and approved properties are allowed")
+        if key in seen:
+            raise LegacyBackupError(f"duplicate or conflicting JVM argument: {key}")
+        seen.add(key)
+    return document
+
+
+@dataclass(frozen=True)
+class _l4_Endpoint:
+    host: str
+    port: int
+
+    def __str__(self):
+        host = f"[{self.host}]" if ":" in self.host else self.host
+        return f"{host}:{self.port}"
+
+
+def _l4_parse_endpoint(value, label="endpoint", local=False):
+    import ipaddress
+    from urllib.parse import urlsplit
+
+    _l4_require_text(value, label)
+    try:
+        parsed = urlsplit("//" + value)
+        if (parsed.username is not None or parsed.password is not None or parsed.path or
+                parsed.query or parsed.fragment or not parsed.hostname or parsed.port is None or
+                any(c.isspace() for c in value) or "\\" in value or "${" in value):
+            raise ValueError("use host:port (bracket IPv6)")
+        endpoint = _l4_Endpoint(parsed.hostname, parsed.port)
+        if not 1 <= endpoint.port <= 65535:
+            raise ValueError("port out of range")
+        if local and not ipaddress.ip_address(endpoint.host).is_loopback:
+            raise ValueError("target must be a literal loopback address")
+        if not local and not re.fullmatch(r"[A-Za-z0-9_.:-]+", endpoint.host):
+            raise ValueError("invalid host")
+        return endpoint
+    except ValueError as error:
+        raise LegacyBackupError(f"invalid {label}: {error}") from error
+
+
+# Frozen pure definitions from admission_evidence.py.
+
+_l4_READINESS_ADAPTER = "paper-geyser-nethernet-v1"
+
+
+_l4_EVIDENCE_CATEGORIES = frozenset(("build", "java", "plugins", "save", "java_login",
+                                 "bedrock_login", "uuid", "real_ip", "packs", "readiness"))
+
+
+def _l4_report_path(value):
+    try:
+        relative = _l4_relative_path(value, "admission evidence path")
+    except LegacyBackupError as error:
+        raise LegacyBackupError("admission evidence path is not portable repository-relative syntax") from error
+    if (relative.suffix.lower() not in (".md", ".txt", ".json") or
+            any(WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" ")) or
+                re.search(r"~[0-9]+(?:\.|$)", part) for part in relative.parts)):
+        raise LegacyBackupError("admission evidence path must name an unaliased report")
+    return relative
+
+
+def _l4_validate_admission_shape(document):
+    keys = {"schema_version", "profile_sha256", "runtime_lock_sha256", "config_lock_sha256",
+            "platforms", "readiness_adapter", "evidence"}
+    if not isinstance(document, dict) or set(document) != keys:
+        raise LegacyBackupError("admission keys differ from schema2")
+    if type(document["schema_version"]) is not int or document["schema_version"] != 2:
+        raise LegacyBackupError("admission schema_version must be integer 2; review and migrate existing evidence offline")
+    for name in ("profile_sha256", "runtime_lock_sha256", "config_lock_sha256"):
+        if not isinstance(document[name], str) or not _l4_SHA256.fullmatch(document[name]):
+            raise LegacyBackupError("admission digest is invalid: " + name)
+    platforms = document["platforms"]
+    if (not isinstance(platforms, list) or not platforms or
+            any(not isinstance(value, str) or value not in ("linux", "windows") for value in platforms) or
+            len(set(platforms)) != len(platforms)):
+        raise LegacyBackupError("admission platforms must be unique tested linux/windows values")
+    if document["readiness_adapter"] != _l4_READINESS_ADAPTER:
+        raise LegacyBackupError("admission readiness_adapter is not supported")
+    evidence = document["evidence"]
+    if not isinstance(evidence, dict) or set(evidence) != _l4_EVIDENCE_CATEGORIES:
+        raise LegacyBackupError("admission evidence categories differ")
+    seen = {}
+    for category, item in evidence.items():
+        if not isinstance(item, dict) or set(item) != {"path", "sha256"}:
+            raise LegacyBackupError("admission evidence fields differ: " + category)
+        relative = _l4_report_path(item["path"])
+        _l4_digest = item["sha256"]
+        if not isinstance(_l4_digest, str) or not _l4_SHA256.fullmatch(_l4_digest):
+            raise LegacyBackupError("admission evidence digest is invalid: " + category)
+        binding = (str(relative), _l4_digest)
+        folded = str(relative).casefold()
+        if folded in seen and seen[folded] != binding:
+            raise LegacyBackupError("admission evidence contains conflicting paths or digests")
+        seen[folded] = binding
+    return document
+
+
+def _l4_decode_admission(payload):
+    try:
+        def refuse_constant(_):
+            raise LegacyBackupError("admission contains non-JSON number")
+        document = json.loads(payload.decode("utf-8"), object_pairs_hook=_l4_unique_json_object,
+                              parse_constant=refuse_constant)
+    except (ValueError, UnicodeError, LegacyBackupError) as error:
+        raise LegacyBackupError("cannot decode admission JSON") from error
+    return _l4_validate_admission_shape(document)
+
+
+def _l4_validate_admission_document(document, profile_bytes, runtime_bytes, config_bytes):
+    _l4_validate_admission_shape(document)
+    for name, payload in (("profile_sha256", profile_bytes), ("runtime_lock_sha256", runtime_bytes),
+                          ("config_lock_sha256", config_bytes)):
+        if document[name] != hashlib.sha256(payload).hexdigest():
+            raise LegacyBackupError("admission is stale or invalid: " + name)
+    return document
+
+
+def _l4_evidence_payload_name(path, _l4_digest):
+    relative = _l4_report_path(path)
+    if not isinstance(_l4_digest, str) or not _l4_SHA256.fullmatch(_l4_digest):
+        raise LegacyBackupError("admission evidence digest is invalid")
+    return "evidence/" + _l4_digest + relative.suffix.lower()
+
+
+# Frozen pure definitions from backup_recovery.py.
+
+_l4_BINDING_KEYS = frozenset(("path_flavor", "repository", "catalog", "profile_dir",
+                          "profile_descriptor", "admission", "settings", "data_dir",
+                          "control_dir", "root_adapter"))
+
+
+_l4_EXTERNAL_ASSETS = {
+    "implementation": {"status": "external", "reference": "tooling.json"},
+    "python": {"status": "external", "reference": "tooling.json"},
+    "java": {"status": "external", "reference": "profile.json"},
+    "runtime-artifacts": {"status": "external", "reference": "runtime.lock.json"},
+    "resource-packs": {"status": "conditional-external", "reference": "settings.json"},
+    "entry-services": {"status": "not-captured"},
+}
+
+
+_l4_SOURCE_NAMES = frozenset(("profile.json", "admission.json", "runtime.lock.json",
+                          "config.lock.json", "settings.json", "catalog.json",
+                          "deployment.json", "tooling.json", "recovery.json"))
+
+
+def _l4_digest(payload):
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _l4_object_fields(document, required, optional=(), label="recovery document"):
+    if (not isinstance(document, dict) or not set(required) <= document.keys()
+            or document.keys() - set(required) - set(optional)):
+        raise LegacyBackupError(f"{label} fields are incomplete or unknown")
+
+
+def _l4_decode_json(payload, label):
+    def invalid_constant(_value):
+        raise ValueError("non-JSON number")
+
+    try:
+        value = json.loads(payload.decode("utf-8"), object_pairs_hook=_l4_unique_json_object,
+                           parse_constant=invalid_constant)
+    except (UnicodeError, ValueError, LegacyBackupError) as error:
+        # Keys or malformed content may contain credentials; do not echo them.
+        raise LegacyBackupError(f"invalid {label} JSON") from error
+    if not isinstance(value, dict):
+        raise LegacyBackupError(f"{label} must be an object")
+    return value
+
+
+def _l4_text(value, label):
+    if (not isinstance(value, str) or not value.strip()
+            or any(ord(c) < 32 or ord(c) == 127 or 0xD800 <= ord(c) <= 0xDFFF for c in value)):
+        raise LegacyBackupError(f"{label} must be a nonblank literal string")
+    return value
+
+
+def _l4_id(value):
+    if (not isinstance(value, str) or not IDENTIFIER.fullmatch(value)
+            or WINDOWS_DEVICE.fullmatch(value)):
+        raise LegacyBackupError("catalog instance/profile identifier is invalid")
+    return value
+
+
+def _l4_path(value, flavor, *, canonical=True):
+    """Parse a local path under the recorded flavor; no host Path operations."""
+    _l4_text(value, "recorded path")
+    if flavor not in ("posix", "windows"):
+        raise LegacyBackupError("recorded path_flavor is invalid")
+    if value.startswith(("//", "\\\\")):
+        raise LegacyBackupError("recorded network/device paths are unsupported")
+    path = (PureWindowsPath if flavor == "windows" else PurePosixPath)(value)
+    if flavor == "windows":
+        if path.drive and not re.fullmatch(r"[A-Za-z]:", path.drive):
+            raise LegacyBackupError("recorded Windows drive is invalid")
+        if (path.drive and not path.is_absolute()) or (path.root and not path.drive):
+            raise LegacyBackupError("recorded Windows path must not be drive-relative or drive-implicit")
+        components = path.parts[1:] if path.anchor else path.parts
+        for part in components:
+            if not canonical and part in (".", ".."):
+                continue
+            if (part.endswith((" ", ".")) or any(c in ':*?"<>|' for c in part)
+                    or re.search(r"~[0-9]+(?:\.|$)", part)
+                    or WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" "))):
+                raise LegacyBackupError("recorded Windows path contains an alias or reserved component")
+    elif "\\" in value or PureWindowsPath(value).drive:
+        raise LegacyBackupError("recorded POSIX path has foreign syntax")
+    if canonical and (not path.is_absolute() or ".." in path.parts
+                      or value not in {str(path), path.as_posix()}):
+        raise LegacyBackupError("recorded binding must be a canonical absolute path")
+    return path
+
+
+def _l4_resolve_declared(repository, value, flavor):
+    """Lexically normalize supported declarations, including external ../ paths."""
+    raw = _l4_path(value, flavor, canonical=False)
+    combined = raw if raw.is_absolute() else repository / raw
+    parts = []
+    for component in combined.parts[1:]:
+        if component == "..":
+            if parts:
+                parts.pop()
+        elif component != ".":
+            parts.append(component)
+    resolved = type(repository)(combined.anchor, *parts)
+    return _l4_path(str(resolved), flavor)
+
+
+def _l4_overlaps(first, second):
+    a, b = (tuple(part.casefold() for part in path.parts) for path in (first, second))
+    return a[:len(b)] == b or b[:len(a)] == a
+
+
+def _l4_entry(document):
+
+    _l4_object_fields(document, ("java_target", "signalling_target", "media_target",
+                             "geyser_advertise_address"), label="catalog entry")
+    endpoints = [_l4_parse_endpoint(document[name], "catalog entry", local=True)
+                 for name in ("java_target", "signalling_target", "media_target")]
+    advertised = str(_l4_parse_endpoint(document["geyser_advertise_address"], "catalog entry"))
+    if endpoints[0].port in {endpoints[1].port, 25566, 25567, 25564, 8000} or any(
+            endpoint.port in {25566, 25567, 25564, 8000} for endpoint in endpoints[1:]):
+        raise LegacyBackupError("catalog entry ports conflict")
+    return dict(zip(("java_target", "signalling_target", "media_target",
+                     "geyser_advertise_address"), [*(str(item) for item in endpoints), advertised]))
+
+
+def _l4_validate_catalog(deployment, mapping, binding):
+    """Validate schema2 as captured data and bind every selected path lexically."""
+    _l4_object_fields(binding, _l4_BINDING_KEYS, label="recovery binding")
+    if type(binding["root_adapter"]) is not bool:
+        raise LegacyBackupError("recovery root_adapter must be boolean")
+    flavor = binding["path_flavor"]
+    paths = {name: _l4_path(value, flavor) for name, value in binding.items()
+             if name not in {"path_flavor", "root_adapter", "profile_descriptor"}}
+    descriptor = binding["profile_descriptor"]
+    if descriptor is not None:
+        descriptor = _l4_path(descriptor, flavor)
+    root = paths["repository"]
+    _l4_object_fields(deployment, ("schema_version", "deployment_id", "default_instance", "control_dir",
+                               "entry", "instances", "backup"), ("timeouts",), "deployment catalog")
+    if type(deployment["schema_version"]) is not int or deployment["schema_version"] != 2:
+        raise LegacyBackupError("deployment catalog schema_version must be 2")
+    try:
+        identity = UUID(deployment["deployment_id"])
+        if not identity.int or str(identity) != deployment["deployment_id"]:
+            raise ValueError("noncanonical UUID")
+    except (ValueError, AttributeError, TypeError) as error:
+        raise LegacyBackupError("deployment catalog identity is invalid") from error
+    _l4_object_fields(mapping, ("schema_version", "deployment_id", "instance_id", "instance", "entry",
+                            "backup", "backup_resolved_targets"), label="selected catalog mapping")
+    if (type(mapping["schema_version"]) is not int or mapping["schema_version"] != 2
+            or mapping["deployment_id"] != deployment["deployment_id"]):
+        raise LegacyBackupError("selected catalog identity/schema differs from full catalog")
+    instance_id = _l4_id(mapping["instance_id"])
+    default = _l4_id(deployment["default_instance"])
+    declarations = deployment["instances"]
+    if (not isinstance(declarations, dict) or not declarations or default not in declarations
+            or instance_id not in declarations):
+        raise LegacyBackupError("deployment catalog must contain selected and default instances")
+    timeouts = deployment.get("timeouts", {})
+    _l4_object_fields(timeouts, (), ("announce", "stop", "ready"), "catalog timeouts")
+    for name, value in timeouts.items():
+        minimum, maximum = (0, 300) if name == "announce" else (1, 3600)
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise LegacyBackupError("catalog timeouts value is invalid")
+    if _l4_entry(deployment["entry"]) != mapping["entry"]:
+        raise LegacyBackupError("selected entry differs from full catalog")
+    policy = _l4_decode_backup_policy(deployment["backup"])
+    if mapping["backup"] != deployment["backup"]:
+        raise LegacyBackupError("selected backup policy differs from full catalog")
+    _l4_validate_recorded_bases(mapping["backup_resolved_targets"], policy)
+    bases = [_l4_path(value, flavor) for value in mapping["backup_resolved_targets"]]
+    if bases != [_l4_resolve_declared(root, value, flavor) for value in policy.targets]:
+        raise LegacyBackupError("selected backup targets differ from declared targets")
+    if paths["control_dir"] != _l4_resolve_declared(root, deployment["control_dir"], flavor):
+        raise LegacyBackupError("catalog control path differs from recovery binding")
+    source_paths = [paths["catalog"], root / "settings", root / "profiles", root / "config",
+                    root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup"]
+    evidence_excluded = [paths["catalog"], paths["control_dir"], root / "settings", root / ".tmp",
+                         root / "config", root / "runtime.lock.json", root / "config.lock.json"]
+    instance_paths = {}
+    for name, declaration in declarations.items():
+        _l4_id(name)
+        _l4_object_fields(declaration, ("profile", "directory", "settings", "java"), label="catalog declaration")
+        if declaration["profile"] == ".":
+            if name != "legacy" or declaration["directory"] != "server":
+                raise LegacyBackupError("catalog root adapter must be legacy/server")
+            profile = root
+        else:
+            value = _l4_text(declaration["profile"], "catalog profile")
+            parts = value.split("/")
+            if len(parts) != 2 or parts[0] != "profiles":
+                raise LegacyBackupError("catalog profile must be profiles/ID")
+            _l4_id(parts[1])
+            profile = root / value
+        data, settings, _java = [_l4_resolve_declared(root, declaration[key], flavor)
+                                 for key in ("directory", "settings", "java")]
+        instance_paths[name] = (profile, data, settings)
+        source_paths.append(settings)
+        evidence_excluded.extend((data, settings, profile / "config"))
+    settings_paths = [item[2] for item in instance_paths.values()]
+    for index, first in enumerate(settings_paths):
+        if any(_l4_overlaps(first, second) for second in settings_paths[index + 1:]):
+            raise LegacyBackupError("catalog settings paths overlap")
+    if any(_l4_overlaps(paths["control_dir"], source) for source in source_paths):
+        raise LegacyBackupError("catalog control/source paths overlap")
+    data_paths = []
+    for _profile, data, _settings in instance_paths.values():
+        if any(_l4_overlaps(data, protected) for protected in [paths["control_dir"], *source_paths, *data_paths]):
+            raise LegacyBackupError("catalog data/source paths overlap")
+        data_paths.append(data)
+    protected = [paths["control_dir"], *source_paths, *data_paths]
+    if any(_l4_overlaps(base, source) for base in bases for source in protected):
+        raise LegacyBackupError("catalog backup targets overlap protected paths")
+    selected = declarations[instance_id]
+    if mapping["instance"] != selected:
+        raise LegacyBackupError("selected declaration differs from full catalog")
+    profile, data, settings = instance_paths[instance_id]
+    root_adapter = selected["profile"] == "."
+    expected_descriptor = None if root_adapter else profile / "profile.json"
+    admission = root / "profiles/legacy-root/admission.json" if root_adapter else profile / "admission.json"
+    if (binding["root_adapter"] != root_adapter or descriptor != expected_descriptor
+            or (paths["profile_dir"], paths["data_dir"], paths["settings"]) != (profile, data, settings)
+            or paths["admission"] != admission):
+        raise LegacyBackupError("selected paths differ from recovery binding")
+    evidence_excluded.extend((admission, profile / "runtime.lock.json", profile / "config.lock.json"))
+    if descriptor is not None:
+        evidence_excluded.append(descriptor)
+    return root, flavor, evidence_excluded
+
+
+def _l4_settings_document(payload):
+    """Fixed layout4 unresolved settings schema; never resolve credentials."""
+    settings = _l4_decode_json(payload, "settings")
+    _l4_object_fields(settings, ("schema_version", "values"), ("resource_packs",), "settings")
+    if type(settings["schema_version"]) is not int or settings["schema_version"] != 1:
+        raise LegacyBackupError("archived settings schema_version must be 1")
+    values = settings["values"]
+    if not isinstance(values, dict):
+        raise LegacyBackupError("archived settings values must be an object")
+    for name, value in values.items():
+        if not _l4_VARIABLE.fullmatch(name) or name in _l4_RESERVED_ENTRY_NAMES:
+            raise LegacyBackupError("archived settings input name is invalid or catalog-owned")
+        if (not isinstance(value, str) or (not value.strip() and not (name == "PACK_URL" and value == ""))
+                or "${" in value or (value.startswith("env:") and not _l4_VARIABLE.fullmatch(value[4:]))):
+            raise LegacyBackupError("archived settings input value is invalid")
+    if "resource_packs" in settings:
+        # This validates only unresolved syntax; no URL is opened or printed.
+        _l4_validate_resource_packs(settings["resource_packs"])
+    return settings
+
+
+def _l4_input_inventory(manifest, settings):
+    occurrences = {}
+    for entry in manifest.values():
+        for name, default in entry["placeholders"].items():
+            if not _l4_VARIABLE.fullmatch(name):
+                raise LegacyBackupError("config placeholder name is invalid")
+            occurrences.setdefault(name, []).append(default)
+    if set(settings["values"]) - occurrences.keys():
+        raise LegacyBackupError("archived settings contains undeclared inputs")
+    inputs = []
+    for name, defaults in sorted(occurrences.items()):
+        if name in _l4_RESERVED_ENTRY_NAMES or (name == "PACK_URL" and "resource_packs" in settings):
+            continue
+        complete = all(value is not None for value in defaults)
+        if name in settings["values"]:
+            value = settings["values"][name]
+            kind, environment = (("environment-reference", value[4:]) if value.startswith("env:")
+                                 else ("literal", None))
+        else:
+            kind, environment = ("ambient-with-default" if complete else "ambient-required"), name
+        inputs.append({"name": name, "kind": kind, "environment": environment, "defaults_complete": complete})
+    return inputs
+
+
+def _l4_config_manifest(payload):
+
+    document = _l4_decode_json(payload, "config lock")
+    _l4_object_fields(document, ("schema_version", "files"), ("notes",), "config lock")
+    if type(document["schema_version"]) is not int or document["schema_version"] != 1:
+        raise LegacyBackupError("config lock schema_version must be 1")
+    return _l4_parse_manifest(payload)
+
+
+def _l4_validate_provenance(files, implementation_revision):
+    """Check exact bytes and semantic relations, returning safe CLI summaries."""
+
+    if not _l4_SOURCE_NAMES <= files.keys() or any(not isinstance(value, bytes) for value in files.values()):
+        raise LegacyBackupError("snapshot lacks complete immutable source provenance")
+    recovery = _l4_decode_json(files["recovery.json"], "recovery")
+    _l4_object_fields(recovery, ("schema_version", "scope", "binding", "inputs", "external_assets"))
+    if (type(recovery["schema_version"]) is not int or recovery["schema_version"] != 1
+            or recovery["scope"] != "selected-instance" or recovery["external_assets"] != _l4_EXTERNAL_ASSETS):
+        raise LegacyBackupError("recovery version, scope or external asset categories are invalid")
+    mapping = _l4_decode_json(files["catalog.json"], "selected catalog")
+    deployment = _l4_decode_json(files["deployment.json"], "deployment catalog")
+    root, flavor, excluded = _l4_validate_catalog(deployment, mapping, recovery["binding"])
+    profile = _l4_descriptor(_l4_decode_json(files["profile.json"], "profile"))
+    runtime = _l4_parse_lock(files["runtime.lock.json"])
+    server = next(item for item in runtime["artifacts"] if item["kind"] == "server")
+    if server["version"] != profile["minecraft_version"] or not server.get("build"):
+        raise LegacyBackupError("archived profile/runtime release or build differs")
+    if recovery["binding"]["root_adapter"] and (
+            files["profile.json"] != _l4_canonical_json(_l4_baseline_profile())
+            or (server["version"], server["build"], server["sha256"].lower()) != ("26.2", "135", _l4_BASELINE_SHA256)):
+        raise LegacyBackupError("archived root adapter differs from baseline")
+    admission = _l4_decode_admission(files["admission.json"])
+    _l4_validate_admission_document(admission, files["profile.json"], files["runtime.lock.json"], files["config.lock.json"])
+    manifest = _l4_config_manifest(files["config.lock.json"])
+    expected_names = set(_l4_SOURCE_NAMES)
+    template_aliases = set()
+    for name, entry in manifest.items():
+        relative = _l4_relative_path(name, "config template")
+        if (name.casefold() in template_aliases or any(WINDOWS_DEVICE.fullmatch(part.partition(".")[0]) for part in relative.parts)
+                or entry["class"] != "source" or _l4_classify(name) != "source"):
+            raise LegacyBackupError("archived config template scope or alias is invalid")
+        template_aliases.add(name.casefold())
+        expected_names.add("config/" + name)
+        payload = files.get("config/" + name)
+        if payload is None or not _l4_SHA256.fullmatch(entry["sha256"].lower()) or _l4_digest(payload) != entry["sha256"].lower():
+            raise LegacyBackupError("archived config template differs from config lock")
+        try:
+            declared = set(entry["placeholders"])
+            actual = set(_l4_PLACEHOLDER.findall(payload.decode("utf-8")))
+        except UnicodeError as error:
+            raise LegacyBackupError("archived config template must use UTF-8") from error
+        if declared != actual:
+            raise LegacyBackupError("archived config placeholders differ from config lock")
+    settings = _l4_settings_document(files["settings.json"])
+    expected_inputs = _l4_input_inventory(manifest, settings)
+    inputs = recovery["inputs"]
+    if not isinstance(inputs, list):
+        raise LegacyBackupError("recovery inputs must be an array")
+    for item in inputs:
+        _l4_object_fields(item, ("name", "kind", "environment", "defaults_complete"), label="recovery input")
+        if type(item["defaults_complete"]) is not bool:
+            raise LegacyBackupError("recovery input defaults_complete must be boolean")
+    if inputs != expected_inputs:
+        raise LegacyBackupError("recovery input inventory differs from captured lock/settings")
+    report_bytes = {}
+    for item in admission["evidence"].values():
+        path = _l4_resolve_declared(root, item["path"], flavor)
+        if any(_l4_overlaps(path, protected) for protected in excluded):
+            raise LegacyBackupError("archived admission report overlaps protected source/data paths")
+        name = _l4_evidence_payload_name(item["path"], item["sha256"])
+        expected_names.add(name)
+        payload = files.get(name)
+        if payload is None or not 0 < len(payload) <= 8 * 1024 * 1024 or _l4_digest(payload) != item["sha256"]:
+            raise LegacyBackupError("archived admission report is missing, oversized or corrupt")
+        report_bytes[name] = payload
+    if sum(map(len, report_bytes.values())) > 64 * 1024 * 1024:
+        raise LegacyBackupError("archived admission reports exceed total byte limit")
+    if set(files) != expected_names:
+        raise LegacyBackupError("snapshot provenance does not have exact source/evidence coverage")
+    tooling = _l4_validate_tooling(_l4_decode_json(files["tooling.json"], "tooling"))
+    if tooling.revision != implementation_revision:
+        raise LegacyBackupError("snapshot implementation revision differs from tooling manifest")
+    packs = settings.get("resource_packs")
+    pack_count = (sum(item is not None for item in [packs["default"], *packs["worlds"].values()])
+                  if packs is not None else None)
+    return {"scope": "selected-instance", "deployment_id": mapping["deployment_id"],
+            "instance_id": mapping["instance_id"], "catalog_instance_count": len(deployment["instances"]),
+            "report_payload_count": len(report_bytes), "inputs": inputs,
+            "external_assets": recovery["external_assets"], "java_major": profile["java_major"],
+            "runtime_artifact_count": len(runtime["artifacts"]), "enabled_pack_declaration_count": pack_count,
+            "tooling_manifest_sha256": tooling.document()["manifest_sha256"],
+            "tooling_git_match": tooling.document()["git_match"]}
+
+
+# Frozen pure definitions from tooling_provenance.py.
+
+_l4_GIT_REVISION = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
+
+
+_l4_REQUIRED = frozenset(("requirements.txt", "scripts/serverctl.py", "scripts/instance_backup.py",
+                      "scripts/instance_context.py", "scripts/instance_lifecycle.py"))
+
+
+_l4_IGNORED_DIRS = frozenset(("__pycache__", ".tmp", ".pytest_cache"))
+
+
+def _l4_json(document):
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
+
+
+def _l4_operational(name):
+    parts = name.split("/")
+    return name == "requirements.txt" or (parts[0] == "scripts" and len(parts) > 1 and
+        not any(part in _l4_IGNORED_DIRS for part in parts[1:-1]) and Path(name).suffix in (".py", ".sh", ".cmd"))
+
+
+def _l4_validate_name(name):
+    try:
+        path = _l4_relative_path(name, "tooling file")
+    except LegacyBackupError as error:
+        raise LegacyBackupError("tooling contains an unsafe file name") from error
+    if (not _l4_operational(name) or any(WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" ")) or
+            re.search(r"~[0-9]+(?:\.|$)", part) for part in path.parts)):
+        raise LegacyBackupError("tooling file is outside the operational inventory")
+
+
+@dataclass(frozen=True)
+class _l4_Tooling:
+    """Canonical immutable observation; document() returns a fresh mutable copy."""
+    payload: bytes
+
+    def document(self):
+        return json.loads(self.payload)
+
+    @property
+    def revision(self):
+        document = self.document()
+        return (document["git_revision"] if document["git_match"] == "matched"
+                else "sha256:" + document["manifest_sha256"])
+
+
+def _l4_validate_tooling(document):
+    keys = {"schema_version", "files", "manifest_sha256", "git_revision", "git_match",
+            "requirements_text", "environment"}
+    if not isinstance(document, dict) or set(document) != keys:
+        raise LegacyBackupError("tooling fields differ")
+    if type(document["schema_version"]) is not int or document["schema_version"] != 1:
+        raise LegacyBackupError("tooling schema_version must be integer 1")
+    files = document["files"]
+    if not isinstance(files, dict) or not _l4_REQUIRED.issubset(files) or list(files) != sorted(files):
+        raise LegacyBackupError("tooling inventory must be sorted and include required sources")
+    folded = set()
+    for name, _l4_digest in files.items():
+        _l4_validate_name(name)
+        if name.casefold() in folded:
+            raise LegacyBackupError("tooling inventory contains case aliases")
+        folded.add(name.casefold())
+        if not isinstance(_l4_digest, str) or not _l4_SHA256.fullmatch(_l4_digest):
+            raise LegacyBackupError("tooling file digest is invalid")
+    if document["manifest_sha256"] != hashlib.sha256(_l4_json(files)).hexdigest():
+        raise LegacyBackupError("tooling manifest digest differs")
+    requirements = document["requirements_text"]
+    try:
+        if not isinstance(requirements, str) or hashlib.sha256(requirements.encode("utf-8")).hexdigest() != files["requirements.txt"]:
+            raise LegacyBackupError("tooling requirements text differs from its digest")
+    except UnicodeError as error:
+        raise LegacyBackupError("tooling requirements text is invalid UTF-8") from error
+    revision, match = document["git_revision"], document["git_match"]
+    if (match not in ("matched", "modified", "unavailable") or
+            (match == "unavailable" and revision is not None) or
+            (match != "unavailable" and (not isinstance(revision, str) or not _l4_GIT_REVISION.fullmatch(revision)))):
+        raise LegacyBackupError("tooling Git evidence is inconsistent")
+    environment = document["environment"]
+    if not isinstance(environment, dict) or set(environment) != {"python_implementation", "python_version", "pyyaml_version"}:
+        raise LegacyBackupError("tooling environment fields differ")
+    for name, value in environment.items():
+        if value is None and name == "pyyaml_version":
+            continue
+        if not isinstance(value, str) or not value.strip() or any(ord(c) < 32 for c in value):
+            raise LegacyBackupError("tooling environment observation is invalid")
+    return _l4_Tooling(_l4_json(document))
+
+
 def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
     metadata = _read_metadata(files["snapshot.json"])
     version = metadata.get("layout_version")
-    if type(version) is not int or version not in (2, 3):
-        raise LegacyBackupError("unsupported snapshot layout; accepts flat/layout2/layout3; use verify_backup.py for layout4")
+    if type(version) is not int or version not in (2, 3, 4):
+        raise LegacyBackupError("unsupported snapshot layout; accepts flat/layout2/layout3/layout4; use verify_backup.py for layout5")
     if metadata.keys() != METADATA_FIELDS:
         raise LegacyBackupError("snapshot metadata fields are incomplete or unknown")
     if (not isinstance(metadata["created_at"], str)
@@ -360,15 +1397,15 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
         raise LegacyBackupError("snapshot generation is invalid")
     if metadata["provenance_source"] != ("offline-observed" if generation is None else "generation"):
         raise LegacyBackupError("snapshot provenance observation does not match its generation")
-    if version == 3:
+    if version >= 3:
         if metadata["created_at"] != snapshot.name:
             raise LegacyBackupError("snapshot timestamp differs from its directory")
         if _read(files["COMPLETE"]) != b"":
-            raise LegacyBackupError("layout3 COMPLETE marker must be empty")
+            raise LegacyBackupError(f"layout{version} COMPLETE marker must be empty")
     _deployment_id(metadata["deployment_id"])
     _instance_id(metadata["instance_id"])
-    if version == 3 and UUID(metadata["deployment_id"]).int == 0:
-        raise LegacyBackupError("layout3 deployment_id must be a nonzero UUID")
+    if version >= 3 and UUID(metadata["deployment_id"]).int == 0:
+        raise LegacyBackupError(f"layout{version} deployment_id must be a nonzero UUID")
     if deployment_id is not None and deployment_id != metadata["deployment_id"]:
         raise LegacyBackupError("snapshot deployment identity mismatch")
     if instance_id is not None and instance_id != metadata["instance_id"]:
@@ -385,11 +1422,13 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
         if name and name not in {"data", "provenance", "snapshot.json", "manifest.sha256", "COMPLETE"} and not name.startswith(("data/", "provenance/")):
             raise LegacyBackupError(f"snapshot has an unexpected envelope path: {name}")
     sources = metadata["source_sha256"]
-    if not isinstance(sources, dict) or not REQUIRED_SOURCES <= sources.keys():
+    required_sources = _l4_SOURCE_NAMES if version == 4 else REQUIRED_SOURCES
+    if not isinstance(sources, dict) or not required_sources <= sources.keys():
         raise LegacyBackupError("snapshot lacks required source provenance")
     for name, digest in sources.items():
         _relative(name)
-        if name not in REQUIRED_SOURCES and not name.startswith("config/"):
+        prefixes = ("config/", "evidence/") if version == 4 else ("config/",)
+        if name not in required_sources and not name.startswith(prefixes):
             raise LegacyBackupError(f"unknown snapshot provenance source: {name}")
         if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or entries.get(f"provenance/{name}") != digest):
@@ -398,23 +1437,45 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
         raise LegacyBackupError("snapshot source provenance does not cover the exact captured sources")
     if version == 3:
         _historical_layout3_mapping(_read_metadata(files["provenance/catalog.json"]), metadata)
+    if version == 4:
+        payloads = {name: _read(files["provenance/" + name]) for name in sources}
+        if any(hashlib.sha256(payload).hexdigest() != sources[name] for name, payload in payloads.items()):
+            raise LegacyBackupError("snapshot provenance changed during verification")
+        try:
+            summary = _l4_validate_provenance(payloads, metadata["implementation_revision"])
+        except (LegacyBackupError, ValueError, TypeError, KeyError, AttributeError) as error:
+            # Frozen validators preserve historical semantics, including some
+            # diagnostic strings that interpolate inputs. Do not disclose those
+            # private archived inputs through the public CLI refusal.
+            raise LegacyBackupError("layout4 source/recovery semantic evidence is invalid") from error
+        if any(summary[name] != metadata[name] for name in ("deployment_id", "instance_id")):
+            raise LegacyBackupError("snapshot catalog provenance identity mismatch")
+        expected_directories = {parent.as_posix() for name in sources
+                                for parent in PurePosixPath(name).parents if parent.as_posix() != "."}
+        actual_directories = {name.removeprefix("provenance/") for name in inventory
+                              if name.startswith("provenance/") and name not in files}
+        if actual_directories != expected_directories:
+            raise LegacyBackupError("snapshot provenance directory coverage differs")
+    notes = ["Identity is the identity recorded in the hashed historical envelope.",
+             ("Historical deployment policy is verified; this archive earns no current retention/freshness credit."
+              if version >= 3 else "No deployment retention-policy evidence is present in layout2."),
+             ("Frozen layout4 catalog, source/admission/report, template, tooling and recovery semantics are verified; "
+              "resource-pack bytes, external tooling/runtime and secrets remain external."
+              if version == 4 else "Full catalog, evidence reports, tooling and environment secrets are not captured by these formats."),
+             "Integrity verification does not establish save compatibility or runtime admission."]
     return VerificationReport(
         str(snapshot), f"layout{version}", metadata["created_at"], count,
         metadata["deployment_id"], metadata["instance_id"], metadata["provenance_source"],
-        notes=("Identity is the identity recorded in the hashed historical envelope.",
-               ("Historical deployment policy is verified; this archive earns no current retention/freshness credit."
-                if version == 3 else "No deployment retention-policy evidence is present in layout2."),
-               "Full catalog, evidence reports, tooling and environment secrets are not captured by these formats.",
-               "Integrity verification does not establish save compatibility or runtime admission."),
+        notes=tuple(notes),
     )
 
 
 def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
     """Verify one explicit historical snapshot without consulting live state.
 
-    Optional identities require layout2/layout3 and compare against recorded
+    Optional identities require layout2/layout3/layout4 and compare against recorded
     metadata. No parent OWNER.json, current catalog, source paths, or backup
-    destinations are consulted. Layout3 requires an empty COMPLETE and timestamp
+    destinations are consulted. Layout3/layout4 require an empty COMPLETE and timestamp
     binding; flat/layout2 require only the historical regular marker presence.
     """
     try:
@@ -435,22 +1496,22 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
         elif "snapshot.json" in files:
             report = _layout(snapshot, files, before, deployment_id=deployment_id, instance_id=instance_id)
         else:
-            raise LegacyBackupError("unsupported or incomplete snapshot; expected flat/layout2/layout3 markers")
+            raise LegacyBackupError("unsupported or incomplete snapshot; expected flat/layout2/layout3/layout4 markers")
         _, after = _inventory(snapshot)
         if before != after:
             raise LegacyBackupError("snapshot tree changed during verification")
         return report
     except LegacyBackupError:
         raise
-    except (OSError, UnicodeError, ValueError) as error:
+    except (OSError, UnicodeError, ValueError, TypeError, KeyError, AttributeError) as error:
         raise LegacyBackupError(f"cannot verify historical snapshot: {error}") from error
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="explicit historical snapshot directory")
-    parser.add_argument("--deployment-id", help="require the recorded layout2/layout3 deployment UUID")
-    parser.add_argument("--instance-id", help="require the recorded layout2/layout3 instance identifier")
+    parser.add_argument("--deployment-id", help="require the recorded layout2/layout3/layout4 deployment UUID")
+    parser.add_argument("--instance-id", help="require the recorded layout2/layout3/layout4 instance identifier")
     parser.add_argument("--json", action="store_true", help="print the verification report as JSON")
     arguments = parser.parse_args(argv)
     try:

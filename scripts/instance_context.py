@@ -450,7 +450,7 @@ def load_deployment(root, catalog_path=None):
         raise VerificationError("default_instance does not name a declared instance")
     _validate_layout(root, catalog, control, instances)
     protected = tuple(dict.fromkeys([catalog, root / "settings", control, root / "profiles", root / "config",
-                                     root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup",
+                                     root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup", root / "public/packs",
                                      *[context.data_dir for context in instances.values()],
                                      *[context.settings_path for context in instances.values()],
                                      *[context.config_dir for context in instances.values()]]))
@@ -465,6 +465,13 @@ def _validate_layout(root, catalog, control, instances):
     source_paths = [catalog, root / "settings", root / "profiles", root / "config",
                     root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup"]
     settings_paths = [context.settings_path for context in instances.values()]
+    public_root = root / "public/packs"
+    for path in [control, *source_paths, *settings_paths,
+                 *(context.profile_dir for context in instances.values() if context.profile_path is not None),
+                 *(context.data_dir for context in instances.values())]:
+        if overlaps(public_root, path):
+            raise VerificationError("public/packs overlaps a declared source/settings/data/control path")
+    source_paths.append(public_root)
     for index, first in enumerate(settings_paths):
         if any(overlaps(first, second) for second in settings_paths[index + 1:]):
             raise VerificationError("instances must use separate settings files")

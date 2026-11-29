@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Actual process ownership, IPC and narrow control behavior"}
+{"file":".trellis/spec/backend/frpc-scenes.md","reason":"Optional composition, preflight and stop ordering"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Tooling inventory and selected environment external recovery identity"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/python-entry.md","reason":"Caller map, resolver precedence and Windows native proof"}

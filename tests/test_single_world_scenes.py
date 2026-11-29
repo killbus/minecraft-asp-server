@@ -25,7 +25,7 @@ class SingleWorldSceneTests(unittest.TestCase):
         (self.server / "Adventure_A").mkdir(parents=True)
         (self.server / "Adventure_A/level.dat").write_bytes(b"native save")
         (self.server / "DimensionOnly/region").mkdir(parents=True)
-        (self.server / "packs").mkdir()
+        (self.root / "public/packs").mkdir(parents=True)
         self.config = self.root / "frpc.toml"
         self.config.write_text("serverAddr = 'example.com'\n", encoding="utf-8")
         self.manifest = self.root / "production.scene"

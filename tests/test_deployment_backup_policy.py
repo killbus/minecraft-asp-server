@@ -99,6 +99,10 @@ class DeploymentPolicyTests(unittest.TestCase):
     def select(self):
         return contexts.load_deployment(self.root).select(for_start=False)
 
+    def register(self, selected):
+        with Lease(root_lease_path(selected.data_dir)):
+            guards.bind_identity(selected)
+
     def test_v1_missing_policy_and_duplicate_policy_fields_refuse(self):
         for document in ({**self.catalog, "schema_version": 1},
                          {key: value for key, value in self.catalog.items() if key != "backup"}):
@@ -197,6 +201,7 @@ class DeploymentPolicyTests(unittest.TestCase):
 
     def test_manual_fresh_context_observes_consistent_settings_but_refuses_binding_drift(self):
         selected = self.select()
+        self.register(selected)
         path = selected.settings_path
         settings = json.loads(path.read_text())
         settings["resource_packs"]["worlds"]["trials"] = None
@@ -316,8 +321,18 @@ class DeploymentPolicyTests(unittest.TestCase):
                                             Lease(deployment_lease_path(selected.control_dir)))
         self.assertFalse((self.root / "backups").exists())
 
+    def test_unregistered_manual_backup_refuses_before_source_capture(self):
+        selected = self.select()
+        self.assertIsNone(guards.registered_context(selected.data_dir))
+        with patch.object(snapshots, "capture_context_provenance") as capture, \
+                self.assertRaisesRegex(VerificationError, "adopted offline"):
+            gateway.dispatch_backup(selected)
+        capture.assert_not_called()
+        self.assertFalse((self.root / "backups").exists())
+
     def test_manual_backup_captures_fresh_stopped_settings_as_one_observation(self):
         selected = self.select()
+        self.register(selected)
         write_admission(self.root)
         (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         document = json.loads(selected.settings_path.read_text())
@@ -335,6 +350,7 @@ class DeploymentPolicyTests(unittest.TestCase):
 
     def test_manual_source_edit_during_capture_cannot_publish_complete(self):
         selected = self.select()
+        self.register(selected)
         write_admission(self.root)
         (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         original = snapshots.capture_context_provenance
@@ -430,12 +446,19 @@ class DeploymentPolicyTests(unittest.TestCase):
         self.save()
         deployment = contexts.load_deployment(self.root)
         second = deployment.instances["second"]
+        self.register(second)
         admission = json.loads(deployment.instances["legacy"].admission_path.read_text())
         admission["profile_sha256"] = second.profile_sha256
         write_json(second.admission_path, admission)
         (second.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         class Services(HelperServices):
             initialize_tooling = lifecycle.Services.initialize_tooling
+            def prepare(self, *args, **kwargs):
+                prepared = super().prepare(*args, **kwargs)
+                # Full offline capture/rechecks exceed the normal helper's 30s
+                # lifetime on Windows. Keep this actual child bounded while the
+                # test, not its wall clock, drives graceful owner shutdown.
+                return replace(prepared, argv=(*prepared.argv, "180"))
         owner = lifecycle.Owner(deployment, Services()).acquire()
         server = lifecycle.ControlServer(owner)
         thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)

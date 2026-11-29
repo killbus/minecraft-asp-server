@@ -6,6 +6,7 @@ import re
 from urllib.parse import urlsplit
 
 from entry_config import reject_reserved_inputs
+from resource_pack_assets import validate_local_descriptor
 from verify_runtime import VerificationError, require_text, unique_json_object
 
 VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -54,11 +55,12 @@ def validate_resource_packs(policy):
         raise VerificationError("resource_packs worlds must be an object")
     for name in policy["worlds"]:
         require_world(name)
+    assets = {}
     for label, descriptor in [("default", policy["default"]), *policy["worlds"].items()]:
         if descriptor is None:
             continue
-        if not isinstance(descriptor, dict) or set(descriptor) != {"url", "sha1"}:
-            raise VerificationError(f"resource_packs {label}: use null or exactly url and sha1")
+        if not isinstance(descriptor, dict) or set(descriptor) not in ({"url", "sha1"}, {"url", "sha1", "asset"}):
+            raise VerificationError(f"resource_packs {label}: use null or url and sha1 with optional asset")
         url = require_text(descriptor["url"], f"resource_packs {label} url")
         if "${" in url or "<" in url or ">" in url:
             raise VerificationError(f"resource_packs {label} url must not contain a placeholder")
@@ -67,6 +69,13 @@ def validate_resource_packs(policy):
         if not isinstance(digest, str) or not SHA1.fullmatch(digest):
             raise VerificationError(f"resource_packs {label} sha1 must contain 40 hexadecimal characters")
         descriptor["sha1"] = digest.lower()
+        if "asset" in descriptor:
+            validate_local_descriptor(descriptor)
+            name = descriptor["asset"]
+            binding = (name, descriptor["sha1"])
+            if name.casefold() in assets and assets[name.casefold()] != binding:
+                raise VerificationError("resource_packs contains case aliases or conflicting asset digests")
+            assets[name.casefold()] = binding
 
 
 def read_host_settings(path):

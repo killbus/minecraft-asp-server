@@ -1,0 +1,53 @@
+{
+  "config_lock_sha256": "a00467d523f194db2630cad054934953639b8cc1afd0a8d617d5ec2f5d70a7d9",
+  "evidence": {
+    "bedrock_login": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "build": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "java": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "java_login": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "packs": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "plugins": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "readiness": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "real_ip": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "save": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    },
+    "uuid": {
+      "path": "profiles/paper/evidence/native.md",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7"
+    }
+  },
+  "platforms": [
+    "linux",
+    "windows"
+  ],
+  "profile_sha256": "44ef466eb64436b7bae3c05ed1f3af9f93572f3fd3388e4355b4681fe9cfe938",
+  "readiness_adapter": "paper-geyser-nethernet-v1",
+  "runtime_lock_sha256": "f750a8c6780fafbd737aa2ff717b4abf2144c6f5a0e69620a85ad43ec30d0e96",
+  "schema_version": 2
+}

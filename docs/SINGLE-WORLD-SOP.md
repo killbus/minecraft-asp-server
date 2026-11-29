@@ -1,10 +1,13 @@
 # Single-world Paper startup
 
 For lifecycle ownership, required catalog v2, deployment backup policy,
-layout4 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
+layout5 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
 page covers native save preparation and resource packs within that model.
 Every server requires reviewed profile admission; no no-catalog first-boot
 fallback is available. Native admission is not supplied by helper tests.
+Prepare or select the persistent Python environment once using
+[environment setup](INSTANCE-SOP.md#requirements-and-files); wrappers need no
+activation. Direct `python` commands below mean that selected interpreter.
 
 This branch runs one Paper 26.2 build 135 process with one selected primary
 native save. Stop the process, select a save, then start again. Its normal
@@ -229,7 +232,7 @@ selection. There is no settings or environment world registry.
 
 For instance settings without `resource_packs`, `PACK_URL` renders Paper's native `resource-pack` property
 for the active process. Choose `"PACK_URL": ""` explicitly to offer no pack, or set a public
-`https://<entry-host>:<port>/public-packs/<file>.zip` URL. The key remains required;
+`https://<entry-host>:<port>/packs/<file>.zip` URL. The key remains required;
 `--set PACK_URL=` explicitly clears it for one apply. Plain HTTP is allowed
 only for loopback testing (`127.0.0.1`, `localhost`, `[::1]`). The template uses
 `require-resource-pack=false`; SHA-1, ID and prompt remain empty. For cached
@@ -258,8 +261,9 @@ For Painted only when starting `trials`:
     "default": null,
     "worlds": {
       "trials": {
-        "url": "https://<your-existing-entry-host>:<port>/public-packs/pack-a.zip",
-        "sha1": "<40 hexadecimal characters from the served ZIP>"
+        "url": "https://<your-existing-entry-host>:<port>/packs/pack-a.zip",
+        "sha1": "<40 hexadecimal characters from the served ZIP>",
+        "asset": "pack-a.zip"
       }
     }
   }
@@ -270,12 +274,12 @@ Compute the digest from the exact file being served, not from a differently
 repacked original download:
 
 ```sh
-sha1sum public-packs/pack-a.zip
+sha1sum public/packs/pack-a.zip
 python3 -B scripts/select_resource_pack.py --world trials --check
 python3 -B scripts/select_resource_pack.py --world world --check
 ```
 
-Windows equivalent: `Get-FileHash -Algorithm SHA1 public-packs/pack-a.zip` and
+Windows equivalent: `Get-FileHash -Algorithm SHA1 public/packs/pack-a.zip` and
 `python -B scripts/select_resource_pack.py --world trials --check`.
 
 With the section present, `apply_config.py` always renders an empty canonical
@@ -329,7 +333,7 @@ Changing the URL also changes the native default ID and can require one new
 download; keep the URL stable while the content is unchanged.
 
 To distinguish these cases, observe the packs sidecar's access log during a
-reconnect. A new `GET /public-packs/pack-a.zip` with a full `200` transfer is download
+reconnect. A new `GET /packs/pack-a.zip` with a full `200` transfer is download
 evidence. Client `latest.log` may instead say `Returning cached file since
 actual hash matches requested` followed by `Reloading ResourceManager`.
 Repeated entries in the client's `downloads/log.json` alone do not prove HTTP
@@ -338,14 +342,14 @@ Geyser does not turn this ZIP into a Bedrock pack.
 
 ### Serving packs through the existing entry
 
-Place regenerable pack ZIPs in an explicit shared directory such as
-`public-packs/`, outside every instance/source/control root, and retain source
-and hashes separately. The packs server strips `/public-packs/` for this directory.
-The old server/packs default lies inside instance data and refuses.
+Publish immutable ZIPs into deployment `public/packs/` using `publish_pack.py`.
+The HTTP prefix is fixed `/packs/`, independent of physical directory names.
+Settings asset references bind local files to backup coverage for the default and
+all named worlds. Remote-only references remain external. See the
+[instance pack procedure](INSTANCE-SOP.md#shared-public-resource-packs).
 The shared scene owns it with `--serve-packs`, or forwards to an independently
 managed server with `--packs 127.0.0.1:8000`. These modes are mutually exclusive.
-Owned serving derives the prefix from the served directory name (`/public-packs/`
-in this example). For an external backend, `MUX_PACKS_PREFIX` selects its prefix;
+Owned serving always uses `/packs/`. For an external backend, `MUX_PACKS_PREFIX` selects its prefix;
 use the same prefix in the public URL and backend server configuration.
 
 For production, keep frpc manifests/configs, binaries, combined certificate/key
@@ -356,7 +360,7 @@ provider frpc can own TCP entries. Point TCP frpc at HAProxy `127.0.0.1:25566`,
 not directly at Paper. A typical preview is:
 
 ```sh
-MUX_PACKS_DIR=public-packs scripts/scenes/frpc-shared-tcp.sh up --scene /path/to/production.scene \
+scripts/scenes/frpc-shared-tcp.sh up --scene /path/to/production.scene \
   --tls-cert /path/to/entry-combined.pem --proxy-protocol \
   --serve-packs --packs-port 8000 --world Adventure_A --dry-run
 ```
@@ -370,7 +374,7 @@ scene cannot select a world. Omit the option to retain the existing default.
 The shared scene starts frpc sidecars, then HAProxy, then its packs sidecar
 when requested, and starts Paper only after prerequisites are ready. TCP traffic
 enters the shared frontend: Java goes to Paper, TLS goes through termination,
-and decrypted HTTP is inspected before routing `/public-packs/` to the pack server
+and decrypted HTTP is inspected before routing `/packs/` to the pack server
 or signaling to Geyser. The TLS frontend waits for decrypted HTTP bytes before
 making that routing decision.
 NetherNet media uses the separate UDP tunnel to Geyser `19132`.
@@ -412,13 +416,14 @@ require_all and cold_start enabled/min_interval_minutes. Switch/manual snapshots
 are always fresh; stop alone does not snapshot. Retired environment overrides
 are errors, including ASP_SKIP_BACKUP, KEEP and ALLOW_ONLINE.
 
-Current layout4 copies contain all native saves and non-regenerable player/
+Current layout5 copies contain all native saves and non-regenerable player/
 plugin/identity state, with selected launch/offline provenance, the full catalog,
-admission report payloads and explicit tooling/secret recovery prerequisites. Runtime JARs,
+admission observations, safe report payloads, referenced local pack ZIPs and
+explicit tooling/secret recovery prerequisites. Runtime JARs,
 libraries and known caches remain reinstallable exclusions. Do not restore
 control/IPC state as server data or overwrite a running instance.
 
-Old flat/layout2/layout3 snapshots remain untouched and excluded from current retention
+Old flat/layout2/layout3/layout4 snapshots remain untouched and excluded from current retention
 and freshness. Verify them using the separate read-only script:
 
 ```sh

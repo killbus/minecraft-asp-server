@@ -6,7 +6,8 @@ selected/raw check/dry-run retain no-write behavior and require a declaration.
 Generic read-only comparison requires explicit `--artifact`. Every mutating raw root must match a v2 declaration and its selected
 bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
 Offline preparation does not require admission or installed runtime; startup
-and current backup enforce separate evidence gates. Rendering grammar follows.
+enforces affirmative admission; current offline backup preserves an admission
+observation with valid source/runtime prerequisites. Rendering grammar follows.
 Root `config/` and its locks are the public baseline. Complete operational
 bundles under `profiles/<id>/` are ignored deployment-local source inputs; only
 the profiles guide is public. Template hashes describe exact selected bytes,
@@ -247,9 +248,10 @@ Recheck sources and destination safety before each replacement. Per-file
 
 Template/lock changes invalidate admission. Stop and back up with the prior
 valid source/admission set before upgrading. Offline apply can precede runtime,
-prepared save and admission; production startup/current backup retain gates.
+prepared save and admission; production startup retains its admission gate,
+while offline backup retains source/runtime integrity and records admission status.
 Startup/switch check installed semantics and never render. Rollback restores
-matched code/profile/settings/native/admission inputs. Layout4 preserves captured
+matched code/profile/settings/native/admission inputs. Layout5 preserves captured
 entry, full deployment catalog, admission report bytes and unresolved settings;
 archived documents do not use current operational decoding. Recovery metadata
 records input names/kinds/env references and whether all defaults are complete,
@@ -361,7 +363,7 @@ native bytes before apply.
   registration/admission required for preparation, no unmarked-root escape
 - named-save manifest injection and native save/configuration root collision refusal
 - current snapshots capture selected settings plus catalog policy as hashed
-  layout4 provenance, independent of environment credential resolution
+  layout5 provenance, independent of environment credential resolution
 
 - selected/raw parity, explicit artifact boundary, no preview writes/control leases
 - all reserved conflicts before secrets, exact token mapping and rendered semantics

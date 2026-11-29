@@ -1,4 +1,4 @@
-"""Pure layout4 recovery evidence validation, without consulting recorded hosts.
+"""Pure layout5 recovery evidence validation, without consulting recorded hosts.
 
 All paths in these documents are evidence. This module never opens them, resolves
 environment variables, restores files, or treats retained admission as new-host
@@ -23,16 +23,15 @@ VARIABLE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9_-]*")
 BINDING_KEYS = frozenset(("path_flavor", "repository", "catalog", "profile_dir",
                           "profile_descriptor", "admission", "settings", "data_dir",
-                          "control_dir", "root_adapter"))
+                          "control_dir", "root_adapter", "pack_root"))
 EXTERNAL_ASSETS = {
     "implementation": {"status": "external", "reference": "tooling.json"},
     "python": {"status": "external", "reference": "tooling.json"},
     "java": {"status": "external", "reference": "profile.json"},
     "runtime-artifacts": {"status": "external", "reference": "runtime.lock.json"},
-    "resource-packs": {"status": "conditional-external", "reference": "settings.json"},
     "entry-services": {"status": "not-captured"},
 }
-SOURCE_NAMES = frozenset(("profile.json", "admission.json", "runtime.lock.json",
+SOURCE_NAMES = frozenset(("profile.json", "admission-observation.json", "packs.json", "runtime.lock.json",
                           "config.lock.json", "settings.json", "catalog.json",
                           "deployment.json", "tooling.json", "recovery.json"))
 
@@ -152,6 +151,8 @@ def validate_catalog(deployment, mapping, binding):
     if descriptor is not None:
         descriptor = _path(descriptor, flavor)
     root = paths["repository"]
+    if paths["pack_root"] != root / "public/packs":
+        raise VerificationError("recovery pack root differs from deployment publication store")
     object_fields(deployment, ("schema_version", "deployment_id", "default_instance", "control_dir",
                                "entry", "instances", "backup"), ("timeouts",), "deployment catalog")
     if type(deployment["schema_version"]) is not int or deployment["schema_version"] != 2:
@@ -191,9 +192,13 @@ def validate_catalog(deployment, mapping, binding):
     if paths["control_dir"] != resolve_declared(root, deployment["control_dir"], flavor):
         raise VerificationError("catalog control path differs from recovery binding")
     source_paths = [paths["catalog"], root / "settings", root / "profiles", root / "config",
-                    root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup"]
+                    root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup",
+                    paths["pack_root"]]
+    if any(_overlaps(paths["pack_root"], path) for path in [paths["control_dir"], *source_paths[:-1]]):
+        raise VerificationError("deployment publication store overlaps source/control paths")
     evidence_excluded = [paths["catalog"], paths["control_dir"], root / "settings", root / ".tmp",
-                         root / "config", root / "runtime.lock.json", root / "config.lock.json"]
+                         root / "config", root / "runtime.lock.json", root / "config.lock.json",
+                         paths["pack_root"]]
     instance_paths = {}
     for name, declaration in declarations.items():
         _id(name)
@@ -211,6 +216,8 @@ def validate_catalog(deployment, mapping, binding):
             profile = root / value
         data, settings, _java = [resolve_declared(root, declaration[key], flavor)
                                  for key in ("directory", "settings", "java")]
+        if _overlaps(settings, paths["pack_root"]):
+            raise VerificationError("catalog settings overlap deployment publication store")
         instance_paths[name] = (profile, data, settings)
         source_paths.append(settings)
         evidence_excluded.extend((data, settings, profile / "config"))
@@ -246,7 +253,7 @@ def validate_catalog(deployment, mapping, binding):
 
 
 def settings_document(payload):
-    """Fixed layout4 unresolved settings schema; never resolve credentials."""
+    """Layout5 unresolved settings schema; never resolve credentials."""
     settings = decode_json(payload, "settings")
     object_fields(settings, ("schema_version", "values"), ("resource_packs",), "settings")
     if type(settings["schema_version"]) is not int or settings["schema_version"] != 1:
@@ -301,22 +308,33 @@ def config_manifest(payload):
     return parse_manifest(payload)
 
 
-def recovery_document(context, config_bytes, settings_bytes):
+def external_assets(packs):
+    assets = json.loads(json.dumps(EXTERNAL_ASSETS))
+    slots = [{"kind": row["kind"], "name": row["name"]}
+             for row in packs["slots"] if row["mode"] == "external"]
+    assets["resource-packs"] = {"status": "external" if slots else "none", "reference": "packs.json", "slots": slots}
+    return assets
+
+
+def recovery_document(context, config_bytes, settings_bytes, packs):
     binding = {"path_flavor": "windows" if os.name == "nt" else "posix",
                "repository": str(context.repository), "catalog": str(context.catalog_path),
                "profile_dir": str(context.profile_dir),
                "profile_descriptor": str(context.profile_path) if context.profile_path is not None else None,
                "admission": str(context.admission_path), "settings": str(context.settings_path),
                "data_dir": str(context.data_dir), "control_dir": str(context.control_dir),
-               "root_adapter": context.profile_path is None}
-    return {"schema_version": 1, "scope": "selected-instance", "binding": binding,
+               "root_adapter": context.profile_path is None,
+               "pack_root": str(context.repository / "public/packs")}
+    return {"schema_version": 2, "scope": "selected-instance", "binding": binding,
             "inputs": input_inventory(config_manifest(config_bytes), settings_document(settings_bytes)),
-            "external_assets": json.loads(json.dumps(EXTERNAL_ASSETS))}
+            "external_assets": external_assets(packs),
+            "admission": {"reference": "admission-observation.json"}, "packs": {"reference": "packs.json"}}
 
 
-def validate_provenance(files, implementation_revision):
+def validate_provenance(files, implementation_revision, *, native_properties=b"", generation=None):
     """Check exact bytes and semantic relations, returning safe CLI summaries."""
-    from admission_evidence import decode_admission, evidence_payload_name, validate_admission_document
+    from admission_observation import validate_archived_observation
+    from resource_pack_assets import validate_pack_manifest
     from apply_config import classify, PLACEHOLDER
     from instance_context import _descriptor, baseline_profile, canonical_json, BASELINE_SHA256
     from tooling_provenance import validate_tooling
@@ -324,9 +342,14 @@ def validate_provenance(files, implementation_revision):
     if not SOURCE_NAMES <= files.keys() or any(not isinstance(value, bytes) for value in files.values()):
         raise VerificationError("snapshot lacks complete immutable source provenance")
     recovery = decode_json(files["recovery.json"], "recovery")
-    object_fields(recovery, ("schema_version", "scope", "binding", "inputs", "external_assets"))
-    if (type(recovery["schema_version"]) is not int or recovery["schema_version"] != 1
-            or recovery["scope"] != "selected-instance" or recovery["external_assets"] != EXTERNAL_ASSETS):
+    object_fields(recovery, ("schema_version", "scope", "binding", "inputs", "external_assets", "admission", "packs"))
+    packs = decode_json(files["packs.json"], "pack inventory")
+    settings = settings_document(files["settings.json"])
+    validate_pack_manifest(packs, settings, native_properties)
+    if (type(recovery["schema_version"]) is not int or recovery["schema_version"] != 2
+            or recovery["scope"] != "selected-instance" or recovery["external_assets"] != external_assets(packs)
+            or recovery["admission"] != {"reference": "admission-observation.json"}
+            or recovery["packs"] != {"reference": "packs.json"}):
         raise VerificationError("recovery version, scope or external asset categories are invalid")
     mapping = decode_json(files["catalog.json"], "selected catalog")
     deployment = decode_json(files["deployment.json"], "deployment catalog")
@@ -340,8 +363,6 @@ def validate_provenance(files, implementation_revision):
             files["profile.json"] != canonical_json(baseline_profile())
             or (server["version"], server["build"], server["sha256"].lower()) != ("26.2", "135", BASELINE_SHA256)):
         raise VerificationError("archived root adapter differs from baseline")
-    admission = decode_admission(files["admission.json"])
-    validate_admission_document(admission, files["profile.json"], files["runtime.lock.json"], files["config.lock.json"])
     manifest = config_manifest(files["config.lock.json"])
     expected_names = set(SOURCE_NAMES)
     template_aliases = set()
@@ -362,7 +383,6 @@ def validate_provenance(files, implementation_revision):
             raise VerificationError("archived config template must use UTF-8") from error
         if declared != actual:
             raise VerificationError("archived config placeholders differ from config lock")
-    settings = settings_document(files["settings.json"])
     expected_inputs = input_inventory(manifest, settings)
     inputs = recovery["inputs"]
     if not isinstance(inputs, list):
@@ -373,30 +393,30 @@ def validate_provenance(files, implementation_revision):
             raise VerificationError("recovery input defaults_complete must be boolean")
     if inputs != expected_inputs:
         raise VerificationError("recovery input inventory differs from captured lock/settings")
-    report_bytes = {}
-    for item in admission["evidence"].values():
-        path = resolve_declared(root, item["path"], flavor)
+    def check_report(relative):
+        path = resolve_declared(root, relative, flavor)
         if any(_overlaps(path, protected) for protected in excluded):
             raise VerificationError("archived admission report overlaps protected source/data paths")
-        name = evidence_payload_name(item["path"], item["sha256"])
-        expected_names.add(name)
-        payload = files.get(name)
-        if payload is None or not 0 < len(payload) <= 8 * 1024 * 1024 or digest(payload) != item["sha256"]:
-            raise VerificationError("archived admission report is missing, oversized or corrupt")
-        report_bytes[name] = payload
-    if sum(map(len, report_bytes.values())) > 64 * 1024 * 1024:
-        raise VerificationError("archived admission reports exceed total byte limit")
+    observation = decode_json(files["admission-observation.json"], "admission observation")
+    report_names = validate_archived_observation(observation, files.get("admission.json"), files, files,
+                                                  validate_path=check_report)
+    if generation is not None and observation["status"] != "valid":
+        raise VerificationError("generation snapshot requires valid launch admission observation")
+    expected_names.update(report_names)
+    if "admission.json" in files:
+        expected_names.add("admission.json")
     if set(files) != expected_names:
         raise VerificationError("snapshot provenance does not have exact source/evidence coverage")
     tooling = validate_tooling(decode_json(files["tooling.json"], "tooling"))
     if tooling.revision != implementation_revision:
         raise VerificationError("snapshot implementation revision differs from tooling manifest")
-    packs = settings.get("resource_packs")
-    pack_count = (sum(item is not None for item in [packs["default"], *packs["worlds"].values()])
-                  if packs is not None else None)
+    pack_count = sum(row["mode"] != "disabled" for row in packs["slots"])
     return {"scope": "selected-instance", "deployment_id": mapping["deployment_id"],
             "instance_id": mapping["instance_id"], "catalog_instance_count": len(deployment["instances"]),
-            "report_payload_count": len(report_bytes), "inputs": inputs,
+            "report_payload_count": len(report_names), "inputs": inputs,
+            "admission_status": observation["status"], "admission_reasons": observation["reasons"],
+            "local_pack_asset_count": len(packs["assets"]),
+            "external_pack_slot_count": sum(row["mode"] == "external" for row in packs["slots"]),
             "external_assets": recovery["external_assets"], "java_major": profile["java_major"],
             "runtime_artifact_count": len(runtime["artifacts"]), "enabled_pack_declaration_count": pack_count,
             "tooling_manifest_sha256": tooling.document()["manifest_sha256"],

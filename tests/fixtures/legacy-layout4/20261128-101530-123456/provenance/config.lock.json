@@ -1,0 +1,16 @@
+{
+  "files": [
+    {
+      "class": "source",
+      "path": "server.properties",
+      "placeholders": [
+        {
+          "default": null,
+          "name": "SECRET"
+        }
+      ],
+      "sha256": "e24c72db5415eebb512789036cf267f6b91070057e4cb7cb6b6c4bd4ec76980b"
+    }
+  ],
+  "schema_version": 1
+}

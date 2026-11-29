@@ -855,14 +855,14 @@ cmd_up() {
         exit 2
     fi
     if [ "$_want_server" -eq 1 ]; then
-        if ! command -v python3 >/dev/null 2>&1; then
-            echo "[frpc] ERROR: python3 is required for server lifecycle preflight" >&2
-            exit 2
-        fi
+        . "$ROOT/scripts/python-env.sh"
+        asp_python "$ROOT" runtime || return 2
+        quote_sh "$ASP_PYTHON"
+        _server_command="ASP_PYTHON=$_q_result bash scripts/start.sh"
         set --
         if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
         if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
-        python3 -B "$ROOT/scripts/check_scene.py" "$@" || return 2
+        "$ASP_PYTHON" -B "$ROOT/scripts/check_scene.py" "$@" || return 2
     fi
     if [ -n "$_instance_name" ]; then
         quote_sh "$_instance_name"
@@ -1119,8 +1119,9 @@ cmd_down() {
         return 0
     fi
 
-    if ! command -v python3 >/dev/null 2>&1 ||
-       ! python3 -B "$ROOT/scripts/serverctl.py" stop; then
+    . "$ROOT/scripts/python-env.sh"
+    if ! asp_python "$ROOT" control ||
+       ! "$ASP_PYTHON" -B "$ROOT/scripts/serverctl.py" stop; then
         echo "[frpc] ERROR: lifecycle stop failed; session left running" >&2
         return 1
     fi

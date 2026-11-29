@@ -6,7 +6,8 @@ verification remain read-only and may check generic artifact roots. Every
 mutating root must match a catalog2 declaration, marked or unmarked, and use
 its declared lock. Missing/v1 catalogs and nested/undeclared roots refuse before
 download/write. Offline preparation may precede installed runtime/admission;
-startup and current snapshots retain those gates. See the lifecycle spec for
+startup retains admission; offline snapshots require installed artifact integrity
+but may record absent or invalid admission. See the lifecycle spec for
 held lease and launch-evidence requirements.
 
 > Executable contract for `runtime.lock.json` and the two commands that read it.

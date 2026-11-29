@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
-"""Serve the declared deployment's external public packs at /packs/ over HTTP.
-
-The shared mux forwards a request path unchanged, so a client asking for
-/packs/pack-a.zip reaches this process with that same path.  Serving
-server/packs with ``python -m http.server`` would then look for
-server/packs/packs/pack-a.zip.  This handler removes the URL prefix before
-the standard static handler runs, and answers 404 for every other path.
-
-No secrets live under server/packs; the directory is public, regenerable
-content and is excluded from the server snapshots.
-"""
+"""Serve published deployment ZIPs from public/packs at the fixed /packs/ URL."""
 
 from __future__ import annotations
 
@@ -17,31 +7,23 @@ import argparse
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+import os
+import shutil
 import sys
 
 
 REPOSITORY = Path(__file__).absolute().parents[1]
+sys.path.insert(0, str(REPOSITORY / "scripts"))
+
+from resource_pack_assets import PREFIX, asset_name, open_regular, validate_store
+from verify_runtime import VerificationError
 
 
 def validate_directory(repository, directory=None):
-    """Shared catalog assets must live outside every instance and private source."""
-    from instance_context import checked_path, load_deployment, overlaps
-    from verify_runtime import VerificationError
-
-    deployment = load_deployment(repository)
-    if directory is None:
-        raise VerificationError("catalog pack serving requires an explicit shared --directory")
-    raw = Path(directory)
-    selected = checked_path(raw if raw.is_absolute() else Path(repository) / raw)
-    if not selected.is_dir():
-        raise VerificationError(f"pack directory does not exist: {selected}")
-    protected = next(iter(deployment.instances.values())).protected_paths
-    for path in (*protected, *deployment.backup_bases):
-        if overlaps(selected, path):
-            raise VerificationError(f"shared pack directory overlaps instance/source/control/backup data: {selected}")
-    for path in selected.rglob("*"):
-        checked_path(path, directory=path.is_dir())
-    return selected
+    from safe_paths import validate_tree
+    root = validate_store(repository, directory)
+    validate_tree(root)
+    return root
 
 
 class PrefixedHandler(SimpleHTTPRequestHandler):
@@ -52,20 +34,37 @@ class PrefixedHandler(SimpleHTTPRequestHandler):
     # request starts later in the stream and would fall through to Geyser.
     protocol_version = "HTTP/1.0"
 
-    def _strip_prefix(self) -> bool:
-        if not self.path.startswith(self.prefix):
-            self.send_error(404, "Not Found")
-            return False
-        self.path = "/" + self.path[len(self.prefix):]
-        return True
+    def _serve(self, *, body):
+        started = False
+        try:
+            if self.prefix != PREFIX or not self.path.startswith(PREFIX):
+                raise VerificationError("unknown route")
+            name = asset_name(self.path[len(PREFIX):])
+            root = Path(self.directory)
+            # Casefold aliases are refused on Linux too, keeping publication portable.
+            from resource_pack_assets import _check_case
+            _check_case(root, name)
+            with open_regular(root / name) as (stream, _):
+                metadata = os.fstat(stream.fileno())
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Length", str(metadata.st_size))
+                self.send_header("Last-Modified", self.date_time_string(metadata.st_mtime))
+                self.end_headers()
+                started = True
+                if body:
+                    shutil.copyfileobj(stream, self.wfile, 1024 * 1024)
+        except (OSError, ValueError, VerificationError):
+            if started:
+                self.close_connection = True
+            else:
+                self.send_error(404, "Not Found")
 
     def do_GET(self) -> None:
-        if self._strip_prefix():
-            super().do_GET()
+        self._serve(body=True)
 
     def do_HEAD(self) -> None:
-        if self._strip_prefix():
-            super().do_HEAD()
+        self._serve(body=False)
 
 
 def main() -> int:
@@ -75,8 +74,8 @@ def main() -> int:
     parser.add_argument("--directory")
     parser.add_argument("--prefix", default="/packs/")
     arguments = parser.parse_args()
-    if not (arguments.prefix.startswith("/") and arguments.prefix.endswith("/")):
-        parser.error("--prefix must start and end with '/'")
+    if arguments.prefix != PREFIX:
+        parser.error("owned --prefix must equal /packs/")
 
     from verify_runtime import VerificationError
     try:

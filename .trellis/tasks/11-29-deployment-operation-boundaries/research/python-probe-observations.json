@@ -1,0 +1,25 @@
+{
+  "owner": {
+    "launcher_pid": 55336,
+    "actual_owner_pid": 77468,
+    "different_pid": true,
+    "actual_identity_verified": true,
+    "stale_generation_rejected": true,
+    "selected_environment_preserved": true
+  },
+  "platform": "Windows native, CPython 3.14.0",
+  "scope": "Disposable stdlib venv helper; no Minecraft/process lifecycle mutation",
+  "interpreter": {
+    "venv": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\11-29-deployment-operation-boundaries\\research\\python-probe-nra1pmni\\venv",
+    "launcher_pid": 41724,
+    "child": {
+      "pid": 72388,
+      "executable": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\11-29-deployment-operation-boundaries\\research\\python-probe-nra1pmni\\venv\\Scripts\\python.exe",
+      "prefix": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\11-29-deployment-operation-boundaries\\research\\python-probe-nra1pmni\\venv",
+      "base": "D:\\Users\\ying\\AppData\\Roaming\\uv\\python\\cpython-3.14.0-windows-x86_64-none",
+      "base_executable": "D:\\Users\\ying\\AppData\\Roaming\\uv\\python\\cpython-3.14.0-windows-x86_64-none\\python.exe"
+    },
+    "returncode": 0
+  },
+  "date": "2026-11-29"
+}

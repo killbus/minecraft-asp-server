@@ -13,8 +13,12 @@ arguments and frpc/HAProxy/media relay inputs remain separately configured and
 validated. Startup never applies or repairs native entry drift.
 Selected settings contain ordinary values/resource_packs only; deployment backup policy
 is shared through the catalog. Stop uses the narrow v2 control reference even
-when backup/settings are damaged. Shared pack assets need an explicit directory
-outside instance/source/control paths; server/packs is no longer suitable.
+when backup/settings are damaged. Owned pack assets use deployment public/packs
+and fixed /packs/; server/packs is not a shared publication store. Local asset
+references and before-sidecar checks follow resource-pack-assets.md.
+Interpreter resolution and literal propagation into each tmux pane follow
+[python-entry-environment.md](python-entry-environment.md). Resolve before sidecar
+effects; a pre-existing tmux server's ambient environment is not authority.
 
 > Executable contract for the optional Linux frpc/tmux composition layer.
 
@@ -181,9 +185,10 @@ contract:
   fires fall through to Geyser. That limitation is documented, not fixed by
   restructuring the accept line;
 - the backend sees the forwarded path unchanged, so the pack server must serve
-  an explicit shared directory outside instance/source/control roots under the
-  same prefix (`scripts/serve_packs.py`). With owned serving,
-  `MUX_PACKS_DIR=public-packs` derives `/public-packs/`; align public URLs.
+  the deployment public/packs directory at fixed /packs/ (`scripts/serve_packs.py`).
+  Owned MUX_PACKS_DIR is only an equality assertion of that root; a different
+  directory refuses. Owned MUX_PACKS_PREFIX must equal /packs/. External --packs
+  retains its independent backend/prefix contract.
 
 ### 3. Contracts
 

@@ -1,0 +1,9 @@
+{"file":".trellis/spec/backend/index.md","reason":"Affected backend contracts and quality entry point"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Current snapshot, ownership, historical boundary and recovery semantics to evolve explicitly"}
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Affirmative runtime admission, actual owner identity and stop/switch invariants"}
+{"file":".trellis/spec/backend/single-world-start.md","reason":"Native pack projection and save/pack selection boundaries"}
+{"file":".trellis/spec/backend/frpc-scenes.md","reason":"Sidecar order, preflight, owned packs and optional composition"}
+{"file":".trellis/spec/backend/config-bundle.md","reason":"Source settings and guarded offline configuration operations"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/admission-backup.md","reason":"Observation taxonomy, historical layout4, reviewed admission transaction evidence"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/resource-packs.md","reason":"Explicit asset ownership, streaming and request-time safety"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/python-entry.md","reason":"Interpreter source and Windows actual-owner correlation proof"}

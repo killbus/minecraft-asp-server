@@ -51,10 +51,10 @@ class PrefixedServerTests(unittest.TestCase):
         status, _ = self.request("/pack-a.zip")
         self.assertEqual(404, status)
 
-    def test_the_prefix_itself_lists_the_pack_directory(self):
+    def test_the_prefix_itself_refuses_directory_listing(self):
         status, body = self.request("/packs/")
-        self.assertEqual(200, status)
-        self.assertIn(b"pack-a.zip", body)
+        self.assertEqual(404, status)
+        self.assertNotIn(b"pack-a.zip", body)
 
     def test_parent_segments_cannot_leave_the_pack_directory(self):
         status, body = self.request("/packs/../secret.txt")
@@ -67,7 +67,9 @@ class PrefixedServerTests(unittest.TestCase):
         connection.request("HEAD", "/packs/pack-a.zip")
         response = connection.getresponse()
         self.assertEqual(200, response.status)
-        response.read()
+        self.assertEqual(str(len(b"PK\x03\x04payload")), response.getheader("Content-Length"))
+        self.assertEqual("application/zip", response.getheader("Content-Type"))
+        self.assertEqual(b"", response.read())
 
     def test_a_malformed_prefix_is_refused_at_startup(self):
         result = subprocess.run(
@@ -77,7 +79,42 @@ class PrefixedServerTests(unittest.TestCase):
         )
 
         self.assertEqual(2, result.returncode)
-        self.assertIn("must start and end with '/'", result.stderr)
+        self.assertIn("must equal /packs/", result.stderr)
+
+    def test_requests_refuse_encoded_aliases_staging_and_other_file_types(self):
+        (self.root / "secret.txt").write_bytes(b"private")
+        (self.root / ".temporary.zip").write_bytes(b"partial")
+        for name in ("pack%2Da.zip", "%2e%2e/secret.txt", "pack-a.zip?token=a",
+                     "secret.txt", ".temporary.zip", "nested/pack-a.zip", "CON.zip"):
+            with self.subTest(name=name):
+                self.assertEqual(404, self.request("/packs/" + name)[0])
+
+    def test_a_hardlink_planted_after_startup_is_refused(self):
+        os.link(self.root / "pack-a.zip", self.root / "alias.zip")
+        self.assertEqual(404, self.request("/packs/alias.zip")[0])
+        self.assertEqual(404, self.request("/packs/pack-a.zip")[0])
+
+    def test_a_symlink_planted_after_startup_is_refused(self):
+        try:
+            (self.root / "alias.zip").symlink_to(self.root / "pack-a.zip")
+        except OSError:
+            self.skipTest("symlinks unavailable")
+        self.assertEqual(404, self.request("/packs/alias.zip")[0])
+
+    def test_a_replaced_root_symlink_is_refused(self):
+        moved = self.root.with_name("original-packs")
+        self.root.rename(moved)
+        try:
+            self.root.symlink_to(moved, target_is_directory=True)
+        except OSError:
+            moved.rename(self.root)
+            self.skipTest("symlinks unavailable")
+        self.assertEqual(404, self.request("/packs/pack-a.zip")[0])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX special files")
+    def test_a_special_file_planted_after_startup_is_refused_without_blocking(self):
+        os.mkfifo(self.root / "pipe.zip")
+        self.assertEqual(404, self.request("/packs/pipe.zip")[0])
 
 
 @unittest.skipIf(SH is None, "POSIX sh is not available")
@@ -86,19 +123,17 @@ class WrapperArgumentTests(unittest.TestCase):
 
     def setUp(self):
         self.directory = self.enterContext(scratch.directory("serve-packs-wrapper-"))
-        self.bin = self.directory / "bin"
-        self.bin.mkdir()
-        python = self.bin / "python3"
-        python.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\"\n", encoding="utf-8")
-        python.chmod(0o755)
-        self.environment = dict(os.environ)
-        self.environment["PATH"] = os.pathsep.join(
-            [self.bin.as_posix(), self.environment["PATH"]]
-        )
+        scripts = self.directory / "scripts"
+        scripts.mkdir()
+        for name in ("serve-packs.sh", "python-env.sh", "python_environment.py"):
+            shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+        shutil.copyfile(ROOT / "requirements.txt", self.directory / "requirements.txt")
+        (scripts / "serve_packs.py").write_text("import sys; print('\\n'.join(sys.argv[1:]))", encoding="utf-8")
+        self.environment = dict(os.environ, ASP_PYTHON=sys.executable)
 
     def test_the_wrapper_passes_its_arguments_through(self):
         result = subprocess.run(
-            [SH, (ROOT / "scripts" / "serve-packs.sh").as_posix(),
+            [SH, (self.directory / "scripts" / "serve-packs.sh").as_posix(),
              "--port", "9123", "--prefix", "/custom-packs/"],
             cwd=self.directory, capture_output=True, text=True,
             env=self.environment,
@@ -107,7 +142,6 @@ class WrapperArgumentTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(
             [
-                "scripts/serve_packs.py",
                 "--port", "9123",
                 "--prefix", "/custom-packs/",
             ],
@@ -116,13 +150,13 @@ class WrapperArgumentTests(unittest.TestCase):
 
     def test_the_wrapper_does_not_invent_a_port(self):
         result = subprocess.run(
-            [SH, (ROOT / "scripts" / "serve-packs.sh").as_posix()],
+            [SH, (self.directory / "scripts" / "serve-packs.sh").as_posix()],
             cwd=self.directory, capture_output=True, text=True,
             env=self.environment,
         )
 
         self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(["scripts/serve_packs.py"], result.stdout.splitlines())
+        self.assertEqual("", result.stdout.strip())
 
 
 if __name__ == "__main__":

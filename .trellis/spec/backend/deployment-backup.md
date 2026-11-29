@@ -101,8 +101,8 @@ backup selects one fresh context, checks declaration/registration/policy binding
 captures current sources, and rechecks bytes before publication. Generation
 snapshots instead preserve launch-captured bytes.
 
-Core creates/verifies layout4 only, under `<base>/<instance_id>/<timestamp>`:
-snapshot.json, data/, provenance/, manifest.sha256 and completion-last COMPLETE.
+Core creates/verifies layout5 only, under `<base>/<instance_id>/<timestamp>`:
+snapshot.json, data/, assets/, provenance/, manifest.sha256 and completion-last COMPLETE.
 Hashed selected catalog provenance is schema2 with identity, declaration, entry,
 actual policy and resolved bases. Request options/operation/policy/provenance
 must agree. Verification enforces exact envelope, hashes, safe native payload,
@@ -110,17 +110,20 @@ identities, timestamp binding and empty COMPLETE. Archived Windows/POSIX paths
 are validated as pure syntax independent of current OS/catalog/mounted media.
 Source settings keep unresolved secrets; native rendered data may be sensitive.
 Never pass archived settings through the current operational settings decoder;
-layout4 semantics stay fixed. New capture/startup enforce current source/admission
-rules. Template/lock upgrades invalidate admission, so stop and back up with prior
+layout5 semantics stay fixed. New capture enforces source integrity and records
+admission observations; startup still enforces affirmative admission. Template/lock upgrades invalidate admission, so stop and back up with prior
 valid sources before upgrading; apply does not renew admission. Private permissions
 must succeed before publication.
 
 Operational profiles are ignored deployment-local inputs. Provenance captures
-their exact descriptor/admission/locks/templates and selected settings bytes
+their exact descriptor/locks/templates and selected settings bytes, plus the
+original admission when present and an explicit admission observation
 without requiring Git tracking. Admission2 binds each evidence category to exactly
-`{path, sha256}`. Capture the exact admission/report bytes once, recheck before
-fresh publication, and freeze them for a generation. Deduplicate report paths and
-store payloads as `evidence/<sha256>.<lowercase suffix>` (8 MiB each, 64 MiB unique
+`{path, sha256}`. Capture safe exact admission/report bytes once, recheck presence and bytes before
+fresh publication, and freeze valid launch observations for a generation. See
+[admission-observation.md](admission-observation.md) for absent/invalid/stale
+observations and the distinction from affirmative runtime admission. Deduplicate report paths and
+store payloads as `evidence/<actual-sha256>.<lowercase suffix>` (8 MiB each, 64 MiB unique
 payload total). Reject links/hardlinks/aliases and reports inside any declared
 data/settings, control/generated path or locked config tree. Reports may live in
 ignored `profiles/<id>/evidence/`. Verification cross-checks descriptor/lock hashes,
@@ -128,10 +131,13 @@ template coverage, exact report coverage and all provenance names.
 
 `provenance/deployment.json` holds the exact full catalog from the same observation;
 `catalog.json` remains the resolved selected mapping. Other declarations do not
-imply additional backed-up instances. `recovery.json` has exact schema1 keys
-`schema_version, scope, binding, inputs, external_assets`, scope `selected-instance`.
+imply additional backed-up instances. `recovery.json` has exact schema2 keys
+`schema_version, scope, binding, inputs, external_assets, admission, packs`, scope
+`selected-instance`. Admission references admission-observation.json; packs
+references packs.json, both provenance-relative.
 Its binding records path flavor and canonical repository/catalog/profile/descriptor/
-admission/settings/data/control paths and root-adapter flag. Root adapter descriptor
+admission/settings/data/control paths, root-adapter flag and pack_root. pack_root
+must equal repository/public/packs under the recorded path flavor. Root adapter descriptor
 is null; its admission maps to `profiles/legacy-root/admission.json`. Decode archived
 paths lexically with recorded Windows/POSIX flavor, including supported external
 `../` declarations; never probe those paths. POSIX binding equality is case-sensitive;
@@ -144,7 +150,10 @@ catalog-owned entry and policy-managed PACK_URL. Eager explicit env references
 remain listed even if a later CLI override could mask them. Do not read environment
 values or record values/defaults/secret hashes. Fixed external references identify
 implementation/Python (tooling.json), Java (profile.json), runtime (runtime.lock.json),
-conditional packs (settings.json), and uncaptured entry services. Exact native and
+external pack slots (packs.json), and uncaptured entry services. Resource-packs
+has exact status/reference/slots fields: status is external iff slots is nonempty,
+reference is packs.json, and slots is the sorted external {kind,name} list. Local
+coverage derives from the exact pack inventory, never from URL guesses. Exact native and
 settings bytes may contain literals and remain private.
 
 `tooling.json` schema1 records sorted exact `scripts/**/*.{py,sh,cmd}` plus
@@ -161,9 +170,12 @@ recovery must compare exact external inventory membership and every hash.
 Tooling freezes at owner initialization. Fresh prepare/manual operations compare
 current bytes against that observation, including stopped-B backup through live A.
 Outgoing generation snapshots preserve frozen identity after source changes; status/
-stop stay usable. No checkout, environment secret source, runtime JAR, local pack or
-host frpc/HAProxy/TLS asset is embedded. Before admission, current backup refuses;
-a verified external offline copy is required for preparation rollback.
+stop stay usable. No checkout, environment secret source, runtime JAR or host
+frpc/HAProxy/TLS asset is embedded. Explicitly referenced local packs are streamed
+into assets/packs and hash-bound by provenance/packs.json; see
+[resource-pack-assets.md](resource-pack-assets.md). Offline backup permits absent
+or invalid admission but still requires valid selected sources, installed runtime
+byte integrity and proven ownership/exit. It is not damaged-source salvage.
 
 Admission1 migration is an offline reviewed manual recipe in INSTANCE-SOP, not a
 core compatibility decoder or writer CLI. Validate/review originals under old tools,
@@ -174,15 +186,17 @@ Recovery preserves deployment.json as evidence; when other instances are unavail
 derive a separate selected-only working catalog. Never restore PID/lease/IPC state
 or automatically rebind a lost/moved root identity.
 
-Inventory counts/freshness/prunes only verified owned complete layout4. Flat,
-layout2/layout3, unknown and foreign histories stay untouched, grant no freshness credit,
+Inventory counts/freshness/prunes only verified owned complete layout5. Flat,
+layout2/layout3/layout4, unknown and foreign histories stay untouched, grant no freshness credit,
 and may make total history exceed keep. Corrupt owned current evidence refuses;
 core imports no historical parser. Removed targets are never cleaned. Only a
 partial created by the current operation is eligible for safe cleanup.
 
 The standalone legacy tool verifies one explicit historical flat MANIFEST.txt
-or layout2/layout3 snapshot using historical envelope/hash/identity rules. It rejects
-layout4, links/junctions/hardlinks/special files and unsafe paths. It never writes,
+or layout2/layout3/layout4 snapshot using frozen historical rules. Layout4 retains
+its exact source/admission2/report/template/catalog/tooling/recovery semantics,
+including the old URL/SHA1-only settings grammar. It rejects layout5, links,
+junctions, hardlinks, special files and unsafe paths. It never writes,
 creates locks, restores, migrates, prunes or scans target lists. Historical metadata
 need not satisfy new policy/admission rules.
 
@@ -217,8 +231,10 @@ selected instance. Candidate status/stop keeps its private immutable binding.
 | Old/unknown/foreign snapshot | Preserve, no keep/freshness credit |
 | Corrupt owned current snapshot | Refuse current inventory/pruning |
 | Unavailable archived destination disk | Pure evidence verification still works |
-| Legacy tool receives layout4 | Refuse; use current verifier |
-| Missing/stale admission or report digest mismatch | Refuse before publication |
+| Legacy tool receives layout5 | Refuse; use current verifier |
+| Missing/stale admission or report digest mismatch | Safe offline observation allowed; runtime start still refuses |
+| Unsafe/unreadable admission report or changed absence | Refuse snapshot publication |
+| Missing/corrupt required local pack | Refuse complete snapshot |
 | Hash-consistent incomplete full catalog/reports/recovery metadata | Refuse semantic verification |
 | Tooling changed after owner initialization | Fresh operations refuse; frozen outgoing snapshot and stop remain available |
 | CLI verifies sensitive archive | Output identities/counts/digests/input names only; no paths/URLs/settings/argv/report contents |
@@ -227,7 +243,7 @@ selected instance. Candidate status/stop keeps its private immutable binding.
 
 - Base: one declared legacy root, one base, five verified current copies.
 - Good: mutually exclusive instances share bases with separate namespaces.
-- Good: historical flat/layout2/layout3 remain alongside five retained layout4 copies.
+- Good: historical flat/layout2/layout3/layout4 remain alongside five retained layout5 copies.
 - Bad: settings backup overrides catalog, or KEEP=0 bypasses policy.
 - Bad: failed IPC triggers uncoordinated raw copying.
 - Bad: metadata records edited settings but provenance uses stale bytes.
@@ -238,11 +254,11 @@ selected instance. Candidate status/stop keeps its private immutable binding.
 - test_deployment_backup_policy: strict schema/env, frozen sharing, real Services
   drift/same-selection, narrow CLI control, live/offline dispatch, lease order,
   coherent source capture and exact adoption.
-- test_instance_backup: layout4 envelope/options/provenance, cross-host paths,
+- test_instance_backup: layout5 envelope/options/provenance, cross-host paths,
   corruption, mirrors, mixed inventory/freshness/retention and safe cleanup.
 - Context/guard/apply/install/pack: required v2, exact raw declaration, preparation
   before admission, no unmarked/nested escape.
-- test_legacy_backup: valid flat/layout2/layout3, exact coverage, corruption/unsafe trees,
+- test_legacy_backup: valid flat/layout2/layout3/layout4, frozen semantic checks and exact coverage, corruption/unsafe trees,
   no writes/locks and no core dependency.
 - Lifecycle/switch/background: helper ownership/IPC, recovery/frozen policy;
   candidate: fresh/no-prune, mirrors, isolation and truthful labels.
@@ -266,7 +282,7 @@ Correct: refuse uncertainty; offline dispatch needs both canonical leases and
 live dispatch needs authenticated owner/generation/deployment.
 
 Wrong: delete all but keep directories in a base.
-Correct: prune only verified owned layout4 under the instance namespace; preserve
+Correct: prune only verified owned layout5 under the instance namespace; preserve
 historical/unknown/foreign evidence and removed targets.
 
 Wrong: import legacy verification into core as a format fallback.

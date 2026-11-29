@@ -58,9 +58,16 @@ Admission has exactly these fields:
 
 Keep deployment acceptance reports in the ignored `profiles/<profile-id>/evidence/`
 directory, outside the locked `config/` tree and all protected data/settings/control
-paths. Layout4 captures their exact bytes. Existing schema1 admission requires the
+paths. Layout5 captures safe available report bytes and their admission observation. Existing schema1 admission requires the
 reviewed [offline migration](../docs/INSTANCE-SOP.md#migrate-existing-admission);
 missing or stale admission requires acceptance review, never automatic sealing.
+
+Use the reviewed [prepare/publish procedure](../docs/INSTANCE-SOP.md#prepare-and-publish-reviewed-admission)
+to create a new admission. Stage reviewed reports first, prepare a private bundle
+with actual per-platform native observations and exact source correspondence, then
+publish its explicitly reviewed manifest digest while the deployment is stopped.
+Preparation does not modify active admission. Publication installs only the exact
+candidate; it does not copy reports, start Java or infer passing gameplay from prose.
 
 No admission bypass is exposed by production commands. New releases need their
 own exact pins, prepared saves, evidence and review. A release label, save marker
@@ -77,8 +84,9 @@ NetherNet forwarding/authentication contract. Missing, malformed and v1 catalogs
 refuse with migration guidance; there is no implicit operating fallback.
 
 Every server requires an explicit v2 catalog, including the root adapter.
-Offline preparation/adoption can precede admission, but startup and snapshot
-capture keep their admission/source requirements. Stop and back up with the
+Offline preparation/adoption and valid-source offline backups can precede
+admission. Startup still requires reviewed admission; backup preserves its actual
+status and requires matching installed runtime bytes. Stop and back up with the
 previous release before migrating. An explicit `--world` requires an existing
 native `level.dat`. Starts require prepared native saves even when selected
 from `server.properties`; selection never upgrades, imports or downgrades saves.
@@ -110,14 +118,15 @@ stopped instance and regain native admission. See the instance SOP for migration
 
 ## Recovery and previously tracked profiles
 
-Valid layout4 snapshots capture the selected descriptor, admission2, locks,
-templates and unresolved settings, both selected and complete deployment catalogs,
-and every referenced acceptance report. The full catalog describes the deployment;
+Valid layout5 snapshots capture selected descriptor/locks/templates/settings,
+selected and complete deployment catalogs, admission observations and safe available
+report bytes. A present admission is retained exactly; an absent record stays absent. The full catalog describes the deployment;
 only the selected instance's data and source files are covered. Hashed tooling and
 recovery metadata identify external prerequisites without embedding a checkout or
 reading environment secrets. Obtain matching tools, Python/dependencies, Java,
 pinned runtime JARs and required secret sources separately. Enabled resource-pack
-ZIPs and scene/frpc/HAProxy/TLS configuration also remain external. See the
+ZIPs explicitly linked by asset are included for all selected-instance worlds;
+remote-only packs and scene/frpc/HAProxy/TLS configuration remain external. See the
 [recovery procedure](../docs/INSTANCE-SOP.md#snapshots-and-restoration), including
 selected-only recovery when other catalog instances' sources are unavailable.
 
@@ -127,9 +136,11 @@ those missing inputs separately. Never assume the new format retroactively close
 the gaps in old archives. Snapshot provenance is not a reason to publish local
 profiles in this repository.
 
-Before admission exists, current core backup refuses. Keep a separately verified
-offline copy of local profile/settings and native state during preparation;
-creating a local profile does not establish backup coverage or native acceptance.
+Before admission exists, current core backup can protect a safely stopped instance
+with valid sources and matching runtime bytes. Inspect its admission observation:
+verified archive integrity does not grant runtime admission. Damaged-source salvage
+is outside this command; retain a separate verified copy when its prerequisites
+cannot be met.
 
 Changing a previously tracked profile to ignored files needs a guarded rollout:
 while stopped, hold the deployment/root leases and make a verified private copy

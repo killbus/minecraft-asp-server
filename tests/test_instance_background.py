@@ -13,13 +13,14 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import tempfile
 import textwrap
 import time
 import unittest
+import venv
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from instance_process import alive, process_identity
+from tests import scratch
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -131,6 +132,22 @@ instance_lifecycle.preflight = preflight
 
 # Publish a fixture-only stale identity during the real daemon bootstrap.
 # The PID matches the just-created process but creation identity must not.
+if "_owner" in sys.argv and os.environ.get("REQUIRE_VENV_MARKER"):
+    import asp_venv_marker
+    (root / "owner-environment.json").write_text(json.dumps({
+        "executable": sys.executable, "prefix": sys.prefix, "pid": os.getpid(),
+        "launcher": process_identity(os.getppid()),
+        "marker": asp_venv_marker.VALUE, "generation": sys.argv[sys.argv.index("--owner-generation") + 1],
+    }))
+
+if "_owner" in sys.argv and (root / "stale-generation").exists():
+    atomic_json(root / "control/state.json", {
+        "owner": process_identity(os.getpid()), "owner_generation": str(uuid.uuid4()),
+        "deployment_id": Deployment().deployment_id, "phase": "RUNNING", "instance": "a", "world": "world",
+        "child": None, "last_failure": None,
+    })
+    time.sleep(0.8)
+
 if "_owner" in sys.argv and (root / "stale-owner").exists():
     stale = dict(process_identity(os.getpid()))
     stale["created"] += "-earlier-generation"
@@ -167,7 +184,7 @@ def console():
 threading.Thread(target=console, daemon=True).start()
 if not (root / "fail-readiness").exists():
     print("READY", flush=True)
-deadline = time.monotonic() + 60
+deadline = time.monotonic() + int(os.environ.get("INSTANCE_FIXTURE_LIFETIME", "60"))
 while not stopped.wait(0.02):
     if (root / "helper-exit").exists() or time.monotonic() > deadline:
         break
@@ -185,9 +202,7 @@ def wait_until(predicate, timeout=10):
 
 class InstanceBackgroundTests(unittest.TestCase):
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="instance-background-")
-        self.addCleanup(directory.cleanup)
-        self.root = Path(directory.name)
+        self.root = self.enterContext(scratch.strict_directory("instance-background-"))
         shutil.copytree(REPOSITORY / "scripts", self.root / "scripts",
                         ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         (self.root / "data").mkdir()
@@ -202,12 +217,12 @@ class InstanceBackgroundTests(unittest.TestCase):
         self.addCleanup(self.stop_fixture)
 
     def command(self, *arguments):
-        return [PYTHON, "-B", str(self.controller), *arguments]
+        return [getattr(self, "python", PYTHON), "-B", str(self.controller), *arguments]
 
     def cli(self, *arguments):
         result = subprocess.run(self.command(*arguments), env=self.environment,
                                 cwd=self.root / "unrelated-cwd", capture_output=True,
-                                text=True, encoding="utf-8", timeout=25,
+                                text=True, encoding="utf-8", timeout=75,
                                 creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         self.assertNotIn("Traceback", result.stderr, result.stderr)
         document = json.loads(result.stdout) if result.stdout.strip() else None
@@ -235,6 +250,11 @@ class InstanceBackgroundTests(unittest.TestCase):
         wait_until(lambda: not alive(state["owner"]), timeout=12)
         if state["child"] is not None:
             wait_until(lambda: not alive(state["child"]), timeout=12)
+        observation = self.root / "owner-environment.json"
+        if os.name == "nt" and observation.exists():
+            launcher = json.loads(observation.read_text())["launcher"]
+            if launcher is not None:
+                wait_until(lambda: not alive(launcher), timeout=12)
 
     def test_start_returns_detached_ready_owner_status_stop_and_stale_status(self):
         result, started = self.cli("start", "a", "--world=alternate")
@@ -273,13 +293,17 @@ class InstanceBackgroundTests(unittest.TestCase):
         self.assertEqual("STOPPED", final["status"]["phase"])
 
     def test_two_background_clients_launch_only_one_child(self):
+        # The losing request may legitimately consume ready+60 seconds while
+        # waiting for its own generation. Keep the disposable winner alive
+        # until both request clients finish and explicit fixture stop occurs.
+        self.environment["INSTANCE_FIXTURE_LIFETIME"] = "180"
         clients = [subprocess.Popen(self.command("start", "a"), env=self.environment,
                                     cwd=self.root / "unrelated-cwd", stdout=subprocess.PIPE,
                                     stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
                    for _ in range(2)]
         try:
-            outputs = [client.communicate(timeout=25) for client in clients]
+            outputs = [client.communicate(timeout=75) for client in clients]
             self.assertEqual(1, sum(client.returncode == 0 for client in clients), outputs)
             self.assertEqual(1, len(self.launches()))
             state = self.state()
@@ -304,6 +328,38 @@ class InstanceBackgroundTests(unittest.TestCase):
         self.assertEqual(process_identity(owner["pid"]), owner)
         self.assertIsNotNone(response["status"]["child"])
         self.assertEqual(1, len(self.launches()))
+
+    def test_real_venv_preserves_marker_and_rejects_stale_generation(self):
+        environment = self.root / "venv marker environment"
+        venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(environment)
+        self.python = str(environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
+        site = subprocess.check_output([self.python, "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+                                       text=True).strip()
+        (Path(site) / "asp_venv_marker.py").write_text("VALUE = 'venv-only-observation'\n")
+        self.environment["REQUIRE_VENV_MARKER"] = "1"
+        (self.root / "stale-generation").touch()
+        result, response = self.cli("start", "a")
+        self.assertEqual(0, result.returncode, (result.stdout, result.stderr, self.state(),
+                         (self.root / "control/owner.log").read_text(encoding="utf-8")))
+        state = response["status"]
+        observed = json.loads((self.root / "owner-environment.json").read_text())
+        self.assertEqual(self.python, observed["executable"])
+        self.assertEqual(str(environment), observed["prefix"])
+        self.assertEqual("venv-only-observation", observed["marker"])
+        self.assertEqual(observed["generation"], state["owner_generation"])
+        self.assertEqual(observed["pid"], state["owner"]["pid"])
+        self.assertEqual(process_identity(observed["pid"]), state["owner"])
+        self.assertIsNotNone(state["child"])
+        # This venv intentionally has no PyYAML; narrow control remains usable.
+        result, current = self.cli("status")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(state["owner"], current["status"]["owner"])
+        result, stopped = self.cli("stop")
+        self.assertEqual(0, result.returncode, result.stderr)
+        wait_until(lambda: not alive(state["owner"]))
+        self.assertFalse(alive(state["child"]))
+        if os.name == "nt" and observed["launcher"] is not None:
+            wait_until(lambda: not alive(observed["launcher"]), timeout=12)
 
     def test_background_spawn_failure_never_reports_ready(self):
         (self.root / "fail-spawn").touch()

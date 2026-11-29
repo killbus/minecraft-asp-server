@@ -1,19 +1,23 @@
 #!/bin/sh
-# Serve server/packs at /packs/ for native resource packs (default port 8000).
-# The mux forwards the path unchanged, so the URL prefix is stripped here;
-# see scripts/serve_packs.py.
-# Catalog deployments require --directory pointing at shared immutable assets.
-#
-# Arguments are passed through: the shared-TCP scene starts this with an
-# explicit --port and --prefix, so neither the port nor the URL prefix has
-# a second, independently-read source. Without arguments the defaults of
-# scripts/serve_packs.py apply (8000, /packs/), which is what a manual
-# one-off run wants.
+# Serve deployment public/packs at the fixed /packs/ URL prefix.
 set -eu
-cd "$(dirname "$0")/.."
-if command -v python3 >/dev/null 2>&1; then
-    PYTHON=python3
-else
-    PYTHON=python
-fi
-exec "$PYTHON" scripts/serve_packs.py "$@"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+. "$SCRIPT_DIR/python-env.sh"
+asp_python "$(cd "$SCRIPT_DIR/.." && pwd)" runtime
+# Git Bash must not rewrite a URL prefix into an installation-directory path.
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+        _prefix_next=0
+        for _argument in "$@"; do
+            if [ "$_prefix_next" -eq 1 ]; then
+                MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}$_argument"
+                export MSYS2_ARG_CONV_EXCL
+            fi
+            _prefix_next=0
+            case "$_argument" in
+                --prefix) _prefix_next=1 ;;
+                --prefix=*) MSYS2_ARG_CONV_EXCL="${MSYS2_ARG_CONV_EXCL:+$MSYS2_ARG_CONV_EXCL;}--prefix="; export MSYS2_ARG_CONV_EXCL ;;
+            esac
+        done ;;
+esac
+exec "$ASP_PYTHON" -B "$SCRIPT_DIR/serve_packs.py" "$@"

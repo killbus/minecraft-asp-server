@@ -13,6 +13,7 @@ evaluated - and every rejection has to happen before tmux is touched.
 
 from pathlib import Path
 import os
+import sys
 import re
 import shutil
 import subprocess
@@ -82,8 +83,11 @@ def install_scene_fixture(root, scene_directory=None):
                                encoding="utf-8", newline="\n")
         destination.chmod(0o755)
     for name in ("instance_context.py", "host_settings.py", "entry_config.py", "verify_runtime.py",
-                 "safe_paths.py", "backup_policy.py", "admission_evidence.py", "select_resource_pack.py"):
+                 "safe_paths.py", "backup_policy.py", "admission_evidence.py", "select_resource_pack.py",
+                 "resource_pack_assets.py", "python-env.sh", "python_environment.py"):
         shutil.copyfile(ROOT / "scripts" / name, scripts / name)
+    shutil.copyfile(ROOT / "requirements.txt", root / "requirements.txt")
+    (root / "settings/python.path").write_text(sys.executable + "\n", encoding="utf-8")
     (scripts / "check_scene.py").write_text('''\
 import argparse
 from pathlib import Path
@@ -360,7 +364,7 @@ class SceneManifestTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         commands = self.respawned()
         self.assertEqual(2, len([c for c in commands if c.startswith("cd '")]), commands)
-        self.assertEqual("bash scripts/start.sh", commands[-1])
+        self.assertEqual(f"ASP_PYTHON='{sys.executable}' bash scripts/start.sh", commands[-1])
 
     def test_a_dead_sidecar_prevents_the_server_from_starting(self):
         self.config("one.toml")
@@ -378,7 +382,7 @@ class SceneManifestTests(unittest.TestCase):
 
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("sidecar frpc-b is not running", result.stderr)
-        self.assertNotIn("bash scripts/start.sh", self.respawned())
+        self.assertFalse(any("bash scripts/start.sh" in command for command in self.respawned()))
         self.assertFalse(any(call[:1] == ["kill-session"] for call in self.calls()))
 
     def test_server_false_never_starts_the_server(self):
@@ -387,10 +391,10 @@ class SceneManifestTests(unittest.TestCase):
             "session = asp-frpc\nserver = false\n[udp]\nbinary = frpc\nconfig = udp.toml\n"
         )
 
-        result = self.run_scene(scene, "--no-attach")
+        result = self.run_scene(scene, "--no-attach", env={"ASP_PYTHON": "/unavailable/python"})
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        self.assertNotIn("bash scripts/start.sh", self.respawned())
+        self.assertFalse(any("bash scripts/start.sh" in command for command in self.respawned()))
         self.assertEqual("frpc-udp", self.flag(self.first_call("new-session"), "-n"))
 
     def test_each_section_runs_its_own_binary_at_start(self):
@@ -448,6 +452,7 @@ class SceneManifestTests(unittest.TestCase):
                 "TMUX_STUB_HAS_SESSION": "1",
                 "TMUX_STUB_NO_SERVER": "1",
                 "FRPC_SESSION": "asp-frpc-udp",
+                "ASP_PYTHON": "/unavailable/python",
             },
         )
 
@@ -619,7 +624,7 @@ class SceneManifestTests(unittest.TestCase):
         self.assertEqual("frpc", self.sidecars(legacy.stdout)[0].group("binary"))
         self.assertEqual(
             ["tmux set-window-option -t <server-window-id> @asp-server-deferred 0",
-             "tmux respawn-window -k -t <server-window-id> bash scripts/start.sh"],
+             f"tmux respawn-window -k -t <server-window-id> ASP_PYTHON='{sys.executable}' bash scripts/start.sh"],
             legacy.stdout.splitlines()[-2:],
         )
 

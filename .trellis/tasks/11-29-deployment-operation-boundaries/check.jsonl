@@ -1,0 +1,10 @@
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Ensure changed archive version preserves integrity and standalone history semantics"}
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"No weakened admission/ownership/stop gates"}
+{"file":".trellis/spec/backend/single-world-start.md","reason":"Pack selection and native projection regression"}
+{"file":".trellis/spec/backend/frpc-scenes.md","reason":"Before-sidecar validation and literal interpreter propagation"}
+{"file":".trellis/spec/backend/config-bundle.md","reason":"Offline source mutation and settings boundaries"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"Verify source to process to archive end-to-end contracts"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"Share live helpers while freezing standalone historical decoders"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/admission-backup.md","reason":"Negative observation and review/publication adversarial cases"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/resource-packs.md","reason":"Streamed frozen generation and source-loss coverage cases"}
+{"file":".trellis/tasks/11-29-deployment-operation-boundaries/research/python-entry.md","reason":"Real venv and tmux verification limits"}

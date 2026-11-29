@@ -1,0 +1,35 @@
+{
+  "id": "deployment-operation-boundaries",
+  "name": "deployment-operation-boundaries",
+  "title": "Separate runtime admission from deployment data protection",
+  "description": "Retain production admission while enabling truthful offline protection, deployment-owned resource packs, and an actionable acceptance workflow.",
+  "status": "planning",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "killbus",
+  "assignee": "killbus",
+  "createdAt": "2026-11-29",
+  "completedAt": null,
+  "branch": "feat/deployment-operation-boundaries",
+  "base_branch": "main",
+  "worktree_path": "D:\\Repositories\\minecraft-asp-server\\.tmp\\deployment-operation-boundaries",
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-29-offline-protection-packs",
+    "11-29-admission-publication",
+    "11-29-python-entry-environment"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "Final reviewed design approved explicitly by user on 2026-11-29. Implement children in order; parent owns integration. No production JVM startup authorized by this implementation approval.",
+  "meta": {
+    "windows_testing": "applicable Windows checks and independent full-scope review PASS after fixes; Linux pending; see research/windows-resume-validation.md",
+    "linux_testing": "PASS: 45 modules, 678 unique tests, 666 executed passes, 12 Windows-only skips, all 27 Linux sentinels; see parent research/linux-validation.md",
+    "integration": "AC1-AC8 PASS; implementation complete; work commit and authorized main delivery pending; no production changes",
+    "quality_gate": "PASS: independent final integration review, Linux complete and affected Windows fixes verified; no production gameplay/admission claim"
+  }
+}

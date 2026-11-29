@@ -234,7 +234,7 @@ class LegacyBackupTests(unittest.TestCase):
 
     def test_layout2_exact_envelope_and_metadata_types_refuse(self):
         cases = [
-            ({"layout_version": 4}, "unsupported"), ({"layout_version": True}, "unsupported"),
+            ({"layout_version": 5}, "unsupported"), ({"layout_version": True}, "unsupported"),
             ({"extra": 1}, "fields"), ({"created_at": "bad"}, "values"),
             ({"argv": []}, "values"), ({"argv": ["java\x00"]}, "values"),
             ({"effective_save": None}, "values"), ({"implementation_revision": ""}, "values"),
@@ -457,12 +457,12 @@ class LegacyBackupTests(unittest.TestCase):
         (older / "COMPLETE").write_bytes(b"historical marker")
         self.assertEqual("layout2", history.verify_snapshot(older).format)
 
-    def test_layout3_refuses_nil_identity_and_current_layout4(self):
+    def test_layout3_refuses_nil_identity_and_current_layout5(self):
         snapshot = self.layout3()
         self.rewrite_metadata(snapshot, deployment_id="00000000-0000-0000-0000-000000000000")
         with self.assertRaisesRegex(history.LegacyBackupError, "nonzero UUID"):
             history.verify_snapshot(snapshot)
-        self.rewrite_metadata(snapshot, deployment_id=DEPLOYMENT, layout_version=4)
+        self.rewrite_metadata(snapshot, deployment_id=DEPLOYMENT, layout_version=5)
         with self.assertRaisesRegex(history.LegacyBackupError, "verify_backup.py"):
             history.verify_snapshot(snapshot)
 

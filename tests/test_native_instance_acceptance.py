@@ -411,6 +411,72 @@ class NativeAcceptanceTests(unittest.TestCase):
         with patch.object(harness, "_java"), self.assertRaisesRegex(VerificationError, "changed"):
             services.revalidate(prepared)
 
+    def test_actual_harness_owner_record_round_trips_reviewed_publication(self):
+        """Real owner/state output with a helper workload; never native admission."""
+        import admission
+        from instance_guard import bind_identity
+        from tests.test_instance_lifecycle import HELPER, Ready
+
+        deployment = self.load()
+        services = harness.CandidateServices(deployment)
+        original_spawn = services.spawn
+        def spawn(prepared, leases):
+            workload = replace(prepared, argv=(sys._base_executable, "-B", str(HELPER),
+                                              "child", str(prepared.context.data_dir)))
+            return original_spawn(workload, leases)
+        services.spawn = spawn
+        services.readiness = lambda context, child: Ready(child)
+        with patch.object(harness, "_java"), patch("instance_inspect.assert_no_foreign_game"):
+            owner = harness.AcceptanceOwner(deployment, services).acquire()
+            try:
+                self.assertEqual(0, owner.execute("run")["code"])
+                generation = owner.prepared.generation
+                identity = owner.child.identity
+                self.assertEqual(0, owner.execute("stop")["code"])
+                self.assertFalse(alive(identity))
+            finally:
+                if owner.child is not None:
+                    owner.execute("stop")
+                owner.close()
+            observation_path = deployment.control_dir / "native-observations.json"
+            record = json.loads(observation_path.read_bytes())
+            self.assertEqual("STOPPED", record["observations"][-1]["phase"])
+            self.assertEqual(generation, record["observations"][-1]["generation"])
+            self.assertEqual(record["candidate"]["instance_id"], record["observations"][-1]["instance"])
+            self.assertFalse(record["observation_failed"])
+            # Copy this complete synthetic candidate's exact profile into a separate
+            # stopped registered target; real deployments must use reviewed gameplay.
+            target = self.base / "publication-target"
+            target.mkdir()
+            catalog = fixture(target, render_native=False)
+            shutil.copytree(self.profile, target / "profiles/test")
+            catalog["instances"]["legacy"]["profile"] = "profiles/test"
+            write_json(target / "settings/instances.json", catalog)
+            selected = harness.load_deployment(target).select(for_start=False)
+            with Lease(root_lease_path(selected.data_dir)):
+                bind_identity(selected)
+            original_report = self.base / "original-review.md"
+            original_report.write_bytes(b"Synthetic lifecycle integration; no gameplay evidence.\n")
+            staged = selected.profile_dir / "evidence/test.md"
+            staged.parent.mkdir()
+            staged.write_bytes(original_report.read_bytes())
+            ref = lambda path: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+            review = {"schema_version": 1, "instance_id": "legacy",
+                      "reviewer_statement": "Synthetic helper test only; settings/entry differ in isolated fixture.",
+                      "evidence": {category: {"path": staged.relative_to(target).as_posix(),
+                                              "sha256": ref(staged)["sha256"]}
+                                   for category in harness.EVIDENCE_CATEGORIES},
+                      "platforms": [{"platform": record["platform"], "observation": ref(observation_path),
+                                     "reports": {category: ref(original_report)
+                                                 for category in harness.EVIDENCE_CATEGORIES}}]}
+            review_path = self.base / "input.json"
+            write_json(review_path, review)
+            bundle = self.base / "publication-review"
+            prepared = admission.prepare(target, "legacy", review_path, bundle)
+            self.assertFalse(selected.admission_path.exists())
+            result = admission.publish(target, "legacy", bundle, prepared["reviewed_sha256"])
+            self.assertEqual("published", result["status"])
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux owned listener integration")
     def test_real_owner_lease_readiness_ipc_stop_and_pending_evidence(self):
         shutil.copytree(self.root / "server", self.root / "instances/second")
@@ -493,6 +559,10 @@ class NativeAcceptanceTests(unittest.TestCase):
                 owner.close()
         record = json.loads((deployment.control_dir / "native-observations.json").read_text())
         self.assertFalse(record["production_admission"])
+        self.assertEqual(1, record["schema_version"])
+        self.assertEqual("windows" if os.name == "nt" else sys.platform, record["platform"])
+        self.assertEqual(1, record["candidate"]["schema_version"])
+        self.assertEqual(record["platform"], record["candidate"]["platform"])
         self.assertTrue(record["observation_failed"])
         self.assertIn("java_login", record["pending"])
         self.assertIn("sidecar_lifetime", record["pending"])
