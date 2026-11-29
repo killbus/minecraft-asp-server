@@ -1,0 +1,31 @@
+{
+  "id": "offline-protection-packs",
+  "name": "offline-protection-packs",
+  "title": "Protect unadmitted instances and deployment resource packs",
+  "description": "Implement layout5 admission observations, deployment-owned local pack references and immutable serving/publication with historical layout4 verification.",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "killbus",
+  "assignee": "killbus",
+  "createdAt": "2026-11-29",
+  "completedAt": "2026-11-29",
+  "branch": "feat/deployment-operation-boundaries",
+  "base_branch": "main",
+  "worktree_path": "D:\\Repositories\\minecraft-asp-server\\.tmp\\deployment-operation-boundaries",
+  "commit": "fc28822",
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": "11-29-deployment-operation-boundaries",
+  "relatedFiles": [],
+  "notes": "Final reviewed design approved explicitly by user on 2026-11-29. Implement children in order; parent owns integration. No production JVM startup authorized by this implementation approval.",
+  "meta": {
+    "implementation": "independent code review PASS after fixes",
+    "windows_testing": "147-test protection aggregate retained (3 platform skips); affected Windows scene consumers corrected and validated; Linux completed separately in parent research/linux-validation.md",
+    "linux_testing": "PASS: 45 modules, 678 unique tests, 666 executed passes, 12 Windows-only skips, all 27 Linux sentinels; see parent research/linux-validation.md",
+    "quality_gate": "PASS: independent final integration review, Linux complete and affected Windows fixes verified; no production gameplay/admission claim"
+  }
+}
