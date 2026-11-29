@@ -1,0 +1,42 @@
+{
+  "backup": {
+    "cold_start": {
+      "enabled": true,
+      "min_interval_minutes": 60
+    },
+    "keep": 5,
+    "require_all": false,
+    "targets": [
+      "backups"
+    ]
+  },
+  "control_dir": "control",
+  "default_instance": "beta",
+  "deployment_id": "48d4bd9e-bb81-4904-865b-1c255cb26a28",
+  "entry": {
+    "geyser_advertise_address": "bedrock.example.com:34003",
+    "java_target": "127.0.0.1:25565",
+    "media_target": "127.0.0.1:19132",
+    "signalling_target": "127.0.0.1:19132"
+  },
+  "instances": {
+    "alpha": {
+      "directory": "instances/alpha",
+      "java": "jdk/bin/java",
+      "profile": "profiles/paper",
+      "settings": "settings/alpha.json"
+    },
+    "beta": {
+      "directory": "instances/beta",
+      "java": "jdk/bin/java",
+      "profile": "profiles/paper",
+      "settings": "settings/beta.json"
+    }
+  },
+  "schema_version": 2,
+  "timeouts": {
+    "announce": 4,
+    "ready": 177,
+    "stop": 123
+  }
+}

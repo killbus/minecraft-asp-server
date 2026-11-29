@@ -538,7 +538,7 @@ def main(argv=None):
         args.server_dir = args.server_dir or repository / "server"
         if args.artifact:
             results = _build_artifact_plan(args, values, environment)
-            print("artifact comparison (read-only; no deployment or admission claim)")
+            print("artifact comparison (read-only; no deployment claim)")
             return _report(args, results)
 
         from instance_context import load_deployment

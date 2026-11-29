@@ -1,4 +1,4 @@
-"""Optional evidence across ordinary preflight, scenes and generation protection."""
+"""Retired admission paths are irrelevant to normal startup and backup."""
 
 import contextlib
 import hashlib
@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import scratch
-from tests.test_instance_context import fixture, fixture_plan, write_admission, write_json
+from tests.test_instance_context import fixture, fixture_plan, write_json
 import check_scene
 import instance_backup as backup
 import instance_context as contexts
@@ -21,9 +21,9 @@ import serverctl
 from verify_runtime import VerificationError
 
 
-class OptionalAdmissionStartupTests(unittest.TestCase):
+class RemovedAdmissionTests(unittest.TestCase):
     def setUp(self):
-        self.root = self.enterContext(scratch.directory("optional-admission-"))
+        self.root = self.enterContext(scratch.directory("removed-admission-"))
         catalog = fixture(self.root, render_native=False)
         profile = self.root / "profiles/test"
         profile.mkdir(parents=True)
@@ -54,8 +54,8 @@ class OptionalAdmissionStartupTests(unittest.TestCase):
         guards.bind_identity(self.context)
 
     def prepare(self):
-        # Runtime bytes, semantics, registration, observation and ports are real;
-        # this synthetic fixture cannot execute Java or establish native acceptance.
+        # Runtime bytes, semantics, registration and ports are real;
+        # only the external Java version probe is replaced for this fixture.
         with patch.object(lifecycle, "_java"):
             return lifecycle.preflight(contexts.load_deployment(self.root).select())
 
@@ -63,83 +63,89 @@ class OptionalAdmissionStartupTests(unittest.TestCase):
         return {path.relative_to(self.root): path.read_bytes()
                 for path in self.root.rglob("*") if path.is_file()}
 
-    def test_absent_scene_and_cli_preflight_are_readonly_and_report_observation(self):
+    def assert_no_admission(self, captured):
+        files = dict(captured.files)
+        self.assertFalse(any("admission" in name or name.startswith("evidence/") for name in files))
+        recovery = json.loads(files["recovery.json"])
+        self.assertEqual(3, recovery["schema_version"])
+        self.assertNotIn("admission", recovery)
+        self.assertNotIn("admission", recovery["binding"])
+
+    def test_scene_and_cli_preflight_are_readonly_without_acceptance_output(self):
         before = self.files()
         with patch.object(lifecycle, "_java"), patch.object(check_scene, "REPOSITORY", self.root):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
                 self.assertEqual(0, check_scene.main(["--instance", "legacy", "--world", "world"]))
-            self.assertIn("admission_status=absent", output.getvalue())
+            self.assertEqual("[scene] preflight passed\n", output.getvalue())
         for action in ("run", "start", "switch"):
             with self.subTest(action=action), patch.object(lifecycle, "_java"), \
                     patch.object(serverctl, "REPOSITORY", self.root):
                 output = io.StringIO()
                 with contextlib.redirect_stdout(output):
                     self.assertEqual(0, serverctl.main(["--check", action, "legacy"]))
-                result = json.loads(output.getvalue())
-                self.assertEqual("absent", result["admission_status"])
-                self.assertEqual(["record-absent"], result["admission_reasons"])
+                self.assertEqual({"code": 0, "instance": "legacy", "message": "preflight passed"},
+                                 json.loads(output.getvalue()))
         self.assertEqual(before, self.files())
-        self.assertFalse(self.context.admission_path.exists())
+        self.assertFalse(hasattr(self.context, "admission_path"))
 
-    def test_safe_invalid_stale_and_other_platform_records_are_observed_not_rewritten(self):
-        for status in ("invalid", "stale", "platform-unadmitted"):
-            with self.subTest(status=status):
-                document = write_admission(self.root)
-                if status == "invalid":
-                    self.context.admission_path.write_bytes(b"invalid raw record\xff")
-                else:
-                    if status == "stale":
-                        document["config_lock_sha256"] = "0" * 64
-                    else:
-                        document["platforms"] = ["linux" if os.name == "nt" else "windows"]
-                    write_json(self.context.admission_path, document)
-                original = self.context.admission_path.read_bytes()
+    def test_generation_and_offline_backup_ignore_malformed_or_unsafe_report_references(self):
+        retired = self.context.profile_dir / "admission.json"
+        for raw in (b"malformed\xff", b'{"schema_version":2,"evidence":{"build":{"path":"settings/private.json"}}}'):
+            with self.subTest(raw=raw):
+                retired.write_bytes(raw)
                 prepared = self.prepare()
-                files = dict(prepared.provenance.files)
-                self.assertEqual(status, json.loads(files["admission-observation.json"])["status"])
-                self.assertEqual(original, files["admission.json"])
-                self.assertEqual(original, self.context.admission_path.read_bytes())
-                with self.assertRaises(VerificationError):
-                    contexts.validate_admission(self.context)
-                result = backup.create_snapshot(backup.snapshot_request(self.context, prepared.provenance))
-                self.assertTrue(result.success, result.failures)
-                self.assertEqual("generation", backup.verify_snapshot(result.paths[0])["provenance_source"])
+                self.assert_no_admission(prepared.provenance)
+                offline = backup.capture_context_provenance(self.context, generation=None, argv=("java",))
+                self.assert_no_admission(offline)
+                for captured in (prepared.provenance, offline):
+                    result = backup.create_snapshot(backup.snapshot_request(self.context, captured))
+                    self.assertTrue(result.success, result.failures)
+                    self.assertEqual(6, backup.verify_snapshot(result.paths[0])["layout_version"])
+                self.assertEqual(raw, retired.read_bytes())
 
-    def test_absent_generation_stays_frozen_when_evidence_appears_after_launch(self):
-        prepared = self.prepare()
-        self.assertIsNotNone(prepared.provenance.generation)
-        write_admission(self.root)
-        result = backup.create_snapshot(backup.snapshot_request(self.context, prepared.provenance))
-        self.assertTrue(result.success, result.failures)
-        metadata = backup.verify_snapshot(result.paths[0])
-        self.assertEqual("generation", metadata["provenance_source"])
-        observation = json.loads((result.paths[0] / "provenance/admission-observation.json").read_bytes())
-        self.assertEqual("absent", observation["status"])
-        self.assertFalse((result.paths[0] / "provenance/admission.json").exists())
-        with patch.object(lifecycle, "_java"), self.assertRaisesRegex(VerificationError, "provenance changed"):
-            lifecycle.Services().revalidate(prepared)
+    def test_hardlinked_and_unreadable_retired_record_is_never_opened(self):
+        retired = self.context.profile_dir / "admission.json"
+        retired.write_bytes(b"obsolete")
+        os.link(retired, self.root / "obsolete-copy.json")
+        from pathlib import Path
+        original_lstat = Path.lstat
+        def refuse_retired(path, *args, **kwargs):
+            if path == retired:
+                raise PermissionError("retired file must never be read")
+            return original_lstat(path, *args, **kwargs)
+        with patch.object(Path, "lstat", refuse_retired):
+            self.assert_no_admission(self.prepare().provenance)
+            self.assert_no_admission(backup.capture_context_provenance(self.context, generation=None, argv=("java",)))
 
-    def test_unsafe_known_report_and_hardlinked_record_still_refuse_preflight(self):
-        document = write_admission(self.root)
-        document["evidence"]["build"]["path"] = "settings/private.md"
-        write_json(self.context.admission_path, document)
-        with self.assertRaisesRegex(VerificationError, "protected"):
-            self.prepare()
-        write_admission(self.root)
-        os.link(self.context.admission_path, self.root / "aliased-admission.json")
-        with self.assertRaisesRegex(VerificationError, "hard links"):
-            self.prepare()
+    def test_linked_retired_record_and_report_are_ignored(self):
+        retired = self.context.profile_dir / "admission.json"
+        report = self.context.profile_dir / "evidence"
+        try:
+            retired.symlink_to(self.root / "missing-record.json")
+            report.symlink_to(self.root / "settings", target_is_directory=True)
+        except OSError:
+            self.skipTest("OS does not permit symlink creation")
+        self.assert_no_admission(self.prepare().provenance)
+        self.assert_no_admission(backup.capture_context_provenance(self.context, generation=None, argv=("java",)))
+        self.assertTrue(retired.is_symlink())
+        self.assertTrue(report.is_symlink())
 
-    def test_appearance_during_generation_capture_refuses(self):
+    def test_appearance_during_capture_and_change_after_prepare_are_ignored(self):
         original = backup.capture_provenance
+        retired = self.context.profile_dir / "admission.json"
         def appear(**kwargs):
             result = original(**kwargs)
-            write_admission(self.root)
+            retired.write_bytes(b"appeared during capture")
             return result
-        with patch.object(backup, "capture_provenance", side_effect=appear), \
-                self.assertRaisesRegex(VerificationError, "presence or bytes"):
-            self.prepare()
+        with patch.object(backup, "capture_provenance", side_effect=appear):
+            prepared = self.prepare()
+        self.assert_no_admission(prepared.provenance)
+        retired.write_bytes(b"later obsolete edit")
+        with patch.object(lifecycle, "_java"):
+            lifecycle.Services().revalidate(prepared)
+        result = backup.create_snapshot(backup.snapshot_request(self.context, prepared.provenance))
+        self.assertTrue(result.success, result.failures)
 
     def test_automatic_runtime_semantic_save_java_and_registration_checks_remain(self):
         runtime = self.context.data_dir / "paper-server.jar"

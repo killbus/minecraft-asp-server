@@ -1,0 +1,19 @@
+{
+  "environment": {
+    "python_implementation": "CPython",
+    "python_version": "3.14.0",
+    "pyyaml_version": null
+  },
+  "files": {
+    "requirements.txt": "b9229e994b1b4a00da4b62b0a7ef21d6dda4384fb33afdc60503a988dc026444",
+    "scripts/instance_backup.py": "b9229e994b1b4a00da4b62b0a7ef21d6dda4384fb33afdc60503a988dc026444",
+    "scripts/instance_context.py": "b9229e994b1b4a00da4b62b0a7ef21d6dda4384fb33afdc60503a988dc026444",
+    "scripts/instance_lifecycle.py": "b9229e994b1b4a00da4b62b0a7ef21d6dda4384fb33afdc60503a988dc026444",
+    "scripts/serverctl.py": "b9229e994b1b4a00da4b62b0a7ef21d6dda4384fb33afdc60503a988dc026444"
+  },
+  "git_match": "unavailable",
+  "git_revision": null,
+  "manifest_sha256": "c70e162262c9bc54399c589c32a50fff2521bd56c576a980aa8a61df40a33e7b",
+  "requirements_text": "# Synthetic operational identity fixture only.\n",
+  "schema_version": 1
+}

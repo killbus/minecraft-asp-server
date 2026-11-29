@@ -142,7 +142,7 @@ def owned_deployment_child(context):
 
 @contextmanager
 def offline_writer(root, *, runtime_lock=None, config_dir=None, config_lock=None, settings=None, repository=None):
-    """Lease only declared roots, including pre-admission offline preparation."""
+    """Lease only declared roots, including offline preparation."""
     from backup_policy import reject_backup_environment
     reject_backup_environment()
     root = checked_path(root)

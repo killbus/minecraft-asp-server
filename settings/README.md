@@ -79,14 +79,12 @@ Selected mode obtains settings/profile/destination paths from catalog2; do not
 combine it with raw path flags. Raw apply/check/dry-run still requires an exact
 catalog declaration and explicit selected `--settings`. Apply takes the canonical
 root lease. An unmarked declared root can be prepared before adoption, installed
-runtime or admission. Undeclared/nested roots refuse. Startup retains automatic
-checks; launch/backup provenance records optional evidence status. Previews create
+runtime. Undeclared/nested roots refuse. Startup retains automatic checks. Previews create
 no files or leases.
 
 For a generic bundle with no reserved entry inputs, use explicit
 `--artifact --check` or `--artifact --dry-run` with its raw paths. This is only
-read-only byte comparison: no catalog dependency, instance consistency claim or
-admission. It cannot apply or combine with `--instance`; a selected-mode error
+read-only byte comparison: no catalog dependency, instance consistency claim. It cannot apply or combine with `--instance`; a selected-mode error
 never falls back to artifact mode.
 
 Ordinary precedence is `--set` > settings > environment > allowed manifest
@@ -96,11 +94,9 @@ resource_packs. The retired backup member also refuses; its sole owner is
 catalog2.
 
 Before upgrading from duplicate entry settings, stop and back up with the prior
-matching code/profile/admission. New template hashes change the config-lock
-and invalidate old admission. Remove reserved inputs from every instance,
+matching code/profile. New template hashes require a matching config-lock. Remove reserved inputs from every instance,
 explicitly apply/check each stopped instance, then run normal startup preflight
-and verify actual client behavior. Refresh optional evidence only after review. Restore a matched code/profile/settings/native/admission
-set for rollback. See [the migration procedure](../docs/INSTANCE-SOP.md#migrate-entry-inputs).
+and check the result. Restore a matched code/profile/settings/native set for rollback. See [the migration procedure](../docs/INSTANCE-SOP.md#migrate-entry-inputs).
 
 ## Resource packs
 
@@ -156,12 +152,12 @@ ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS now refuse mutation,
 even when set to `0`. Remove them from launch shells/service definitions. There
 is no per-instance or environment policy override.
 
-Current layout5 history alone counts toward keep/freshness. Removed targets and
-historical flat/layout2/layout3/layout4 snapshots are not moved/pruned. Verify old snapshots
+Current layout6 history alone counts toward keep/freshness. Removed targets and
+historical flat/layout2/layout3/layout4/layout5 snapshots are not moved/pruned. Verify old snapshots
 with the standalone `scripts/legacy_backup.py`; core does not call this tool.
-See the instance SOP for migration, restore and admission limitations.
+See the instance SOP for migration and restore requirements.
 
-Layout5 saves the full catalog byte-for-byte as `provenance/deployment.json` and
+Layout6 saves the full catalog byte-for-byte as `provenance/deployment.json` and
 the selected resolved mapping as `provenance/catalog.json`. Other declarations
 provide context, not backup coverage for their source/data files. Recovery may
 derive a separate working catalog for the selected instance while preserving the

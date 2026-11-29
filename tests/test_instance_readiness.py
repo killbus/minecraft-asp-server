@@ -157,7 +157,6 @@ class InstanceReadinessTests(unittest.TestCase):
             destination.parent.mkdir(parents=True, exist_ok=True)
             destination.write_bytes(payload)
         context = load_deployment(root).select()
-        self.assertFalse(context.admission_path.exists())
         # Some Windows Python shims spawn the interpreter as their child. The
         # actual socket owner must remain the authority for these native tests.
         identity = process_identity(ports["pid"])

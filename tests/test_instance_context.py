@@ -1,7 +1,6 @@
 """Selection and fail-closed contracts, using disposable non-runtime fixtures."""
 
 from dataclasses import FrozenInstanceError
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -33,7 +32,7 @@ def tooling_fixture(root):
 
 
 def fixture(root, *, render_native=True):
-    """Build a source/schema fixture; it is not native acceptance evidence."""
+    """Build a source/schema fixture; runtime bytes remain synthetic."""
     tooling_fixture(root)
     shutil.copytree(ROOT / "config", root / "config")
     for name in ("runtime.lock.json", "config.lock.json"):
@@ -83,21 +82,6 @@ def declare(root, *, settings=None):
     return catalog
 
 
-def write_admission(root):
-    selected = context.load_deployment(root).select(for_start=False)
-    report = root / "reports/fixture.md"
-    report.parent.mkdir(exist_ok=True)
-    report.write_text("Unit test schema fixture only; not native acceptance evidence.\n", encoding="utf-8")
-    document = {
-        "schema_version": 2, "profile_sha256": selected.profile_sha256,
-        "runtime_lock_sha256": hashlib.sha256(selected.runtime_lock_path.read_bytes()).hexdigest(),
-        "config_lock_sha256": hashlib.sha256(selected.config_lock_path.read_bytes()).hexdigest(),
-        "platforms": ["windows", "linux"], "readiness_adapter": context.READINESS_ADAPTER,
-        "evidence": {name: {"path": "reports/fixture.md", "sha256": hashlib.sha256(report.read_bytes()).hexdigest()}
-                     for name in context.EVIDENCE_CATEGORIES},
-    }
-    write_json(selected.admission_path, document)
-    return document
 
 
 class InstanceContextTests(unittest.TestCase):
@@ -115,7 +99,6 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_explicit_legacy_world_requires_real_regular_marker(self):
         fixture(self.root)
-        write_admission(self.root)
         with self.assertRaisesRegex(VerificationError, "marker"):
             context.resolve_context(self.root, world="trials")
         (self.root / "server/trials").mkdir(parents=True)
@@ -174,7 +157,7 @@ class InstanceContextTests(unittest.TestCase):
         deployment = context.load_deployment(self.root)
         self.assertEqual(["legacy"], list(deployment.instances))
         self.assertEqual("world", deployment.select().world)
-        self.assertFalse(deployment.select().admission_path.exists())
+        self.assertFalse((self.root / "profiles/legacy-root/admission.json").exists())
         self.assertEqual("world", context.resolve_context(self.root).world)
         (self.root / "server/world/level.dat").unlink()
         with self.assertRaisesRegex(VerificationError, "marker"):
@@ -182,7 +165,6 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_template_or_root_runtime_drift_refused_without_rendering(self):
         fixture(self.root)
-        write_admission(self.root)
         path = self.root / "config/server.properties"
         before = (self.root / "server/server.properties").read_bytes()
         path.write_bytes(path.read_bytes() + b"\nchanged=true\n")
@@ -198,12 +180,11 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_selected_sources_cannot_change_before_use(self):
         catalog = fixture(self.root)
-        write_admission(self.root)
         selected = context.resolve_context(self.root)
         catalog["timeouts"]["stop"] = 121
         self.catalog(catalog)
         with self.assertRaisesRegex(VerificationError, "catalog changed"):
-            context.validate_admission(selected)
+            context.validate_sources(selected)
         catalog["timeouts"]["stop"] = 120
         self.catalog(catalog)
         path = self.root / "settings/minecraft-server.json"
@@ -211,52 +192,12 @@ class InstanceContextTests(unittest.TestCase):
         settings["resource_packs"]["worlds"]["changed"] = None
         write_json(path, settings)
         with self.assertRaisesRegex(VerificationError, "settings changed"):
-            context.validate_admission(selected)
+            context.validate_sources(selected)
 
-    def test_admission_binds_exact_bytes_platform_adapter_and_complete_evidence(self):
-        fixture(self.root)
-        good = write_admission(self.root)
-        selected = context.load_deployment(self.root).select(for_start=False)
-        for document in ({**good, "profile_sha256": "0" * 64}, {**good, "readiness_adapter": "arbitrary.py"},
-                         {**good, "platforms": ["darwin"]}, {**good, "platforms": ["linux", "linux"]},
-                         {**good, "evidence": {}}, {**good, "unknown": True}):
-            write_json(selected.admission_path, document)
-            with self.assertRaises(VerificationError):
-                context.validate_admission(selected)
-        write_json(selected.admission_path, {**good, "platforms": ["linux"]})
-        with self.assertRaisesRegex(VerificationError, "not admitted"):
-            context.validate_admission(selected, platform="windows")
-        write_json(selected.admission_path, good)
-        (self.root / "runtime.lock.json").write_bytes(selected.runtime_lock_path.read_bytes() + b"\n")
-        with self.assertRaisesRegex(VerificationError, "stale"):
-            context.validate_admission(selected)
 
-    def test_valid_config_lock_change_records_stale_admission_without_blocking_generation(self):
-        import instance_backup
-        fixture(self.root)
-        write_admission(self.root)
-        selected = context.load_deployment(self.root).select(for_start=False)
-        admission = selected.admission_path.read_bytes()
-        selected.config_lock_path.write_bytes(selected.config_lock_path.read_bytes() + b"\n")
-        current = context.load_deployment(self.root).select()
-        before = {path.relative_to(self.root): path.read_bytes()
-                  for path in self.root.rglob("*") if path.is_file()}
-        self.assertTrue(all(status == "UNCHANGED" for status, *_ in fixture_plan(current)))
-        self.assertEqual("world", current.world)
-        captured = instance_backup.capture_context_provenance(current, generation="fixture",
-            argv=("java", "-jar", "paper-server.jar"), implementation_revision="fixture")
-        observation = json.loads(dict(captured.files)["admission-observation.json"])
-        self.assertEqual("stale", observation["status"])
-        self.assertEqual(["source-digest-mismatch"], observation["reasons"])
-        with self.assertRaisesRegex(VerificationError, "stale"):
-            context.validate_admission(current)
-        self.assertEqual(admission, selected.admission_path.read_bytes())
-        self.assertEqual(before, {path.relative_to(self.root): path.read_bytes()
-                                  for path in self.root.rglob("*") if path.is_file()})
 
     def test_native_implicit_name_with_spaces_is_safe_but_path_or_reserved_name_is_not(self):
         fixture(self.root)
-        write_admission(self.root)
         (self.root / "server/My World").mkdir()
         (self.root / "server/My World/level.dat").write_bytes(b"fixture")
         path = self.root / "server/server.properties"
@@ -312,7 +253,6 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_linked_descendants_and_lexical_link_dotdot_are_refused(self):
         fixture(self.root)
-        write_admission(self.root)
         outside = self.root / "outside"
         outside.mkdir()
         link = self.root / "server/plugins/linked"
@@ -327,7 +267,6 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_hard_linked_writable_state_is_refused(self):
         fixture(self.root)
-        write_admission(self.root)
         source = self.root / "server/world/player.dat"
         source.write_bytes(b"player fixture")
         os.link(source, self.root / "shared-player.dat")

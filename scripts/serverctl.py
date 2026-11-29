@@ -246,10 +246,8 @@ def main(argv=None):
             if args.action not in ("run", "start", "switch"):
                 raise VerificationError("--check supports run/start/switch only")
             context = deployment.select(instance, world)
-            prepared = preflight(context)
-            observation = json.loads(dict(prepared.provenance.files)["admission-observation.json"])
-            result = {"code": 0, "message": "preflight passed", "instance": context.instance_id,
-                      "admission_status": observation["status"], "admission_reasons": observation["reasons"]}
+            preflight(context)
+            result = {"code": 0, "message": "preflight passed", "instance": context.instance_id}
         elif args.action == "list":
             result = {"code": 0, "default_instance": deployment.default_instance,
                       "backup": policy_document(deployment.backup_policy),

@@ -5,9 +5,9 @@ settings and canonical-root leases. Actual apply now takes an offline lease;
 selected/raw check/dry-run retain no-write behavior and require a declaration.
 Generic read-only comparison requires explicit `--artifact`. Every mutating raw root must match a v2 declaration and its selected
 bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
-Offline preparation does not require admission or installed runtime; startup
-requires automatic runtime/semantic checks, not manual admission. Current backup
-and launch provenance preserve admission observations with valid sources/runtime. Rendering grammar follows.
+Offline preparation does not require installed runtime; startup requires automatic
+runtime/semantic checks. Backup and launch provenance preserve valid selected
+sources/runtime and recovery inputs. Rendering grammar follows.
 Root `config/` and its locks are the public baseline. Complete operational
 bundles under `profiles/<id>/` are ignored deployment-local source inputs; only
 the profiles guide is public. Template hashes describe exact selected bytes,
@@ -119,8 +119,7 @@ Paper global, Geyser and Spigot. Before replacement, parse their rendered bytes
 and validate the full coupled semantic contract through `paper_profile`'s pure
 evaluator. Listener binds, authentication and relay trust remain profile-owned.
 Generate explicit media port; installed zero shorthand remains semantically
-valid when its effective port matches entry. No new version/IPv6 admission is
-implied. External scene/frpc/HAProxy/relay inputs remain separately configured.
+valid when its effective port matches entry. This does not test a new game version or external IPv6 route. External scene/frpc/HAProxy/relay inputs remain separately configured.
 
 Reserved names in settings, CLI or render environment refuse by presence,
 including equal/empty/unused names, before credential resolution. Source/key
@@ -131,7 +130,7 @@ is not added to startup/status/stop. Narrow stop/status ignores those settings.
 `--artifact` accepts only check/dry-run, cannot combine with instance selection,
 and refuses all reserved declarations/tokens/default references/inputs. It is
 catalog-independent byte comparison under existing path/native-state protections,
-not instance consistency or admission; it need not prove target non-membership
+not instance consistency; it need not prove target non-membership
 in a catalog. It never applies. Both preview kinds create no files or leases.
 
 Backup policy belongs only to catalog2. The shared settings decoder rejects
@@ -151,8 +150,10 @@ when re-provisioning the same deployment.
 The file requires `schema_version` and `values`, with optional `resource_packs`.
 The old `backup` member is rejected with migration guidance.
 No other keys are accepted. `resource_packs` has exactly `default` and `worlds`;
-each descriptor is null or exactly `{url, sha1}`, with a valid public HTTPS or
-loopback HTTP URL and 40-hex SHA-1. See the startup spec for selection semantics.
+each descriptor is null or `{url, sha1}` with optional `asset`, a valid public
+HTTPS or loopback HTTP URL and 40-hex SHA-1. A local `asset` is a ZIP path relative
+to the deployment publication store `public/packs`; see the resource-pack and
+startup specs for validation and selection semantics.
 `values` keys
 are placeholder names, not paths. A key no template declares is refused, so a
 typo cannot sit silent. New credentials should use `env:VARIABLE`, resolved
@@ -246,14 +247,11 @@ through all replacements; stopped B may be prepared while known owned A runs.
 Recheck sources and destination safety before each replacement. Per-file
 `os.replace` is not a bundle transaction or a lock on external source editors.
 
-Template/lock changes invalidate admission. Stop and back up with the prior
-valid sources and any optional admission before upgrading. Offline apply can
-precede runtime, prepared save and admission; startup retains automated runtime
-and semantic checks. Backup and launch provenance record admission status.
-Startup/switch check installed semantics and never render. Rollback restores
-matched code/profile/settings/native/admission inputs. Layout5 preserves captured
-entry, full deployment catalog, admission report bytes and unresolved settings;
-archived documents do not use current operational decoding. Recovery metadata
+Stop and back up with prior valid sources before upgrading templates/locks.
+Offline apply can precede runtime and prepared saves; startup retains automatic
+runtime/semantic checks and never renders. Rollback restores matched
+code/profile/settings/native inputs. Layout6 preserves captured entry, full
+deployment catalog and unresolved settings; archived documents do not use current operational decoding. Recovery metadata
 records input names/kinds/env references and whether all defaults are complete,
 never resolved values or secret hashes. It excludes catalog-generated entry and
 policy-managed PACK_URL. Literal settings/native bytes remain private. Explicit
@@ -287,7 +285,7 @@ native bytes before apply.
 | Invalid resource_packs section | Refuse before rendering/writing |
 | Any instance-settings backup section | Refuse; move complete policy to catalog2 |
 | Missing/v1 catalog or undeclared mutating root | Refuse before writes |
-| Exact declared unmarked root, no admission yet | Offline preparation allowed under canonical lease |
+| Exact declared unmarked root, runtime not yet installed | Offline preparation allowed under canonical lease |
 | resource_packs exists, PACK_URL omitted or set by host/environment | Render empty canonical native pack |
 | resource_packs exists, nonempty explicit --set PACK_URL | Refuse conflicting ownership |
 | Settings value is blank other than exact empty `PACK_URL`, or holds `${` | `ERROR: settings value ...`, exit 2 |
@@ -360,16 +358,16 @@ native bytes before apply.
 - unknown/malformed resource_packs fields refused consistently by both consumers
 - retired instance-settings backup rejected consistently by every consumer
 - raw mutations require exact v2 declaration/settings/profile under lease; no
-  registration/admission required for preparation, no unmarked-root escape
+  registration required for preparation, no unmarked-root escape
 - named-save manifest injection and native save/configuration root collision refusal
 - current snapshots capture selected settings plus catalog policy as hashed
-  layout5 provenance, independent of environment credential resolution
+  layout6 provenance, independent of environment credential resolution
 
 - selected/raw parity, explicit artifact boundary, no preview writes/control leases
 - all reserved conflicts before secrets, exact token mapping and rendered semantics
 - deterministic pre/post-lease lock/template/source changes and partial publication
-- old admission invalidation, pre-admission preparation and historical layout3
-  standalone verification without applying current settings rules
+- preparation before runtime installation and historical standalone verification
+  without applying current settings rules
 
 ### 7. Wrong vs Correct
 

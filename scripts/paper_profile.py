@@ -11,10 +11,13 @@ import json
 from typing import Mapping
 
 from entry_config import RESERVED_ENTRY_NAMES
-from instance_context import (Endpoint, READINESS_ADAPTER, checked_path, freeze,
+from instance_context import (Endpoint, checked_path, freeze,
                               parse_endpoint)
 from select_resource_pack import parse_properties, read_properties
 from verify_runtime import VerificationError, read_lock
+
+
+READINESS_ADAPTER = "paper-geyser-nethernet-v1"
 
 
 def read_yaml(path):
@@ -102,7 +105,7 @@ def validate_template_bindings(manifest, payloads):
 
 
 def validate_rendered_semantics(payloads, entry):
-    """Validate complete rendered bytes without installed files or admission."""
+    """Validate complete rendered bytes without installed files."""
     return _evaluate_semantics(*_parse_native(payloads), entry)
 
 

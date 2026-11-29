@@ -36,7 +36,7 @@ save with regular level.dat on both paths, not a dimension-only artifact or
 fabricated marker. Links/junctions refuse. Invalid selection fails before Java
 probing, backup or sidecars. Native compatibility/whole-save preparation remains
 an operator responsibility. Standalone offline pack preparation may precede
-runtime/admission; it does not authorize startup.
+runtime installation; startup still requires automatic checks.
 
 Explicit selection reaches Paper as --world NAME. Paper persists resolved CLI
 properties into its selected config; helper tests alone do not prove native
@@ -90,9 +90,9 @@ preserve full native dimension/player/plugin state. Exclude session.lock,
 level.dat_old, runtime JARs and known caches. Reserved config/provenance save-name
 collisions refuse before copy. Lock datapacks stay scoped to their declared path;
 selecting another save does not install datapacks there. Core captures selected
-sources as layout5 provenance, with the full catalog, admission observations,
-safe report bytes, referenced local packs and recovery prerequisites. Historical
-flat/layout2/layout3/layout4 verification is standalone only.
+sources as layout6 provenance, with the full catalog, referenced local packs and
+recovery prerequisites. Historical flat/layout2/layout3/layout4/layout5 verification
+is standalone only.
 
 ## 4. Validation & Error Matrix
 
@@ -118,7 +118,7 @@ flat/layout2/layout3/layout4 verification is standalone only.
   new projection's pack.
 - Bad: reuse old generated output and retain another world's pack.
 - Bad: random pack UUID on each start or fabricated level.dat.
-- Bad: claim native gameplay acceptance from a helper process.
+- Bad: claim actual gameplay tests from a helper process.
 
 ## 6. Tests Required
 
@@ -129,8 +129,7 @@ neutral pack rendering and conflicting explicit overrides. Context/entrypoint
 suites cover v2, prepared saves, shell argv/exits and CMD quoting. Scenes cover
 preflight-before-sidecars, serverless/deferred composition, TLS/PROXY/shared packs.
 Snapshots cover complete saves/current provenance; standalone legacy tests cover
-old formats. Windows helper tests are authorized; native Java/Bedrock behavior
-requires separate authorized acceptance.
+old formats. Windows helper tests are authorized.
 
 ## 7. Wrong vs Correct
 

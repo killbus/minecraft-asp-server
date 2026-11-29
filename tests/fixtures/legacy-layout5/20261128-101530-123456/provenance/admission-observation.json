@@ -1,0 +1,17 @@
+{
+  "evidence_mode": "schema2",
+  "platform": "linux",
+  "presence": "present",
+  "reasons": [],
+  "reports": [
+    {
+      "path": "profiles/paper/evidence/native.md",
+      "payload": "evidence/9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7.md",
+      "presence": "present",
+      "sha256": "9e1adf70eb2f64b6c413587d069fb6c57861312498883b3d4c99c7d9994264c7",
+      "size": 55
+    }
+  ],
+  "schema_version": 1,
+  "status": "valid"
+}

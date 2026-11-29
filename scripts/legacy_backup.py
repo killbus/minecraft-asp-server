@@ -1,4 +1,4 @@
-"""Read-only, standalone verification of flat, layout2, layout3 and layout4 backups.
+"""Read-only, standalone verification of flat and layout2/3/4/5 backups.
 
 Run ``python -B scripts/legacy_backup.py SNAPSHOT [--json]`` on an explicit
 snapshot directory. This tool has no dependency on the current deployment code,
@@ -9,11 +9,13 @@ a changing tree is refused rather than locked.
 Flat verification requires exact payload coverage, a stronger check than the
 old ``sha256sum -c MANIFEST.txt`` recipe. Historical provenance never uses today's
 settings/admission schemas. Layout4 retains its frozen semantic checks for
-catalog, admission2, reports, templates, tooling and recovery; earlier source
-documents remain historical opaque bytes.
+catalog, admission2, reports, templates, tooling and recovery. Layout5 also
+retains optional observation and local pack asset semantics; earlier source
+documents remain historical opaque bytes. Layout6 belongs to verify_backup.py.
 """
 
 import argparse
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 import hashlib
 import json
@@ -167,8 +169,19 @@ def _blocks(path):
         raise LegacyBackupError(f"snapshot file changed while reading: {path}")
 
 
-def _read(path):
-    return b"".join(_blocks(path))
+def _read(path, *, limit=None):
+    if limit is None:
+        return b"".join(_blocks(path))
+    _, metadata = _checked_path(path, directory=False)
+    if metadata.st_size > limit:
+        raise LegacyBackupError("archived provenance exceeds its byte limit")
+    chunks, size = [], 0
+    for block in _blocks(path):
+        size += len(block)
+        if size > limit:
+            raise LegacyBackupError("archived provenance exceeds its byte limit")
+        chunks.append(block)
+    return b"".join(chunks)
 
 
 def _digest(path):
@@ -214,7 +227,7 @@ def _instance_id(value):
         raise LegacyBackupError("snapshot instance_id must be a safe lowercase identifier")
 
 
-def _manifest(lines, *, flat):
+def _manifest(lines, *, flat, assets=False):
     result, aliases = {}, set()
     for line in lines:
         match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
@@ -229,8 +242,9 @@ def _manifest(lines, *, flat):
         if flat:
             if name in {"MANIFEST.txt", "COMPLETE"}:
                 raise LegacyBackupError("flat manifest must not include its own envelope")
-        elif name != "snapshot.json" and not name.startswith(("data/", "provenance/")):
-            raise LegacyBackupError("snapshot payload must be inside data or provenance")
+        elif name != "snapshot.json" and not name.startswith(
+                ("data/", "provenance/", "assets/") if assets else ("data/", "provenance/")):
+            raise LegacyBackupError("snapshot payload is outside its historical envelope")
         if name.casefold() in aliases:
             raise LegacyBackupError(f"duplicate or aliased manifest path: {name}")
         aliases.add(name.casefold())
@@ -1377,11 +1391,643 @@ def _l4_validate_tooling(document):
     return _l4_Tooling(_l4_json(document))
 
 
+# Frozen layout5 pure contract from f5c2dec (product 0b7a5d5).
+# Shared unchanged validators above remain frozen layout4 helpers. No live core
+# imports or recorded-path IO are used. Optional observations are recomputed
+# from archived bytes, including absent/invalid/stale states for generations.
+
+_l5_REPORT_LIMIT = 8 * 1024 * 1024
+_l5_TOTAL_REPORT_LIMIT = 64 * 1024 * 1024
+
+
+# Frozen pure definitions from select_resource_pack.py.
+
+_l5_WHITESPACE = " \t\f"
+
+
+def _l5_logical_lines(text):
+    pending = ""
+    continuing = False
+    lines = re.split(r"\r\n|\r|\n", text)
+    for index, natural in enumerate(lines):
+        if index == len(lines) - 1 and not natural:
+            break
+        natural = natural.lstrip(_l5_WHITESPACE)
+        if not pending and (not natural or natural.startswith(("#", "!"))):
+            continuing = False
+            continue
+        pending += natural
+        backslashes = len(pending) - len(pending.rstrip("\\"))
+        continuing = backslashes % 2 == 1
+        if continuing:
+            pending = pending[:-1]
+        else:
+            yield pending
+            pending = ""
+    if continuing:
+        yield pending
+
+
+def _l5_unescape_property(value):
+    result = []
+    offset = 0
+    escapes = {"t": "\t", "n": "\n", "r": "\r", "f": "\f"}
+    while offset < len(value):
+        character = value[offset]
+        offset += 1
+        if character == "\\":
+            if offset == len(value):
+                break
+            character = value[offset]
+            offset += 1
+            if character == "u":
+                digits = value[offset:offset + 4]
+                if not re.fullmatch(r"[0-9a-fA-F]{4}", digits):
+                    raise LegacyBackupError("server.properties contains a malformed Unicode escape")
+                character = chr(int(digits, 16))
+                offset += 4
+            else:
+                character = escapes.get(character, character)
+        result.append(character)
+    return "".join(result).encode("utf-16-be", errors="surrogatepass").decode("utf-16-be", errors="surrogatepass")
+
+
+def _l5_parse_properties(payload):
+    """Decode captured Java Properties bytes with the native last-value rule."""
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeDecodeError:
+        text = payload.decode("iso-8859-1")
+    properties = {}
+    for line in _l5_logical_lines(text):
+        offset = 0
+        escaped = False
+        while offset < len(line):
+            character = line[offset]
+            if not escaped and character in _l5_WHITESPACE + "=:":
+                break
+            escaped = character == "\\" and not escaped
+            offset += 1
+        raw_key = line[:offset]
+        separator = line[offset:offset + 1]
+        offset += bool(separator)
+        if separator in _l5_WHITESPACE:
+            while offset < len(line) and line[offset] in _l5_WHITESPACE:
+                offset += 1
+            if line[offset:offset + 1] in ("=", ":"):
+                offset += 1
+        while offset < len(line) and line[offset] in _l5_WHITESPACE:
+            offset += 1
+        properties[_l5_unescape_property(raw_key)] = _l5_unescape_property(line[offset:])
+    return properties
+
+
+# Frozen pure definitions from resource_pack_assets.py.
+
+_l5_PREFIX = "/packs/"
+
+
+_l5_ASSET = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.zip")
+
+
+_l5_SHA1 = re.compile(r"[0-9a-f]{40}")
+
+
+_l5_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _l5_asset_name(value):
+    if (not isinstance(value, str) or len(value) > 128 or not _l5_ASSET.fullmatch(value)
+            or ".." in value or WINDOWS_DEVICE.fullmatch(value.partition(".")[0])):
+        raise LegacyBackupError("pack asset must be a portable flat ZIP name of at most 128 ASCII bytes")
+    return value
+
+
+def _l5_validate_local_descriptor(descriptor):
+    name = _l5_asset_name(descriptor["asset"])
+    parsed = urlsplit(descriptor["url"])
+    if (parsed.path != _l5_PREFIX + name or parsed.query or parsed.fragment
+            or "?" in descriptor["url"] or "#" in descriptor["url"]):
+        raise LegacyBackupError("local pack URL must have exactly /packs/<asset> with no query or fragment")
+
+
+def _l5_derive_slots(settings, native_properties):
+
+    if "resource_packs" not in settings:
+        native = _l5_parse_properties(native_properties)
+        url, sha1 = native.get("resource-pack", ""), native.get("resource-pack-sha1", "")
+        return [{"kind": "native", "name": None, "mode": "external" if url else "disabled",
+                 "asset": None, "url": url, "sha1": sha1}]
+    # The settings decoder normalizes SHA1; never mutate caller-owned frozen inputs.
+    def mutable(value):
+        if isinstance(value, Mapping):
+            return {key: mutable(item) for key, item in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [mutable(item) for item in value]
+        return value
+    policy = mutable(settings["resource_packs"])
+    _l5_validate_resource_packs(policy)
+    result = []
+    for kind, name, descriptor in [("default", None, policy["default"]), *(
+            ("world", name, descriptor) for name, descriptor in sorted(policy["worlds"].items()))]:
+        result.append({"kind": kind, "name": name,
+                       "mode": "disabled" if descriptor is None else "local" if "asset" in descriptor else "external",
+                       "asset": descriptor.get("asset") if descriptor else None,
+                       "url": descriptor["url"] if descriptor else None,
+                       "sha1": descriptor["sha1"] if descriptor else None})
+    return result
+
+
+def _l5_validate_pack_manifest(document, settings, native_properties):
+    """Validate archive metadata against captured inputs without host path reads."""
+    if (not isinstance(document, dict) or set(document) != {"schema_version", "slots", "assets"}
+            or type(document["schema_version"]) is not int or document["schema_version"] != 1):
+        raise LegacyBackupError("pack manifest fields differ from schema1")
+    if document["slots"] != _l5_derive_slots(settings, native_properties):
+        raise LegacyBackupError("pack slots differ from captured settings/native properties")
+    rows = document["assets"]
+    if not isinstance(rows, list):
+        raise LegacyBackupError("pack asset inventory must be an array")
+    expected = {slot["asset"]: slot["sha1"] for slot in document["slots"] if slot["mode"] == "local"}
+    names = []
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"asset", "payload", "sha1", "sha256", "size"}:
+            raise LegacyBackupError("pack asset fields differ")
+        name = _l5_asset_name(row["asset"])
+        names.append(name)
+        if (not isinstance(row["sha1"], str) or not _l5_SHA1.fullmatch(row["sha1"])
+                or not isinstance(row["sha256"], str) or not _l5_SHA256.fullmatch(row["sha256"])
+                or type(row["size"]) is not int or row["size"] < 0
+                or row["payload"] != f"assets/packs/{row['sha256']}.zip"
+                or expected.get(name) != row["sha1"]):
+            raise LegacyBackupError("pack asset digest/size/reference differs")
+    if names != sorted(expected):
+        raise LegacyBackupError("pack assets do not exactly cover local slots")
+
+
+# Frozen pure definitions from host_settings.py.
+
+def _l5_validate_resource_packs(policy):
+    if not isinstance(policy, dict) or set(policy) != {"default", "worlds"}:
+        raise LegacyBackupError("resource_packs must contain exactly default and worlds")
+    if not isinstance(policy["worlds"], dict):
+        raise LegacyBackupError("resource_packs worlds must be an object")
+    for name in policy["worlds"]:
+        _l4_require_world(name)
+    assets = {}
+    for label, descriptor in [("default", policy["default"]), *policy["worlds"].items()]:
+        if descriptor is None:
+            continue
+        if not isinstance(descriptor, dict) or set(descriptor) not in ({"url", "sha1"}, {"url", "sha1", "asset"}):
+            raise LegacyBackupError(f"resource_packs {label}: use null or url and sha1 with optional asset")
+        url = _l4_require_text(descriptor["url"], f"resource_packs {label} url")
+        if "${" in url or "<" in url or ">" in url:
+            raise LegacyBackupError(f"resource_packs {label} url must not contain a placeholder")
+        _l4_validate_pack_url(url)
+        _l4_digest = descriptor["sha1"]
+        if not isinstance(_l4_digest, str) or not _l4_SHA1.fullmatch(_l4_digest):
+            raise LegacyBackupError(f"resource_packs {label} sha1 must contain 40 hexadecimal characters")
+        descriptor["sha1"] = _l4_digest.lower()
+        if "asset" in descriptor:
+            _l5_validate_local_descriptor(descriptor)
+            name = descriptor["asset"]
+            binding = (name, descriptor["sha1"])
+            if name.casefold() in assets and assets[name.casefold()] != binding:
+                raise LegacyBackupError("resource_packs contains case aliases or conflicting asset digests")
+            assets[name.casefold()] = binding
+
+
+# Frozen pure definitions from admission_observation.py.
+
+_l5_RECORD_LIMIT = 1024 * 1024
+
+
+def _l5_encoded(document):
+    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+
+
+def _l5_interpret(raw):
+    if raw is None:
+        return None, "none", {"record-absent"}
+    if not isinstance(raw, bytes) or len(raw) > _l5_RECORD_LIMIT:
+        raise LegacyBackupError("admission observation exceeds the raw record limit")
+    try:
+        def invalid_constant(_):
+            raise ValueError("non-JSON number")
+        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_l4_unique_json_object,
+                              parse_constant=invalid_constant)
+    except (ValueError, UnicodeError, LegacyBackupError, RecursionError):
+        return None, "raw-only", {"invalid-json"}
+    if (not isinstance(document, dict) or type(document.get("schema_version")) is not int
+            or document["schema_version"] != 2):
+        return None, "raw-only", {"unsupported-schema"}
+    reasons = set()
+    try:
+        _l4_validate_admission_shape(document)
+    except LegacyBackupError:
+        reasons.add("invalid-schema")
+    return document, "schema2", reasons
+
+
+def _l5_recognized_reports(document):
+    """Enumerate all interpretable schema2 references, even with other bad fields."""
+    result, aliases = {}, {}
+    evidence = document.get("evidence") if document is not None else None
+    if isinstance(evidence, dict):
+        for item in evidence.values():
+            if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+                continue
+            path = item["path"]
+            _l4_report_path(path)  # Unsafe recognizable references must never be skipped.
+            folded = path.casefold()
+            if folded in aliases and aliases[folded] != path:
+                raise LegacyBackupError("admission observation has aliased report paths")
+            aliases[folded] = path
+            expected = item.get("sha256")
+            if path in result and _l5_encoded(result[path]) != _l5_encoded(expected):
+                raise LegacyBackupError("admission observation has conflicting report digests")
+            result[path] = expected
+    return result
+
+
+def _l5_evaluate_observation(raw, reports, sources, *, platform, validate_path=None):
+    """Derive the exact observation document from immutable source/report bytes."""
+    if platform not in ("linux", "windows"):
+        raise LegacyBackupError("admission observation platform is unsupported")
+    document, mode, reasons = _l5_interpret(raw)
+    references = _l5_recognized_reports(document)
+    if set(reports) != set(references):
+        raise LegacyBackupError("admission observation report coverage differs")
+    rows, payloads = [], {}
+    for path, expected in sorted(references.items()):
+        if validate_path is not None:
+            validate_path(path)
+        payload = reports[path]
+        if payload is None:
+            reasons.add("report-missing")
+            rows.append({"path": path, "presence": "missing", "payload": None, "sha256": None, "size": None})
+            continue
+        if not isinstance(payload, bytes) or len(payload) > _l5_REPORT_LIMIT:
+            raise LegacyBackupError("admission report observation exceeds byte limit")
+        _l4_digest = hashlib.sha256(payload).hexdigest()
+        name = _l4_evidence_payload_name(path, _l4_digest)
+        payloads[name] = payload
+        rows.append({"path": path, "presence": "present", "payload": name, "sha256": _l4_digest, "size": len(payload)})
+        if not payload:
+            reasons.add("report-empty")
+        if isinstance(expected, str) and _l5_SHA256.fullmatch(expected) and _l4_digest != expected:
+            reasons.add("report-digest-mismatch")
+    if sum(map(len, payloads.values())) > _l5_TOTAL_REPORT_LIMIT:
+        raise LegacyBackupError("admission report observations exceed total byte limit")
+    if document is not None:
+        for key, name in (("profile_sha256", "profile.json"), ("runtime_lock_sha256", "runtime.lock.json"),
+                          ("config_lock_sha256", "config.lock.json")):
+            expected = document.get(key)
+            if isinstance(expected, str) and _l5_SHA256.fullmatch(expected):
+                if hashlib.sha256(sources[name]).hexdigest() != expected:
+                    reasons.add("source-digest-mismatch")
+        platforms = document.get("platforms")
+        if (isinstance(platforms, list) and platforms and
+                all(isinstance(value, str) and value in ("linux", "windows") for value in platforms)
+                and platform not in platforms):
+            reasons.add("platform-not-admitted")
+    if raw is None:
+        status = "absent"
+    elif reasons & {"invalid-json", "unsupported-schema", "invalid-schema", "report-missing", "report-empty"}:
+        status = "invalid"
+    elif reasons & {"source-digest-mismatch", "report-digest-mismatch"}:
+        status = "stale"
+    elif "platform-not-admitted" in reasons:
+        status = "platform-unadmitted"
+    else:
+        status = "valid"
+    return {"schema_version": 1, "platform": platform, "presence": "absent" if raw is None else "present",
+            "evidence_mode": mode, "status": status, "reasons": sorted(reasons), "reports": rows}
+
+
+def _l5_validate_archived_observation(observation, raw, files, sources, *, validate_path):
+    """Recompute every claim; historical negative facts have no host-side probe."""
+    keys = {"schema_version", "platform", "presence", "evidence_mode", "status", "reasons", "reports"}
+    if (not isinstance(observation, dict) or set(observation) != keys or
+            type(observation["schema_version"]) is not int or observation["schema_version"] != 1 or
+            not isinstance(observation["reports"], list)):
+        raise LegacyBackupError("admission observation fields differ from schema1")
+    reports, names = {}, set()
+    for row in observation["reports"]:
+        if (not isinstance(row, dict) or set(row) != {"path", "presence", "payload", "sha256", "size"}
+                or not isinstance(row["path"], str) or row["path"] in reports):
+            raise LegacyBackupError("admission observation report row is invalid")
+        if row["presence"] == "missing":
+            if any(row[key] is not None for key in ("payload", "sha256", "size")):
+                raise LegacyBackupError("missing admission report cannot claim bytes")
+            reports[row["path"]] = None
+        elif row["presence"] == "present":
+            if (not isinstance(row["sha256"], str) or not _l5_SHA256.fullmatch(row["sha256"]) or
+                    type(row["size"]) is not int or row["size"] < 0 or
+                    row["payload"] != _l4_evidence_payload_name(row["path"], row["sha256"])):
+                raise LegacyBackupError("present admission report metadata is invalid")
+            name = row["payload"]
+            if name not in files:
+                raise LegacyBackupError("admission observation report payload is missing")
+            reports[row["path"]] = files[name]
+            names.add(name)
+        else:
+            raise LegacyBackupError("admission report presence is invalid")
+    expected = _l5_evaluate_observation(raw, reports, sources, platform=observation["platform"], validate_path=validate_path)
+    if _l5_encoded(expected) != _l5_encoded(observation):
+        raise LegacyBackupError("admission observation claims differ from captured bytes")
+    return names
+
+
+# Frozen pure definitions from backup_recovery.py.
+
+_l5_BINDING_KEYS = frozenset(("path_flavor", "repository", "catalog", "profile_dir",
+                          "profile_descriptor", "admission", "settings", "data_dir",
+                          "control_dir", "root_adapter", "pack_root"))
+
+
+_l5_EXTERNAL_ASSETS = {
+    "implementation": {"status": "external", "reference": "tooling.json"},
+    "python": {"status": "external", "reference": "tooling.json"},
+    "java": {"status": "external", "reference": "profile.json"},
+    "runtime-artifacts": {"status": "external", "reference": "runtime.lock.json"},
+    "entry-services": {"status": "not-captured"},
+}
+
+
+_l5_SOURCE_NAMES = frozenset(("profile.json", "admission-observation.json", "packs.json", "runtime.lock.json",
+                          "config.lock.json", "settings.json", "catalog.json",
+                          "deployment.json", "tooling.json", "recovery.json"))
+
+
+def _l5_validate_catalog(deployment, mapping, binding):
+    """Validate schema2 as captured data and bind every selected path lexically."""
+    _l4_object_fields(binding, _l5_BINDING_KEYS, label="recovery binding")
+    if type(binding["root_adapter"]) is not bool:
+        raise LegacyBackupError("recovery root_adapter must be boolean")
+    flavor = binding["path_flavor"]
+    paths = {name: _l4_path(value, flavor) for name, value in binding.items()
+             if name not in {"path_flavor", "root_adapter", "profile_descriptor"}}
+    descriptor = binding["profile_descriptor"]
+    if descriptor is not None:
+        descriptor = _l4_path(descriptor, flavor)
+    root = paths["repository"]
+    if paths["pack_root"] != root / "public/packs":
+        raise LegacyBackupError("recovery pack root differs from deployment publication store")
+    _l4_object_fields(deployment, ("schema_version", "deployment_id", "default_instance", "control_dir",
+                               "entry", "instances", "backup"), ("timeouts",), "deployment catalog")
+    if type(deployment["schema_version"]) is not int or deployment["schema_version"] != 2:
+        raise LegacyBackupError("deployment catalog schema_version must be 2")
+    try:
+        identity = UUID(deployment["deployment_id"])
+        if not identity.int or str(identity) != deployment["deployment_id"]:
+            raise ValueError("noncanonical UUID")
+    except (ValueError, AttributeError, TypeError) as error:
+        raise LegacyBackupError("deployment catalog identity is invalid") from error
+    _l4_object_fields(mapping, ("schema_version", "deployment_id", "instance_id", "instance", "entry",
+                            "backup", "backup_resolved_targets"), label="selected catalog mapping")
+    if (type(mapping["schema_version"]) is not int or mapping["schema_version"] != 2
+            or mapping["deployment_id"] != deployment["deployment_id"]):
+        raise LegacyBackupError("selected catalog identity/schema differs from full catalog")
+    instance_id = _l4_id(mapping["instance_id"])
+    default = _l4_id(deployment["default_instance"])
+    declarations = deployment["instances"]
+    if (not isinstance(declarations, dict) or not declarations or default not in declarations
+            or instance_id not in declarations):
+        raise LegacyBackupError("deployment catalog must contain selected and default instances")
+    timeouts = deployment.get("timeouts", {})
+    _l4_object_fields(timeouts, (), ("announce", "stop", "ready"), "catalog timeouts")
+    for name, value in timeouts.items():
+        minimum, maximum = (0, 300) if name == "announce" else (1, 3600)
+        if type(value) is not int or not minimum <= value <= maximum:
+            raise LegacyBackupError("catalog timeouts value is invalid")
+    if _l4_entry(deployment["entry"]) != mapping["entry"]:
+        raise LegacyBackupError("selected entry differs from full catalog")
+    policy = _l4_decode_backup_policy(deployment["backup"])
+    if mapping["backup"] != deployment["backup"]:
+        raise LegacyBackupError("selected backup policy differs from full catalog")
+    _l4_validate_recorded_bases(mapping["backup_resolved_targets"], policy)
+    bases = [_l4_path(value, flavor) for value in mapping["backup_resolved_targets"]]
+    if bases != [_l4_resolve_declared(root, value, flavor) for value in policy.targets]:
+        raise LegacyBackupError("selected backup targets differ from declared targets")
+    if paths["control_dir"] != _l4_resolve_declared(root, deployment["control_dir"], flavor):
+        raise LegacyBackupError("catalog control path differs from recovery binding")
+    source_paths = [paths["catalog"], root / "settings", root / "profiles", root / "config",
+                    root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup",
+                    paths["pack_root"]]
+    if any(_l4_overlaps(paths["pack_root"], path) for path in [paths["control_dir"], *source_paths[:-1]]):
+        raise LegacyBackupError("deployment publication store overlaps source/control paths")
+    evidence_excluded = [paths["catalog"], paths["control_dir"], root / "settings", root / ".tmp",
+                         root / "config", root / "runtime.lock.json", root / "config.lock.json",
+                         paths["pack_root"]]
+    instance_paths = {}
+    for name, declaration in declarations.items():
+        _l4_id(name)
+        _l4_object_fields(declaration, ("profile", "directory", "settings", "java"), label="catalog declaration")
+        if declaration["profile"] == ".":
+            if name != "legacy" or declaration["directory"] != "server":
+                raise LegacyBackupError("catalog root adapter must be legacy/server")
+            profile = root
+        else:
+            value = _l4_text(declaration["profile"], "catalog profile")
+            parts = value.split("/")
+            if len(parts) != 2 or parts[0] != "profiles":
+                raise LegacyBackupError("catalog profile must be profiles/ID")
+            _l4_id(parts[1])
+            profile = root / value
+        data, settings, _java = [_l4_resolve_declared(root, declaration[key], flavor)
+                                 for key in ("directory", "settings", "java")]
+        if _l4_overlaps(settings, paths["pack_root"]):
+            raise LegacyBackupError("catalog settings overlap deployment publication store")
+        instance_paths[name] = (profile, data, settings)
+        source_paths.append(settings)
+        evidence_excluded.extend((data, settings, profile / "config"))
+    settings_paths = [item[2] for item in instance_paths.values()]
+    for index, first in enumerate(settings_paths):
+        if any(_l4_overlaps(first, second) for second in settings_paths[index + 1:]):
+            raise LegacyBackupError("catalog settings paths overlap")
+    if any(_l4_overlaps(paths["control_dir"], source) for source in source_paths):
+        raise LegacyBackupError("catalog control/source paths overlap")
+    data_paths = []
+    for _profile, data, _settings in instance_paths.values():
+        if any(_l4_overlaps(data, protected) for protected in [paths["control_dir"], *source_paths, *data_paths]):
+            raise LegacyBackupError("catalog data/source paths overlap")
+        data_paths.append(data)
+    protected = [paths["control_dir"], *source_paths, *data_paths]
+    if any(_l4_overlaps(base, source) for base in bases for source in protected):
+        raise LegacyBackupError("catalog backup targets overlap protected paths")
+    selected = declarations[instance_id]
+    if mapping["instance"] != selected:
+        raise LegacyBackupError("selected declaration differs from full catalog")
+    profile, data, settings = instance_paths[instance_id]
+    root_adapter = selected["profile"] == "."
+    expected_descriptor = None if root_adapter else profile / "profile.json"
+    admission = root / "profiles/legacy-root/admission.json" if root_adapter else profile / "admission.json"
+    if (binding["root_adapter"] != root_adapter or descriptor != expected_descriptor
+            or (paths["profile_dir"], paths["data_dir"], paths["settings"]) != (profile, data, settings)
+            or paths["admission"] != admission):
+        raise LegacyBackupError("selected paths differ from recovery binding")
+    evidence_excluded.extend((admission, profile / "runtime.lock.json", profile / "config.lock.json"))
+    if descriptor is not None:
+        evidence_excluded.append(descriptor)
+    return root, flavor, evidence_excluded
+
+
+def _l5_settings_document(payload):
+    """Layout5 unresolved settings schema; never resolve credentials."""
+    settings = _l4_decode_json(payload, "settings")
+    _l4_object_fields(settings, ("schema_version", "values"), ("resource_packs",), "settings")
+    if type(settings["schema_version"]) is not int or settings["schema_version"] != 1:
+        raise LegacyBackupError("archived settings schema_version must be 1")
+    values = settings["values"]
+    if not isinstance(values, dict):
+        raise LegacyBackupError("archived settings values must be an object")
+    for name, value in values.items():
+        if not _l4_VARIABLE.fullmatch(name) or name in _l4_RESERVED_ENTRY_NAMES:
+            raise LegacyBackupError("archived settings input name is invalid or catalog-owned")
+        if (not isinstance(value, str) or (not value.strip() and not (name == "PACK_URL" and value == ""))
+                or "${" in value or (value.startswith("env:") and not _l4_VARIABLE.fullmatch(value[4:]))):
+            raise LegacyBackupError("archived settings input value is invalid")
+    if "resource_packs" in settings:
+        # This validates only unresolved syntax; no URL is opened or printed.
+        _l5_validate_resource_packs(settings["resource_packs"])
+    return settings
+
+
+def _l5_external_assets(packs):
+    assets = json.loads(json.dumps(_l5_EXTERNAL_ASSETS))
+    slots = [{"kind": row["kind"], "name": row["name"]}
+             for row in packs["slots"] if row["mode"] == "external"]
+    assets["resource-packs"] = {"status": "external" if slots else "none", "reference": "packs.json", "slots": slots}
+    return assets
+
+
+def _l5_validate_provenance(files, implementation_revision, *, native_properties=b"", generation=None):
+    """Check exact bytes and semantic relations, returning safe CLI summaries."""
+
+    if not _l5_SOURCE_NAMES <= files.keys() or any(not isinstance(value, bytes) for value in files.values()):
+        raise LegacyBackupError("snapshot lacks complete immutable source provenance")
+    recovery = _l4_decode_json(files["recovery.json"], "recovery")
+    _l4_object_fields(recovery, ("schema_version", "scope", "binding", "inputs", "external_assets", "admission", "packs"))
+    packs = _l4_decode_json(files["packs.json"], "pack inventory")
+    settings = _l5_settings_document(files["settings.json"])
+    _l5_validate_pack_manifest(packs, settings, native_properties)
+    if (type(recovery["schema_version"]) is not int or recovery["schema_version"] != 2
+            or recovery["scope"] != "selected-instance" or recovery["external_assets"] != _l5_external_assets(packs)
+            or recovery["admission"] != {"reference": "admission-observation.json"}
+            or recovery["packs"] != {"reference": "packs.json"}):
+        raise LegacyBackupError("recovery version, scope or external asset categories are invalid")
+    mapping = _l4_decode_json(files["catalog.json"], "selected catalog")
+    deployment = _l4_decode_json(files["deployment.json"], "deployment catalog")
+    root, flavor, excluded = _l5_validate_catalog(deployment, mapping, recovery["binding"])
+    profile = _l4_descriptor(_l4_decode_json(files["profile.json"], "profile"))
+    runtime = _l4_parse_lock(files["runtime.lock.json"])
+    server = next(item for item in runtime["artifacts"] if item["kind"] == "server")
+    if server["version"] != profile["minecraft_version"] or not server.get("build"):
+        raise LegacyBackupError("archived profile/runtime release or build differs")
+    if recovery["binding"]["root_adapter"] and (
+            files["profile.json"] != _l4_canonical_json(_l4_baseline_profile())
+            or (server["version"], server["build"], server["sha256"].lower()) != ("26.2", "135", _l4_BASELINE_SHA256)):
+        raise LegacyBackupError("archived root adapter differs from baseline")
+    manifest = _l4_config_manifest(files["config.lock.json"])
+    expected_names = set(_l5_SOURCE_NAMES)
+    template_aliases = set()
+    for name, entry in manifest.items():
+        relative = _l4_relative_path(name, "config template")
+        if (name.casefold() in template_aliases or any(WINDOWS_DEVICE.fullmatch(part.partition(".")[0]) for part in relative.parts)
+                or entry["class"] != "source" or _l4_classify(name) != "source"):
+            raise LegacyBackupError("archived config template scope or alias is invalid")
+        template_aliases.add(name.casefold())
+        expected_names.add("config/" + name)
+        payload = files.get("config/" + name)
+        if payload is None or not _l5_SHA256.fullmatch(entry["sha256"].lower()) or _l4_digest(payload) != entry["sha256"].lower():
+            raise LegacyBackupError("archived config template differs from config lock")
+        try:
+            declared = set(entry["placeholders"])
+            actual = set(_l4_PLACEHOLDER.findall(payload.decode("utf-8")))
+        except UnicodeError as error:
+            raise LegacyBackupError("archived config template must use UTF-8") from error
+        if declared != actual:
+            raise LegacyBackupError("archived config placeholders differ from config lock")
+    expected_inputs = _l4_input_inventory(manifest, settings)
+    inputs = recovery["inputs"]
+    if not isinstance(inputs, list):
+        raise LegacyBackupError("recovery inputs must be an array")
+    for item in inputs:
+        _l4_object_fields(item, ("name", "kind", "environment", "defaults_complete"), label="recovery input")
+        if type(item["defaults_complete"]) is not bool:
+            raise LegacyBackupError("recovery input defaults_complete must be boolean")
+    if inputs != expected_inputs:
+        raise LegacyBackupError("recovery input inventory differs from captured lock/settings")
+    def check_report(relative):
+        path = _l4_resolve_declared(root, relative, flavor)
+        if any(_l4_overlaps(path, protected) for protected in excluded):
+            raise LegacyBackupError("archived admission report overlaps protected source/data paths")
+    observation = _l4_decode_json(files["admission-observation.json"], "admission observation")
+    report_names = _l5_validate_archived_observation(observation, files.get("admission.json"), files, files,
+                                                  validate_path=check_report)
+    expected_names.update(report_names)
+    if "admission.json" in files:
+        expected_names.add("admission.json")
+    if set(files) != expected_names:
+        raise LegacyBackupError("snapshot provenance does not have exact source/evidence coverage")
+    tooling = _l4_validate_tooling(_l4_decode_json(files["tooling.json"], "tooling"))
+    if tooling.revision != implementation_revision:
+        raise LegacyBackupError("snapshot implementation revision differs from tooling manifest")
+    pack_count = sum(row["mode"] != "disabled" for row in packs["slots"])
+    return {"scope": "selected-instance", "deployment_id": mapping["deployment_id"],
+            "instance_id": mapping["instance_id"], "catalog_instance_count": len(deployment["instances"]),
+            "report_payload_count": len(report_names), "inputs": inputs,
+            "admission_status": observation["status"], "admission_reasons": observation["reasons"],
+            "local_pack_asset_count": len(packs["assets"]),
+            "external_pack_slot_count": sum(row["mode"] == "external" for row in packs["slots"]),
+            "external_assets": recovery["external_assets"], "java_major": profile["java_major"],
+            "runtime_artifact_count": len(runtime["artifacts"]), "enabled_pack_declaration_count": pack_count,
+            "tooling_manifest_sha256": tooling.document()["manifest_sha256"],
+            "tooling_git_match": tooling.document()["git_match"]}
+
+
+def _l5_read_provenance(files, sources):
+    """Enforce frozen record/report budgets before retaining archive bytes."""
+    payloads, report_size = {}, 0
+    for name in sources:
+        limit = _l5_RECORD_LIMIT if name == "admission.json" else None
+        if name.startswith("evidence/"):
+            limit = min(_l5_REPORT_LIMIT, _l5_TOTAL_REPORT_LIMIT - report_size)
+        payload = _read(files["provenance/" + name], limit=limit)
+        if name.startswith("evidence/"):
+            report_size += len(payload)
+        payloads[name] = payload
+    return payloads
+
+
+def _l5_verify_pack_payloads(snapshot, files, inventory, document):
+    """Stream archived assets only, preserving exact frozen layout5 coverage."""
+    for directory in ("assets", "assets/packs"):
+        _checked_path(snapshot / directory, directory=True)
+    expected = {row["payload"]: row for row in document["assets"]}
+    observed = {name for name in inventory if name.startswith("assets/")}
+    if observed != {"assets/packs", *expected}:
+        raise LegacyBackupError("pack payload coverage differs")
+    for relative, row in expected.items():
+        sha1, sha256, size = hashlib.sha1(), hashlib.sha256(), 0
+        for block in _blocks(files[relative]):
+            sha1.update(block)
+            sha256.update(block)
+            size += len(block)
+        if (sha1.hexdigest(), sha256.hexdigest(), size) != (row["sha1"], row["sha256"], row["size"]):
+            raise LegacyBackupError("pack payload bytes differ")
+    for row in document["assets"]:
+        canonical = expected[row["payload"]]
+        if any(row[key] != canonical[key] for key in ("sha1", "sha256", "size")):
+            raise LegacyBackupError("deduplicated pack payload metadata conflicts")
+
+
 def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
     metadata = _read_metadata(files["snapshot.json"])
     version = metadata.get("layout_version")
-    if type(version) is not int or version not in (2, 3, 4):
-        raise LegacyBackupError("unsupported snapshot layout; accepts flat/layout2/layout3/layout4; use verify_backup.py for layout5")
+    if type(version) is not int or version not in (2, 3, 4, 5):
+        raise LegacyBackupError("unsupported snapshot layout; accepts flat/layout2/layout3/layout4/layout5; use verify_backup.py for layout6")
     if metadata.keys() != METADATA_FIELDS:
         raise LegacyBackupError("snapshot metadata fields are incomplete or unknown")
     if (not isinstance(metadata["created_at"], str)
@@ -1410,25 +2056,33 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
         raise LegacyBackupError("snapshot deployment identity mismatch")
     if instance_id is not None and instance_id != metadata["instance_id"]:
         raise LegacyBackupError("snapshot instance identity mismatch")
-    for name in ("data", "provenance"):
+    for name in (("data", "provenance", "assets") if version == 5 else ("data", "provenance")):
         _checked_path(snapshot / name, directory=True)
     if "manifest.sha256" not in files:
         raise LegacyBackupError("incomplete snapshot: manifest.sha256 is missing")
-    entries = _manifest(_read(files["manifest.sha256"]).decode("utf-8").splitlines(), flat=False)
+    entries = _manifest(_read(files["manifest.sha256"]).decode("utf-8").splitlines(),
+                        flat=False, assets=version == 5)
     count = _verify_payload(files, entries, manifest="manifest.sha256")
     # Manifest coverage alone cannot see unexpected empty directories. The
     # original layout2 envelope constrained every entry, not just payload files.
+    roots = {"data", "provenance", "snapshot.json", "manifest.sha256", "COMPLETE"}
+    prefixes = ("data/", "provenance/")
+    if version == 5:
+        roots.add("assets")
+        prefixes += ("assets/",)
     for name in inventory:
-        if name and name not in {"data", "provenance", "snapshot.json", "manifest.sha256", "COMPLETE"} and not name.startswith(("data/", "provenance/")):
+        if name and name not in roots and not name.startswith(prefixes):
             raise LegacyBackupError(f"snapshot has an unexpected envelope path: {name}")
     sources = metadata["source_sha256"]
-    required_sources = _l4_SOURCE_NAMES if version == 4 else REQUIRED_SOURCES
+    required_sources = (_l5_SOURCE_NAMES if version == 5 else
+                        _l4_SOURCE_NAMES if version == 4 else REQUIRED_SOURCES)
     if not isinstance(sources, dict) or not required_sources <= sources.keys():
         raise LegacyBackupError("snapshot lacks required source provenance")
     for name, digest in sources.items():
         _relative(name)
-        prefixes = ("config/", "evidence/") if version == 4 else ("config/",)
-        if name not in required_sources and not name.startswith(prefixes):
+        prefixes = ("config/", "evidence/") if version >= 4 else ("config/",)
+        optional = {"admission.json"} if version == 5 else set()
+        if name not in required_sources | optional and not name.startswith(prefixes):
             raise LegacyBackupError(f"unknown snapshot provenance source: {name}")
         if (not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
                 or entries.get(f"provenance/{name}") != digest):
@@ -1437,17 +2091,29 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
         raise LegacyBackupError("snapshot source provenance does not cover the exact captured sources")
     if version == 3:
         _historical_layout3_mapping(_read_metadata(files["provenance/catalog.json"]), metadata)
-    if version == 4:
-        payloads = {name: _read(files["provenance/" + name]) for name in sources}
+    if version >= 4:
+        payloads = (_l5_read_provenance(files, sources) if version == 5 else
+                    {name: _read(files["provenance/" + name]) for name in sources})
         if any(hashlib.sha256(payload).hexdigest() != sources[name] for name, payload in payloads.items()):
             raise LegacyBackupError("snapshot provenance changed during verification")
         try:
-            summary = _l4_validate_provenance(payloads, metadata["implementation_revision"])
-        except (LegacyBackupError, ValueError, TypeError, KeyError, AttributeError) as error:
+            if version == 5:
+                native = files.get("data/server.properties")
+                if "data/server.properties" in inventory and native is None:
+                    raise LegacyBackupError("native properties must be a regular archived file")
+                summary = _l5_validate_provenance(
+                    payloads, metadata["implementation_revision"],
+                    native_properties=_read(native) if native is not None else b"",
+                    generation=generation)
+                _l5_verify_pack_payloads(snapshot, files, inventory,
+                                         _l4_decode_json(payloads["packs.json"], "packs"))
+            else:
+                summary = _l4_validate_provenance(payloads, metadata["implementation_revision"])
+        except (LegacyBackupError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as error:
             # Frozen validators preserve historical semantics, including some
             # diagnostic strings that interpolate inputs. Do not disclose those
             # private archived inputs through the public CLI refusal.
-            raise LegacyBackupError("layout4 source/recovery semantic evidence is invalid") from error
+            raise LegacyBackupError(f"layout{version} source/recovery semantic evidence is invalid") from error
         if any(summary[name] != metadata[name] for name in ("deployment_id", "instance_id")):
             raise LegacyBackupError("snapshot catalog provenance identity mismatch")
         expected_directories = {parent.as_posix() for name in sources
@@ -1459,7 +2125,8 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
     notes = ["Identity is the identity recorded in the hashed historical envelope.",
              ("Historical deployment policy is verified; this archive earns no current retention/freshness credit."
               if version >= 3 else "No deployment retention-policy evidence is present in layout2."),
-             ("Frozen layout4 catalog, source/admission/report, template, tooling and recovery semantics are verified; "
+             ("Frozen layout5 optional observations, local pack payloads, catalog, source, template, tooling and recovery semantics are verified."
+              if version == 5 else "Frozen layout4 catalog, source/admission/report, template, tooling and recovery semantics are verified; "
               "resource-pack bytes, external tooling/runtime and secrets remain external."
               if version == 4 else "Full catalog, evidence reports, tooling and environment secrets are not captured by these formats."),
              "Integrity verification does not establish save compatibility or runtime admission."]
@@ -1473,9 +2140,9 @@ def _layout(snapshot, files, inventory, *, deployment_id, instance_id):
 def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
     """Verify one explicit historical snapshot without consulting live state.
 
-    Optional identities require layout2/layout3/layout4 and compare against recorded
+    Optional identities require layout2/3/4/5 and compare against recorded
     metadata. No parent OWNER.json, current catalog, source paths, or backup
-    destinations are consulted. Layout3/layout4 require an empty COMPLETE and timestamp
+    destinations are consulted. Layout3/4/5 require an empty COMPLETE and timestamp
     binding; flat/layout2 require only the historical regular marker presence.
     """
     try:
@@ -1496,7 +2163,7 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
         elif "snapshot.json" in files:
             report = _layout(snapshot, files, before, deployment_id=deployment_id, instance_id=instance_id)
         else:
-            raise LegacyBackupError("unsupported or incomplete snapshot; expected flat/layout2/layout3/layout4 markers")
+            raise LegacyBackupError("unsupported or incomplete snapshot; expected flat/layout2/layout3/layout4/layout5 markers")
         _, after = _inventory(snapshot)
         if before != after:
             raise LegacyBackupError("snapshot tree changed during verification")
@@ -1510,8 +2177,8 @@ def verify_snapshot(snapshot, *, deployment_id=None, instance_id=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("snapshot", type=Path, help="explicit historical snapshot directory")
-    parser.add_argument("--deployment-id", help="require the recorded layout2/layout3/layout4 deployment UUID")
-    parser.add_argument("--instance-id", help="require the recorded layout2/layout3/layout4 instance identifier")
+    parser.add_argument("--deployment-id", help="require the recorded layout2/3/4/5 deployment UUID")
+    parser.add_argument("--instance-id", help="require the recorded layout2/3/4/5 instance identifier")
     parser.add_argument("--json", action="store_true", help="print the verification report as JSON")
     arguments = parser.parse_args(argv)
     try:

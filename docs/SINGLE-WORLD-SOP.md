@@ -1,10 +1,9 @@
 # Single-world Paper startup
 
 For lifecycle ownership, required catalog v2, deployment backup policy,
-layout5 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
+layout6 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
 page covers native save preparation and resource packs within that model.
-Every server requires catalog v2 and automatic startup checks. Manual profile
-admission is optional; helper tests never establish native gameplay acceptance.
+Every server requires catalog v2 and automatic startup checks.
 Prepare or select the persistent Python environment once using
 [environment setup](INSTANCE-SOP.md#requirements-and-files); wrappers need no
 activation. Direct `python` commands below mean that selected interpreter.
@@ -217,7 +216,7 @@ before native replacement. `--dry-run` previews `CREATE`, `UPDATE` and `UNCHANGE
 `--check` exits `1` for differences and writes nothing. Invalid input exits `2`.
 Publication failures may leave a partially updated bundle; explicitly reapply
 and check after correction. Before the entry-generation upgrade, stop/back up
-with the prior valid sources and any optional admission; see the instance SOP migration procedure.
+with the prior valid sources; see the instance SOP migration procedure.
 Host JSON is ignored by git and backed up with the server. Selected application
 derives its settings path; raw application requires explicit matching --settings.
 Startup reads the file selected by the catalog for its
@@ -416,14 +415,14 @@ require_all and cold_start enabled/min_interval_minutes. Switch/manual snapshots
 are always fresh; stop alone does not snapshot. Retired environment overrides
 are errors, including ASP_SKIP_BACKUP, KEEP and ALLOW_ONLINE.
 
-Current layout5 copies contain all native saves and non-regenerable player/
+Current layout6 copies contain all native saves and non-regenerable player/
 plugin/identity state, with selected launch/offline provenance, the full catalog,
-admission observations, safe report payloads, referenced local pack ZIPs and
+referenced local pack ZIPs and
 explicit tooling/secret recovery prerequisites. Runtime JARs,
 libraries and known caches remain reinstallable exclusions. Do not restore
 control/IPC state as server data or overwrite a running instance.
 
-Old flat/layout2/layout3/layout4 snapshots remain untouched and excluded from current retention
+Old flat/layout2/layout3/layout4/layout5 snapshots remain untouched and excluded from current retention
 and freshness. Verify them using the separate read-only script:
 
 ```sh

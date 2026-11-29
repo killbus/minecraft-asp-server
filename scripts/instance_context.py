@@ -1,8 +1,7 @@
 """Decode instance selection once, without installing or changing host state.
 
 Listing a deployment checks its declarations. Selecting it for startup additionally
-requires a prepared save and intact profile sources. Admission is optional evidence;
-launch provenance observes it without treating it as permission to start.
+requires a prepared save and intact profile sources.
 """
 
 from dataclasses import dataclass, replace
@@ -11,15 +10,12 @@ import json
 import os
 from pathlib import Path, PureWindowsPath
 import re
-import sys
 from types import MappingProxyType
 from typing import Mapping
 import uuid
 
 from host_settings import read_host_settings, require_world
 from backup_policy import BackupPolicy, decode_backup_policy
-from admission_evidence import (EVIDENCE_CATEGORIES, READINESS_ADAPTER, REPORT_LIMIT, TOTAL_REPORT_LIMIT,
-                                decode_admission, evidence_payload_name, read_regular_bytes)
 from verify_runtime import VerificationError, fingerprint, read_lock, require_text, unique_json_object
 
 
@@ -39,7 +35,7 @@ def freeze(value):
 
 
 def canonical_json(document):
-    """Bytes used for the synthesized root descriptor's admission digest."""
+    """Canonical bytes for a synthesized root profile descriptor."""
     return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
 
 
@@ -213,17 +209,6 @@ class Timeouts:
 
 
 @dataclass(frozen=True)
-class Admission:
-    path: Path
-    readiness_adapter: str
-    platforms: tuple
-    evidence: Mapping
-    sha256: str
-    payload: bytes
-    reports: Mapping
-
-
-@dataclass(frozen=True)
 class InstanceContext:
     repository: Path
     deployment_id: str
@@ -237,7 +222,6 @@ class InstanceContext:
     runtime_lock_path: Path
     config_lock_path: Path
     config_dir: Path
-    admission_path: Path
     data_dir: Path
     settings_path: Path
     settings_document: Mapping
@@ -345,7 +329,6 @@ def _profile(root, value, name, raw_directory):
         directory, path = root, None
         document = baseline_profile()
         payload = canonical_json(document)
-        admission = checked_path(root / "profiles/legacy-root/admission.json", directory=False)
     else:
         require_text(value, "profile")
         parts = value.split("/")
@@ -359,9 +342,8 @@ def _profile(root, value, name, raw_directory):
         except OSError as error:
             raise VerificationError(f"cannot decode JSON {path}: {error}") from error
         document = _descriptor(_parse_json(payload, path))
-        admission = checked_path(directory / "admission.json", directory=False)
     _descriptor(document)
-    return directory, path, document, payload, admission
+    return directory, path, document, payload
 
 
 def _catalog_document(root, catalog_path):
@@ -433,12 +415,12 @@ def load_deployment(root, catalog_path=None):
         data = _path(root, declaration["directory"], "instance directory")
         settings_path = _path(root, declaration["settings"], "instance settings", directory=False)
         settings = read_host_settings(settings_path)
-        profile_dir, profile_path, profile, payload, admission = _profile(root, declaration["profile"], name, declaration["directory"])
+        profile_dir, profile_path, profile, payload = _profile(root, declaration["profile"], name, declaration["directory"])
         java = str(_path(root, declaration["java"], "java executable", directory=False))
         output = checked_path(root / ".tmp/startup" / name / "server.properties", directory=False)
         context = InstanceContext(root, identity, name, catalog, profile_dir, profile_path, freeze(profile), payload,
                                   hashlib.sha256(payload).hexdigest(), profile_dir / "runtime.lock.json",
-                                  profile_dir / "config.lock.json", profile_dir / "config", admission,
+                                  profile_dir / "config.lock.json", profile_dir / "config",
                                   data, settings_path, freeze(settings), freeze(declaration), java,
                                   tuple(profile["jvm_args"]), profile["java_major"], profile["minecraft_version"],
                                   output, control, (), (), (), entry, timeouts, policy,
@@ -536,68 +518,6 @@ def validate_profile_bundle(context):
             raise VerificationError(f"profile template is absent from config lock: {path}")
     validate_template_bindings(manifest, payloads)
     return lock
-
-
-def _evidence_exclusions(context):
-    # protected_paths includes all other instances and config trees, but the whole
-    # profiles/ directory is allowed: ignored profile evidence lives there.
-    return tuple(path for path in context.protected_paths if path != context.repository / "profiles") + (
-        context.repository / ".tmp", context.admission_path, context.runtime_lock_path,
-        context.config_lock_path, context.config_dir, *(() if context.profile_path is None else (context.profile_path,)))
-
-
-def _read_report(context, relative):
-    path = checked_path(context.repository / relative, directory=False)
-    if (not path.is_relative_to(context.repository) or
-            any(overlaps(path, protected) for protected in _evidence_exclusions(context))):
-        raise VerificationError("admission evidence must be a repository report outside protected sources")
-    payload = read_regular_bytes(path, limit=REPORT_LIMIT, label="admission evidence report")
-    if not payload:
-        raise VerificationError("admission evidence report must not be empty")
-    return payload
-
-
-def validate_admission(context, platform=None):
-    validate_sources(context)
-    platform = platform or ("windows" if os.name == "nt" else "linux" if sys.platform.startswith("linux") else sys.platform)
-    payload = read_regular_bytes(context.admission_path, label="admission")
-    document = decode_admission(payload)
-    expected = {"profile_sha256": context.profile_sha256,
-                "runtime_lock_sha256": fingerprint(checked_path(context.runtime_lock_path, directory=False)),
-                "config_lock_sha256": fingerprint(checked_path(context.config_lock_path, directory=False))}
-    for name, digest in expected.items():
-        if document[name] != digest:
-            raise VerificationError(f"admission is stale or invalid: {name}")
-    platforms = document["platforms"]
-    if platform not in platforms:
-        raise VerificationError(f"profile is not admitted on {platform}")
-    reports, unique_payloads = {}, set()
-    total = 0
-    for item in document["evidence"].values():
-        relative, digest = item["path"], item["sha256"]
-        if relative in reports:
-            continue
-        report = _read_report(context, relative)
-        if hashlib.sha256(report).hexdigest() != digest:
-            raise VerificationError("admission evidence report hash mismatch")
-        archived_name = evidence_payload_name(relative, digest)
-        if archived_name not in unique_payloads:
-            total += len(report)
-            if total > TOTAL_REPORT_LIMIT:
-                raise VerificationError("admission evidence exceeds the total byte limit")
-            unique_payloads.add(archived_name)
-        reports[relative] = report
-    return Admission(context.admission_path, READINESS_ADAPTER, tuple(platforms), freeze(document["evidence"]),
-                     hashlib.sha256(payload).hexdigest(), payload, freeze(reports))
-
-
-def recheck_admission(context, admission):
-    """Fresh capture boundary only; generation snapshots retain their frozen bytes."""
-    if read_regular_bytes(context.admission_path, label="admission") != admission.payload:
-        raise VerificationError("admission changed during capture")
-    for relative, payload in admission.reports.items():
-        if _read_report(context, relative) != payload:
-            raise VerificationError("admission evidence report changed during capture")
 
 
 def validate_sources(context):

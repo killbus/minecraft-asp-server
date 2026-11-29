@@ -1,7 +1,7 @@
 """Generation-local Paper/Geyser readiness and native listener ownership.
 
 The installed semantic contract selects the implemented adapter. Local readiness
-and disposable protocol peers do not establish manual gameplay acceptance.
+uses process and protocol checks for the selected generation.
 """
 
 from dataclasses import dataclass
@@ -15,9 +15,8 @@ import struct
 import sys
 import time
 
-from instance_context import READINESS_ADAPTER
 from instance_process import ProcessSafetyError, alive
-from paper_profile import validate_semantics
+from paper_profile import READINESS_ADAPTER, validate_semantics
 from verify_runtime import VerificationError, unique_json_object
 
 

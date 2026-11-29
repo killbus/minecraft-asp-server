@@ -38,7 +38,7 @@ What it does, in order:
 
 The certificate holds a private key and is not core content: it lives with
 the frpc configuration outside the repository, outside the backup classes
-of section 1 and the acceptance checklist of section 5. Exit codes: 0 the
+of section 1 and the optional operational diagnostics of section 5. Exit codes: 0 the
 file is current or was updated, 1 the API, the certificate or a command
 failed, 2 usage.
 """

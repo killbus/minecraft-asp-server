@@ -481,7 +481,11 @@ Baseline `plugins/LoginTo/config.yml` on this server:
 - `settings.password.authentication-timeout: 0`, so a slow typist is not
   kicked while registering. `max-login-attempts` still applies.
 
-## 5. Acceptance checklist (production gate)
+## 5. Optional operational diagnostics
+
+These checks help investigate runtime and connection issues. They are not a
+required approval workflow and do not produce an admission record. Current
+startup and backup commands are documented in [INSTANCE-SOP.md](INSTANCE-SOP.md).
 
 - [ ] Boot log version line matches the target MC version (26.2)
 - [ ] `Done (..s)` present, no ERROR-level log lines
@@ -707,8 +711,7 @@ Deprecated sources (do not cite):
 
 `scripts/scenes/frpc.sh` is an optional Linux composition script for running
 the server console and several `frpc` tunnels in one tmux session. It is not
-part of the deployment path and is outside the section 5 acceptance
-checklist. The core `start.*`, `backup.*` and runtime verification scripts
+part of the deployment path and is outside the section 5 diagnostics. The core `start.*`, `backup.*` and runtime verification scripts
 neither call nor depend on it; deleting the script leaves them unchanged.
 
 The verbs are `up`, `down`, `status`, `attach` and `help`.
@@ -998,7 +1001,7 @@ the address that service printed, not this port.
 
 The certificate is not core content and never enters Git: it belongs with
 the frpc configuration outside the repository, which is also outside
-section 1's backup classes and section 5's acceptance checklist. The
+section 1's backup classes and section 5's diagnostics. The
 scene refuses a file that holds no certificate or no private key, refuses
 `--tls-cert` together with `--haproxy-config` (which owns the whole
 configuration), and refuses a `--tls-listen` that collides with
@@ -1488,7 +1491,7 @@ only, one run per invocation, no daemon. It is not core content in the sense
 of 10 - `start.*`, `backup.*` and the verifier do not call it - and the PEM
 it writes holds a private key, so it lives with the frpc configuration
 outside the repository, outside section 1's backup classes and section 5's
-acceptance checklist.
+diagnostics.
 
 ```sh
 NATFRP_TOKEN=... python3 scripts/sync_natfrp_cert.py \

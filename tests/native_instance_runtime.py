@@ -1,33 +1,23 @@
 #!/usr/bin/env python3
-"""Collect observations for a prepared, isolated native candidate deployment.
+"""Exercise a prepared, isolated native test deployment.
 
-This operator test tool never copies, downloads, installs or admits a runtime.
-Prepare complete disposable data/profile/settings copies, change their deployment
-UUID and all writable paths, and configure independent test entry coordinates.
-The scratch tree must be outside every declared source path. Copied production
-identity/admission records, links and hardlinks are refused.
+Prepare disposable data/profile/settings copies with an independent deployment
+UUID, writable paths and test entry coordinates. Scratch must be outside every
+source path. Copied production identities, links and hardlinks are refused.
 
-Read-only validation (does not execute Java, create leases or write reports)::
+Read-only validation never executes Java or creates leases::
 
-    python -B tests/native_instance_acceptance.py SCRATCH/deployment \
+    python -B tests/native_instance_runtime.py SCRATCH/deployment \
       --source-root SOURCE --scratch-root SCRATCH --authorize-native-runtime --check
 
-With separately granted native-test authorization, omit --check to run the
-production Owner/Readiness over a candidate context. The foreground process stays
-alive for authenticated status/switch/stop requests. From another terminal use
-the same arguments plus --action status|switch|stop and --instance ID as needed.
-Candidates are not registered for ordinary serverctl startup. Ctrl+C requests
-normal stop; a timeout keeps the owner and IPC alive for explicit recovery.
-
-Control-root native-observations.json records local lifecycle observations only.
-All client/save/UUID/IP/pack/reconnect/sidecar checks remain pending for manual
-review. Candidate snapshots use the production data collector but their own
-clearly labeled envelope; they are NOT production snapshot evidence.
-No admission.json is created anywhere, including provenance and snapshots.
+Omit --check after authorizing native runtime execution to run the production
+Owner/Readiness against the test deployment. From another terminal use the same
+arguments with --action status|switch|stop and --instance ID as needed. Ctrl+C
+requests normal stop; a timeout preserves owner and IPC for explicit recovery.
+Test snapshots have a separate labelled envelope and are not production backups.
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 import argparse
 import hashlib
 import json
@@ -42,8 +32,7 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from instance_context import (EVIDENCE_CATEGORIES, READINESS_ADAPTER,
-                              checked_path, load_deployment,
+from instance_context import (checked_path, load_deployment,
                               overlaps, read_json, Timeouts)
 from backup_policy import policy_document, reject_backup_environment
 from instance_backup import CapturedProvenance, _collect_data, _write_new
@@ -60,7 +49,7 @@ from select_resource_pack import read_properties, select
 from verify_runtime import VerificationError, fingerprint
 
 
-LABEL = "isolated-native-candidate-not-admitted"
+LABEL = "isolated-native-runtime-test"
 TOOLING_REPOSITORY = Path(__file__).resolve().parents[1]
 
 
@@ -79,8 +68,6 @@ def _tree(root):
                 info = path.stat()
                 if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
                     raise VerificationError(f"scratch copy must contain independent regular files: {path}")
-                if name.casefold() == "admission.json":
-                    raise VerificationError(f"candidate must not contain an admission.json: {path}")
 
 
 def _within(path, scratch):
@@ -131,7 +118,7 @@ def _control_record(deployment):
 def control_deployment(root, source_root, scratch_root, *, authorized=False):
     """Reach only this test owner's IPC despite mutable runtime/source failures.
 
-    This fixed private binding is created by the acceptance owner after strict
+    This fixed private binding is created by the test owner after strict
     isolation preflight. Never re-read mutable runtime/settings to stop a child.
     """
     if not authorized:
@@ -140,7 +127,7 @@ def control_deployment(root, source_root, scratch_root, *, authorized=False):
     _within(root, scratch_root)
     if overlaps(scratch_root, source_root):
         raise VerificationError("scratch root overlaps source deployment")
-    binding = checked_path(root / ".native-acceptance.json", directory=False)
+    binding = checked_path(root / ".native-runtime.json", directory=False)
     record = read_json(binding)
     expected = {"kind", "repository", "source_root", "scratch_root", "deployment_id", "control_dir"}
     if (not isinstance(record, dict) or set(record) != expected or record["kind"] != LABEL or
@@ -170,18 +157,6 @@ class CandidateDeployment:
 
     def select(self, instance=None, world=None, for_start=True):
         return self.declared.select(instance, world, for_start=for_start)
-
-
-def candidate_record(context):
-    return {"schema_version": 1, "platform": "windows" if os.name == "nt" else sys.platform,
-            "kind": LABEL, "production_admission": False,
-            "deployment_id": context.deployment_id, "instance_id": context.instance_id,
-            "profile_sha256": context.profile_sha256,
-            "runtime_lock_sha256": fingerprint(context.runtime_lock_path),
-            "config_lock_sha256": fingerprint(context.config_lock_path),
-            "settings_sha256": fingerprint(context.settings_path),
-            "readiness_adapter": READINESS_ADAPTER,
-            "pending": sorted(EVIDENCE_CATEGORIES | {"reconnect", "sidecar_lifetime"})}
 
 
 def load_candidate(root, source_root, scratch_root, *, authorized=False):
@@ -232,14 +207,14 @@ def load_candidate(root, source_root, scratch_root, *, authorized=False):
         _within(path, scratch_root)
     reject_backup_environment()
     candidate = CandidateDeployment(declared, source_root, scratch_root)
-    record_path = root / ".native-acceptance.json"
+    record_path = root / ".native-runtime.json"
     if record_path.exists() and read_json(record_path) != _control_record(candidate):
         raise VerificationError("candidate control binding changed")
     return candidate
 
 
 def _capture(context, generation, argv, tooling):
-    sources = {"profile.json": context.profile_bytes, "candidate.json": _json_bytes(candidate_record(context)),
+    sources = {"profile.json": context.profile_bytes,
                "runtime.lock.json": context.runtime_lock_path.read_bytes(),
                "config.lock.json": context.config_lock_path.read_bytes(),
                "settings.json": context.settings_path.read_bytes(),
@@ -272,7 +247,7 @@ class CandidateServices(Services):
         return super().initialize_tooling(TOOLING_REPOSITORY)
 
     def cold_backup_enabled(self, context):
-        # Native acceptance always observes a fresh copy; declared production
+        # Native tests always make a fresh copy; declared production
         # startup skipping/interval and retention are explicitly unapplied.
         return True
 
@@ -280,7 +255,7 @@ class CandidateServices(Services):
         tooling = self.initialize_tooling(deployment.repository)
         fresh = deployment.reload()
         if fresh.declared != deployment.declared:
-            raise VerificationError("candidate declarations changed; restart the acceptance owner")
+            raise VerificationError("candidate declarations changed; restart the test owner")
         context = fresh.select(instance, world)
         assert_no_foreign_game(tuple(fresh.instances.values()), owned=owned)
         _runtime(context)
@@ -397,19 +372,17 @@ class CandidateServices(Services):
                                        "cold_start_applied": False},
                 "implementation_revision": prepared.provenance.implementation_revision,
                 "argv": list(prepared.provenance.argv), "world": prepared.context.world, "sha256": manifest}))
-            _write_new(destination / "COMPLETE", b"candidate-only; not production admission or snapshot evidence\n")
+            _write_new(destination / "COMPLETE", b"runtime-test-only; not a production snapshot\n")
             return str(destination)
 
-class AcceptanceOwner(Owner):
+class RuntimeTestOwner(Owner):
     def __init__(self, deployment, services=None):
         super().__init__(deployment, services or CandidateServices(deployment), foreground=True)
-        self.observations = []
-        self.observation_failed = False
 
     def acquire(self):
         super().acquire()
         try:
-            path = self.deployment.repository / ".native-acceptance.json"
+            path = self.deployment.repository / ".native-runtime.json"
             expected = _control_record(self.deployment)
             if path.exists():
                 if read_json(path) != expected:
@@ -420,29 +393,6 @@ class AcceptanceOwner(Owner):
         except BaseException:
             self.close()
             raise
-
-    def _publish(self, phase=None):
-        super()._publish(phase)
-        state = self.status()
-        self.observations.append({"time": datetime.now(timezone.utc).isoformat(), **state})
-        record = {"schema_version": 1, "platform": "windows" if os.name == "nt" else sys.platform,
-                  "kind": LABEL, "production_admission": False,
-                  "observation_failed": self.observation_failed,
-                  "pending": sorted(EVIDENCE_CATEGORIES | {"reconnect", "sidecar_lifetime"}),
-                  "observations": self.observations,
-                  "note": "RUNNING is local readiness only; manual client/save evidence is still required."}
-        if self.prepared is not None:
-            record["candidate"] = json.loads(dict(self.prepared.provenance.files)["candidate.json"])
-            record["argv"] = list(self.prepared.provenance.argv)
-            record["implementation_revision"] = self.prepared.provenance.implementation_revision
-        try:
-            atomic_json(self.control_dir / "native-observations.json", record)
-            protect(self.control_dir / "native-observations.json")
-        except (OSError, ProcessSafetyError, VerificationError) as error:
-            # Supplemental evidence must never block the owned child's normal
-            # shutdown. Retain an explicit incomplete marker in the next report.
-            self.observation_failed = True
-            print(f"WARN: candidate observations incomplete: {error}", file=sys.stderr, flush=True)
 
     def _backup(self, instance):
         # Owner's ordinary backup command requires registration; this tool exposes
@@ -460,7 +410,7 @@ def run_candidate(deployment, instance=None, world=None):
     # Finish every preflight before owner/control-state mutation.
     services = CandidateServices(deployment)
     services.prepare(deployment, instance, world)
-    owner = AcceptanceOwner(deployment, services).acquire()
+    owner = RuntimeTestOwner(deployment, services).acquire()
     server = None
     handlers = {}
     stop_requested = threading.Event()
@@ -530,8 +480,7 @@ def main(argv=None):
                     raise VerificationError("switch check requires a running candidate")
                 owned = state["child"]
             CandidateServices(deployment).prepare(deployment, args.instance, args.world, owned, execute_java=False)
-            print(json.dumps({"kind": LABEL, "check": "passed", "java_executed": False,
-                              "production_admission": False}))
+            print(json.dumps({"kind": LABEL, "check": "passed", "java_executed": False}))
             return 0
         if args.action == "run":
             return run_candidate(deployment, args.instance, args.world)

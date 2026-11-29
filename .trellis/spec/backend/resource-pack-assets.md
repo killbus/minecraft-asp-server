@@ -65,7 +65,7 @@ and verification. Never retain ZIP bytes in CapturedProvenance. Changed/deleted
 pinned bytes refuse a complete outgoing snapshot; do not recapture new settings.
 Native fallback freezes pack URL/hash pair only, allowing unrelated Paper property
 rewrites. Restore original names with exact content; conflicting existing target
-is refusal. Restoring assets does not grant admission or restore public transport.
+is refusal. Restoring assets does not restore public transport.
 
 ## 4. Validation & Error Matrix
 

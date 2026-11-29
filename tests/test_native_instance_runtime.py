@@ -18,7 +18,7 @@ import uuid
 from tests import scratch
 from tests.test_instance_context import fixture, fixture_plan, write_json
 from tests.test_instance_readiness import PEER, PAPER_DONE, GEYSER_DONE
-from tests import native_instance_acceptance as harness
+from tests import native_instance_runtime as harness
 from instance_lifecycle import ControlServer, request
 from instance_process import Lease, LeaseBusy, alive, deployment_lease_path, root_lease_path
 from instance_readiness import Readiness
@@ -26,7 +26,7 @@ from paper_profile import validate_semantics
 from verify_runtime import VerificationError
 
 
-class NativeAcceptanceTests(unittest.TestCase):
+class NativeRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.base = self.enterContext(scratch.directory("native-candidate-"))
         self.source = self.base / "source"
@@ -99,7 +99,7 @@ class NativeAcceptanceTests(unittest.TestCase):
 
     def test_check_uses_real_semantic_runtime_gates_without_writes_java_or_owner(self):
         before = self.tree_bytes()
-        with patch.object(harness, "_java") as java, patch.object(harness, "AcceptanceOwner") as owner:
+        with patch.object(harness, "_java") as java, patch.object(harness, "RuntimeTestOwner") as owner:
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual(0, harness.main(self.arguments("--authorize-native-runtime", "--check")))
             java.assert_not_called()
@@ -155,11 +155,10 @@ class NativeAcceptanceTests(unittest.TestCase):
             java.assert_not_called()
         self.assertEqual(drifted, self.tree_bytes())
 
-    def test_candidate_uses_shared_semantics_without_synthetic_admission(self):
+    def test_candidate_uses_shared_semantics(self):
         context = self.load().select()
         self.assertFalse(hasattr(context, "admission"))
         self.assertEqual("paper-geyser-nethernet-v1", validate_semantics(context).readiness_adapter)
-        self.assertFalse(context.admission_path.exists())
 
     def test_same_or_nested_source_scratch_refuses(self):
         for source, scratch_root in ((self.root, self.scratch), (self.scratch, self.scratch),
@@ -211,7 +210,7 @@ class NativeAcceptanceTests(unittest.TestCase):
                     outside.mkdir(exist_ok=True)
                     self.catalog["instances"]["legacy"][field] = str(outside)
                 self.save_catalog()
-                with patch.object(harness, "AcceptanceOwner") as owner, self.assertRaises(VerificationError):
+                with patch.object(harness, "RuntimeTestOwner") as owner, self.assertRaises(VerificationError):
                     self.load()
                 owner.assert_not_called()
                 self.catalog = original_catalog
@@ -252,9 +251,8 @@ class NativeAcceptanceTests(unittest.TestCase):
                 linked.unlink()
         self.assertEqual(b"do not touch", original.read_bytes())
 
-    def test_copied_identity_launch_or_admission_records_refuse(self):
-        for relative in ("server/.instance-control/identity.json", "server/.instance-control/launch.json",
-                         "profiles/test/admission.json"):
+    def test_copied_identity_or_launch_records_refuse(self):
+        for relative in ("server/.instance-control/identity.json", "server/.instance-control/launch.json"):
             path = self.root / relative
             write_json(path, {})
             with self.subTest(relative=relative), self.assertRaises(VerificationError):
@@ -272,7 +270,7 @@ class NativeAcceptanceTests(unittest.TestCase):
                 path.write_bytes(b"drift")
             else:
                 path.write_bytes(original + b"\nonline-mode=true\n")
-            with self.subTest(path=path), patch.object(harness, "_java") as java, patch.object(harness, "AcceptanceOwner") as owner:
+            with self.subTest(path=path), patch.object(harness, "_java") as java, patch.object(harness, "RuntimeTestOwner") as owner:
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(2, harness.main(self.arguments("--authorize-native-runtime")))
                 java.assert_not_called()
@@ -282,7 +280,7 @@ class NativeAcceptanceTests(unittest.TestCase):
     def test_foreign_process_and_listener_checks_precede_owner_launch(self):
         for gate in ("assert_no_foreign_game", "assert_endpoints_available"):
             with self.subTest(gate=gate), patch.object(harness, gate, side_effect=VerificationError("foreign")), \
-                    patch.object(harness, "_java"), patch.object(harness, "AcceptanceOwner") as owner:
+                    patch.object(harness, "_java"), patch.object(harness, "RuntimeTestOwner") as owner:
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(2, harness.main(self.arguments("--authorize-native-runtime")))
                 owner.assert_not_called()
@@ -301,7 +299,6 @@ class NativeAcceptanceTests(unittest.TestCase):
         metadata = json.loads((snapshot / "candidate-snapshot.json").read_text())
         self.assertFalse(metadata["production_snapshot"])
         self.assertFalse(list(self.scratch.rglob("admission.json")))
-        self.assertEqual(harness.LABEL, json.loads((snapshot / "provenance/candidate.json").read_text())["kind"])
         from tooling_provenance import validate_tooling, validate_tooling_current
         tooling = validate_tooling(json.loads((snapshot / "provenance/tooling.json").read_bytes()))
         validate_tooling_current(harness.TOOLING_REPOSITORY, tooling)
@@ -311,7 +308,7 @@ class NativeAcceptanceTests(unittest.TestCase):
         settings = json.loads((snapshot / "provenance/settings.json").read_text())
         self.assertEqual("env:UNSET_INSTANCE_TEST_SECRET", settings["values"]["MANAGEMENT_SERVER_SECRET"])
         self.assertNotIn("GEYSER_ADVERTISE_ADDRESS", settings["values"])
-        self.load()  # This tool can resume its own non-admitted output tree.
+        self.load()  # This tool can resume its own isolated output tree.
 
     def test_candidate_always_fresh_without_retention_and_discloses_unapplied_policy(self):
         self.catalog["backup"].update(keep=1, cold_start={"enabled": False, "min_interval_minutes": 999})
@@ -390,7 +387,7 @@ class NativeAcceptanceTests(unittest.TestCase):
             owner.child = None  # Disposable model of eventual confirmed exit.
 
         owner.monitor.side_effect = monitor
-        with patch.object(harness, "CandidateServices"), patch.object(harness, "AcceptanceOwner", return_value=owner), \
+        with patch.object(harness, "CandidateServices"), patch.object(harness, "RuntimeTestOwner", return_value=owner), \
                 patch.object(harness, "ControlServer", return_value=server), patch.object(harness.threading, "Thread"), \
                 contextlib.redirect_stderr(io.StringIO()), self.assertRaisesRegex(RuntimeError, "unexpected fixture"):
             harness.run_candidate(deployment)
@@ -409,74 +406,8 @@ class NativeAcceptanceTests(unittest.TestCase):
         with patch.object(harness, "_java"), self.assertRaisesRegex(VerificationError, "changed"):
             services.revalidate(prepared)
 
-    def test_actual_harness_owner_record_round_trips_reviewed_publication(self):
-        """Real owner/state output with a helper workload; never native admission."""
-        import admission
-        from instance_guard import bind_identity
-        from tests.test_instance_lifecycle import HELPER, Ready
-
-        deployment = self.load()
-        services = harness.CandidateServices(deployment)
-        original_spawn = services.spawn
-        def spawn(prepared, leases):
-            workload = replace(prepared, argv=(sys._base_executable, "-B", str(HELPER),
-                                              "child", str(prepared.context.data_dir)))
-            return original_spawn(workload, leases)
-        services.spawn = spawn
-        services.readiness = lambda context, child: Ready(child)
-        with patch.object(harness, "_java"), patch("instance_inspect.assert_no_foreign_game"):
-            owner = harness.AcceptanceOwner(deployment, services).acquire()
-            try:
-                self.assertEqual(0, owner.execute("run")["code"])
-                generation = owner.prepared.generation
-                identity = owner.child.identity
-                self.assertEqual(0, owner.execute("stop")["code"])
-                self.assertFalse(alive(identity))
-            finally:
-                if owner.child is not None:
-                    owner.execute("stop")
-                owner.close()
-            observation_path = deployment.control_dir / "native-observations.json"
-            record = json.loads(observation_path.read_bytes())
-            self.assertEqual("STOPPED", record["observations"][-1]["phase"])
-            self.assertEqual(generation, record["observations"][-1]["generation"])
-            self.assertEqual(record["candidate"]["instance_id"], record["observations"][-1]["instance"])
-            self.assertFalse(record["observation_failed"])
-            # Copy this complete synthetic candidate's exact profile into a separate
-            # stopped registered target; real deployments must use reviewed gameplay.
-            target = self.base / "publication-target"
-            target.mkdir()
-            catalog = fixture(target, render_native=False)
-            shutil.copytree(self.profile, target / "profiles/test")
-            catalog["instances"]["legacy"]["profile"] = "profiles/test"
-            write_json(target / "settings/instances.json", catalog)
-            selected = harness.load_deployment(target).select(for_start=False)
-            with Lease(root_lease_path(selected.data_dir)):
-                bind_identity(selected)
-            original_report = self.base / "original-review.md"
-            original_report.write_bytes(b"Synthetic lifecycle integration; no gameplay evidence.\n")
-            staged = selected.profile_dir / "evidence/test.md"
-            staged.parent.mkdir()
-            staged.write_bytes(original_report.read_bytes())
-            ref = lambda path: {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
-            review = {"schema_version": 1, "instance_id": "legacy",
-                      "reviewer_statement": "Synthetic helper test only; settings/entry differ in isolated fixture.",
-                      "evidence": {category: {"path": staged.relative_to(target).as_posix(),
-                                              "sha256": ref(staged)["sha256"]}
-                                   for category in harness.EVIDENCE_CATEGORIES},
-                      "platforms": [{"platform": record["platform"], "observation": ref(observation_path),
-                                     "reports": {category: ref(original_report)
-                                                 for category in harness.EVIDENCE_CATEGORIES}}]}
-            review_path = self.base / "input.json"
-            write_json(review_path, review)
-            bundle = self.base / "publication-review"
-            prepared = admission.prepare(target, "legacy", review_path, bundle)
-            self.assertFalse(selected.admission_path.exists())
-            result = admission.publish(target, "legacy", bundle, prepared["reviewed_sha256"])
-            self.assertEqual("published", result["status"])
-
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux owned listener integration")
-    def test_real_owner_lease_readiness_ipc_stop_and_pending_evidence(self):
+    def test_real_owner_lease_readiness_ipc_switch_and_stop(self):
         with contextlib.ExitStack() as stack:
             for name, kind in (("java_target", socket.SOCK_STREAM), ("signalling_target", socket.SOCK_STREAM),
                                ("media_target", socket.SOCK_DGRAM)):
@@ -524,7 +455,7 @@ class NativeAcceptanceTests(unittest.TestCase):
         services.spawn = spawn
         services.readiness = readiness
         with patch.object(harness, "_java"):
-            owner = harness.AcceptanceOwner(deployment, services).acquire()
+            owner = harness.RuntimeTestOwner(deployment, services).acquire()
             server = ControlServer(owner)
             thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
             thread.start()
@@ -551,19 +482,9 @@ class NativeAcceptanceTests(unittest.TestCase):
                 (self.source / "settings/instances.json").write_text("broken")
                 (self.root / "server/paper-server.jar").write_bytes(b"drift")
                 os.symlink(self.source, self.root / "server/unsafe-link")
-                original_atomic = harness.atomic_json
-
-                def fail_observations(path, value):
-                    if Path(path).name == "native-observations.json":
-                        raise OSError("fixture observation disk failure")
-                    return original_atomic(path, value)
-
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(0, harness.main(self.arguments("--authorize-native-runtime", "--action", "status")))
-                    with patch.object(harness, "atomic_json", side_effect=fail_observations):
-                        self.assertEqual(0, harness.main(self.arguments("--authorize-native-runtime", "--action", "stop")))
-                self.assertTrue(owner.observation_failed)
-                owner._publish()  # Recovered evidence output retains the failure flag.
+                    self.assertEqual(0, harness.main(self.arguments("--authorize-native-runtime", "--action", "stop")))
                 self.assertFalse(alive(identity))
             finally:
                 if owner.child is not None:
@@ -571,21 +492,7 @@ class NativeAcceptanceTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
                 owner.close()
-        record = json.loads((deployment.control_dir / "native-observations.json").read_text())
-        self.assertFalse(record["production_admission"])
-        self.assertEqual(1, record["schema_version"])
-        self.assertEqual("windows" if os.name == "nt" else sys.platform, record["platform"])
-        self.assertEqual(1, record["candidate"]["schema_version"])
-        self.assertEqual(record["platform"], record["candidate"]["platform"])
-        self.assertTrue(record["observation_failed"])
-        self.assertIn("java_login", record["pending"])
-        self.assertIn("sidecar_lifetime", record["pending"])
-        phases = [item["phase"] for item in record["observations"]]
-        self.assertEqual(2, phases.count("SNAPSHOTTING"))
-        for index, phase in enumerate(phases):
-            if phase == "SNAPSHOTTING":
-                self.assertEqual("STOPPED", phases[index - 1])
-                self.assertEqual("STARTING", phases[index + 1])
+        self.assertFalse((deployment.control_dir / "native-observations.json").exists())
         self.assertFalse(list(self.scratch.rglob("admission.json")))
 
 

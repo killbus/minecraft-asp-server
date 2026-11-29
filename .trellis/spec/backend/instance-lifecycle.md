@@ -29,7 +29,7 @@ and Linux or Windows are required. Catalog semantic checks use pinned
 
 ## 3. Contracts
 
-`instance_context.py` owns strict catalog/profile/admission decoding and frozen
+`instance_context.py` owns strict catalog/profile decoding and frozen
 resolved paths. Missing/v1 catalog requires offline migration. Malformed,
 unreadable, linked or incomplete catalog refuses without fallback. The exact
 root-profile adapter is only `legacy`, `profile: "."`, `directory: "server"`.
@@ -47,38 +47,17 @@ the same evaluator as installed checks; production wrappers retain automated
 runtime/semantic checks, and startup/switch never apply. Source validation requires the
 exact reserved template bindings without resolving unrelated credentials.
 
-Admission2 binds descriptor/runtime/config hashes, platform and fixed readiness
-adapter to repository-local native evidence with exact `{path, sha256}` report
-references. Explicit evidence validation/publication remains strict and returns
-frozen original admission/report bytes. Normal selection/start/switch never requires
-this optional record. Generation provenance safely observes its actual state and
-rechecks both bytes and absence; the layout5 verifier accepts all safe observation
-states even for a non-null generation. Unsafe reads or capture drift still refuse.
-Admission1 can use the optional reviewed migration procedure; missing evidence is
-never synthesized. Neither matching hashes nor successful startup proves gameplay
-compatibility. Fixture tests are not native 26.3/1.21 or baseline acceptance.
-The supported Paper/Geyser readiness adapter comes from installed semantic checks,
-not an Admission object. No strict policy field or bypass flag is added.
-Successful `serverctl --check` includes `admission_status` and `admission_reasons`
-from the captured observation. Scene preflight prints the same captured status
-as optional acceptance evidence; neither path independently reparses the record.
+The supported Paper/Geyser readiness adapter comes from installed semantic
+checks. Normal operation has no admission model, report paths, publication
+command or acceptance status. `serverctl --check` returns code/message/instance;
+scene preflight prints its normal success result. Retired profile admission files
+and their references are not consulted, even if malformed or unreadable.
 
-`tests/native_instance_acceptance.py` is an optional isolated candidate harness.
-It requires explicit authorization, a prepared scratch deployment disjoint from
-all source paths, independent UUID/listener ports and no copied admission or
-production registration. Candidate paths stay inside scratch; links/hardlinks
-and special files refuse. `--check` is read-only and never executes Java.
-Normal startup and the harness retain the installed semantic/readiness contract;
-the harness keeps its isolation checks without manufacturing an Admission object.
-Both source and candidate require v2 before scratch writes. Candidate snapshots
-require a held canonical root lease and a separate labelled envelope, never
-production admission or layout5 evidence. Their tooling manifest identifies the
-executing checkout, which can differ from the candidate deployment root. They use the shared frozen policy and
-mirror outcomes, always copy fresh even when cold backups are disabled, never
-prune, and label keep/cold enable/interval as unapplied. Captured destinations
-are rechecked against current candidate and source protected paths. Observations keep
-manual native acceptance pending. Test-owner status/stop use a private immutable
-root/control binding, independent of later runtime or source validation failures.
+`tests/native_instance_runtime.py` is an optional developer runtime harness.
+It uses explicitly authorized scratch deployments disjoint from source paths,
+independent UUID/listener ports and no production registration. Real selection,
+semantics, lifecycle, leases, readiness and IPC apply. It does not certify profiles
+or require manual test categories/reports. It is not part of operator startup.
 
 `instance_process.py` owns nonblocking deployment and canonical-root leases.
 Never unlink lock files. Linux inherits both lock descriptors into the child
@@ -97,11 +76,10 @@ flags; raw apply/check/dry-run must explicitly supply matching settings. No
 missing declaration or settings falls back to environment/artifact input.
 Per-root launch evidence is checked even when no identity marker exists. Declared
 adoption is explicit and offline; it does not move data or render templates.
-Preparation may precede installed runtime/admission. Startup retains automatic
-runtime/config checks; backup records admission status while requiring valid sources
-and installed runtime bytes. Explicit `--artifact --check|--dry-run` alone
-permits generic byte comparison; it makes no catalog consistency/admission claim
-and rejects reserved entry inputs. See config-bundle for source capture details.
+Preparation may precede installed runtime. Startup retains automatic runtime/config
+checks; backup requires valid sources and installed runtime bytes. Explicit
+`--artifact --check|--dry-run` permits generic byte comparison only; it makes no
+catalog consistency claim and rejects reserved entry inputs. See config-bundle for source capture details.
 An old implicit legacy marker can be rebound only to its exact same-root
 catalog adapter. Other deployment identities refuse.
 
@@ -155,15 +133,14 @@ Outgoing generation snapshots retain captured source/tooling after disk changes;
 status/stop remain available. Updates require stopping the owner and child first.
 
 Current snapshots use `<base>/<instance>/<UTC timestamp>/` with namespace
-`OWNER.json` and a namespace lease. Layout5 separates `data/`, `assets/`, `provenance/`,
+`OWNER.json` and a namespace lease. Layout6 separates `data/`, `assets/`, `provenance/`,
 `snapshot.json`, `manifest.sha256` and completion-last `COMPLETE`; provenance
-records catalog2 policy/bases, full deployment catalog, admission observation and
-safe report payloads, selected local pack inventory, tooling and recovery2. The outgoing generation's captured
+records catalog2 policy/bases, full deployment catalog, selected local pack inventory, tooling and recovery3. The outgoing generation's captured
 sources enter its snapshot. Manual snapshots are labelled `offline-observed`
 and capture one fresh coherent context. Namespace/snapshot files restrict
 access to the operator on POSIX and Windows. Retention/freshness count only
-verified owned layout5; old/unknown/foreign history stays untouched. Old flat,
-layout2/layout3/layout4 verification belongs only to standalone `legacy_backup.py`.
+verified owned layout6; old/unknown/foreign history stays untouched. Old flat,
+layout2/layout3/layout4/layout5 verification belongs only to standalone `legacy_backup.py`.
 
 All manual routes share `dispatch_backup(context)`. A live owner receives
 authenticated IPC before any selected root lease. Failed/uncertain IPC refuses;
@@ -191,9 +168,7 @@ Interpreter selection and detached startup follow
 [python-entry-environment.md](python-entry-environment.md). Preserve sys.executable
 through a venv launcher; readiness binds the parent-selected owner UUID to the
 published actual process identity and authenticated status. IPC waits cannot
-outlive the remaining overall startup deadline. Explicit admission maintenance
-follows [admission-publication.md](admission-publication.md); it preserves strict
-record validation and does not launch a JVM or grant a runtime capability.
+outlive the remaining overall startup deadline.
 
 ## 4. Validation and errors
 
@@ -211,9 +186,8 @@ record validation and does not launch a JVM or grant a runtime capability.
 | Changed policy during switch/manual | Refuse; stop/edit/start a new owner |
 | Broken backup/settings with valid v2 control fields | Status/stop still route to authenticated owner |
 | Tooling source changes during owner lifetime | Fresh preparation/manual backup refuses; status/stop and captured outgoing backup remain available |
-| Missing/safe invalid/stale/other-platform admission | Observe actual status; normal automatic preflight continues |
-| Unsafe/unreadable evidence or changed capture | Refuse provenance capture without claiming absence |
-| Explicit publication with invalid/stale evidence | Refuse under the unchanged reviewed publication contract |
+| Retired admission file/reference malformed, missing, linked or unreadable | Not consulted by normal operation |
+| Required source/runtime/native/pack file unsafe or changed | Refuse with the existing safety checks |
 
 Lifecycle exit codes: 0 success, 1 runtime failure, 2 invalid/unsafe preflight,
 3 busy. Foreground run propagates the final child exit after startup.
@@ -224,11 +198,9 @@ lifecycle codes (including invalid-policy 2), and report busy as 3.
 
 - Base: catalog2 declares `legacy` at `server/`, one shared policy and explicit settings.
 - Good: prepare independent complete roots, adopt offline, run automatic preflight,
-  then switch with a player reconnect and outgoing snapshot. Test client behavior
-  separately and optionally retain reviewed evidence.
+  then switch with a player reconnect and outgoing snapshot.
 - Bad: point both instances at one writable save/plugin database.
-- Bad: relabel baseline runtime hashes as a different version or synthesize an
-  admission record from fixture test results.
+- Bad: relabel baseline runtime hashes as a different version or treat fixture results as actual gameplay tests.
 - Bad: treat owner death, a free port or a stale PID file as proof of game exit.
 
 ## 6. Required tests
@@ -241,18 +213,17 @@ interpreter shim PID. Zombie leader observation does not prove all inherited
 descriptors closed; observe lease reacquisition too.
 
 Context/semantic suites cover strict schemas, exact adoption, unsafe paths,
-immutability, admission drift and safe YAML. Lifecycle/switch suites cover
+immutability, retired-admission independence and safe YAML. Lifecycle/switch suites cover
 ordered stop/snapshot/start, stop timeout, snapshot failure, one recovery,
 source drift, same-root switching, console/IPC generation isolation and retries.
 Snapshot tests cover manifests, namespaces, mirrors, freshness, retention and
 captured sources, coherent manual observation, mixed historical inventory and
 policy/topology drift, tooling lifetime and stopped-B propagation. `test_deployment_backup_policy.py` exercises real Services,
 shared dispatch, lease ordering and narrow control routing. Entrypoint suites cover actual CMD/Bash arguments, exits,
-scene teardown and stable sidecar composition. Public Java/Bedrock login,
-UUID/inventory/save/pack/real-IP and reconnect require separate native evidence.
+scene teardown and stable sidecar composition. Helpers test local protocol behavior; they do not exercise an external player route.
 
 Candidate-harness tests cover isolation, source-port separation, unchanged
-ordinary no-admission startup, read-only preflight, real helper A-to-B-to-A
+ordinary startup, read-only preflight, real helper A-to-B-to-A
 transitions, candidate snapshots, restricted stop after mutable-source damage,
 and owner retention after stop timeout. Test fixtures generate native files
 through an internal no-write selected builder only after candidate authorization

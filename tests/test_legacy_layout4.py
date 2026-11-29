@@ -197,7 +197,7 @@ class LegacyLayout4Tests(unittest.TestCase):
         with self.assertRaises(history.LegacyBackupError):
             history.verify_snapshot(snapshot)
         metadata = json.loads((snapshot / "snapshot.json").read_bytes())
-        metadata["layout_version"] = 5
+        metadata["layout_version"] = 6
         (snapshot / "snapshot.json").write_bytes(encoded(metadata))
         self.rehash(snapshot)
         with self.assertRaisesRegex(history.LegacyBackupError, "verify_backup.py"):

@@ -11,8 +11,7 @@ import re
 import subprocess
 from types import MappingProxyType
 
-from admission_evidence import read_regular_bytes
-from safe_paths import WINDOWS_DEVICE, checked_path
+from safe_paths import WINDOWS_DEVICE, checked_path, read_regular_bytes
 from verify_runtime import VerificationError, relative_path
 
 SHA256 = re.compile(r"[0-9a-f]{64}")

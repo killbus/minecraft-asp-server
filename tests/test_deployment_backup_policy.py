@@ -15,7 +15,7 @@ from unittest.mock import patch
 import uuid
 
 from tests import scratch
-from tests.test_instance_context import fixture, write_admission, write_json, backup_document
+from tests.test_instance_context import fixture, write_json, backup_document
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -139,7 +139,6 @@ class DeploymentPolicyTests(unittest.TestCase):
             self.assertEqual((self.root / "backups" / selected.instance_id,), selected.backup_targets)
 
     def test_every_policy_field_drifts_before_real_preflight_or_same_selection(self):
-        write_admission(self.root)
         old = contexts.load_deployment(self.root)
         prepared = lifecycle.Prepared(old.select(), (), "generation", None, None, None)
         changes = [{"targets": ["other-backups"]}, {"keep": 1}, {"require_all": True},
@@ -333,7 +332,6 @@ class DeploymentPolicyTests(unittest.TestCase):
     def test_manual_backup_captures_fresh_stopped_settings_as_one_observation(self):
         selected = self.select()
         self.register(selected)
-        write_admission(self.root)
         (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         document = json.loads(selected.settings_path.read_text())
         document["resource_packs"]["worlds"]["new-world"] = None
@@ -351,7 +349,6 @@ class DeploymentPolicyTests(unittest.TestCase):
     def test_manual_source_edit_during_capture_cannot_publish_complete(self):
         selected = self.select()
         self.register(selected)
-        write_admission(self.root)
         (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         original = snapshots.capture_context_provenance
         captures = []
@@ -373,14 +370,12 @@ class DeploymentPolicyTests(unittest.TestCase):
         self.assertFalse((self.root / "backups").exists())
 
     def test_real_snapshot_after_safe_policy_edit_uses_capture_then_revalidation_refuses(self):
-        write_admission(self.root)
         selected = contexts.load_deployment(self.root).select()
         (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         captured = snapshots.capture_context_provenance(selected, generation="running-a",
                     argv=(selected.java, "-jar", "paper-server.jar"), implementation_revision="fixture")
         prepared = lifecycle.Prepared(selected, captured.argv, "running-a", None, captured, None)
         original_sources = dict(captured.files)
-        (self.root / "reports/fixture.md").write_bytes(b"later report must not relabel the generation")
         (self.root / "scripts/serverctl.py").write_bytes(b"# later tools must not relabel the generation")
         self.catalog["backup"] = backup_document(targets=["different-backups"], keep=1)
         self.save()
@@ -390,8 +385,7 @@ class DeploymentPolicyTests(unittest.TestCase):
         self.assertEqual(self.root / "backups/legacy", Path(result[0]).parent)
         mapping = json.loads((Path(result[0]) / "provenance/catalog.json").read_text())
         self.assertEqual(5, mapping["backup"]["keep"])
-        for name in ("deployment.json", "tooling.json", "admission.json",
-                     *(name for name in original_sources if name.startswith("evidence/"))):
+        for name in ("deployment.json", "tooling.json"):
             self.assertEqual(original_sources[name], (Path(result[0]) / "provenance" / name).read_bytes())
         metadata = snapshots.verify_snapshot(Path(result[0]))
         self.assertEqual(captured.implementation_revision, metadata["implementation_revision"])
@@ -403,7 +397,6 @@ class DeploymentPolicyTests(unittest.TestCase):
     def test_real_owner_same_selection_policy_edit_does_not_stop_live_helper(self):
         from tests.test_instance_lifecycle import HelperServices, HELPER
         from instance_process import alive
-        write_admission(self.root)
         deployment = contexts.load_deployment(self.root)
         class Services(HelperServices):
             initialize_tooling = lifecycle.Services.initialize_tooling
@@ -433,7 +426,6 @@ class DeploymentPolicyTests(unittest.TestCase):
     def test_stopped_b_backup_uses_live_a_owner_and_broken_policy_still_stops_via_cli(self):
         from tests.test_instance_lifecycle import HelperServices
         from instance_process import alive
-        write_admission(self.root)
         profile = self.root / "profiles/second"
         shutil.copytree(self.root / "config", profile / "config")
         for name in ("runtime.lock.json", "config.lock.json"):
@@ -447,9 +439,6 @@ class DeploymentPolicyTests(unittest.TestCase):
         deployment = contexts.load_deployment(self.root)
         second = deployment.instances["second"]
         self.register(second)
-        admission = json.loads(deployment.instances["legacy"].admission_path.read_text())
-        admission["profile_sha256"] = second.profile_sha256
-        write_json(second.admission_path, admission)
         (second.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
         class Services(HelperServices):
             initialize_tooling = lifecycle.Services.initialize_tooling
@@ -509,7 +498,7 @@ class DeploymentPolicyTests(unittest.TestCase):
                     self.fail("unregistered writer entered")
             self.assertFalse((root / ".instance-control").exists())
 
-    def test_explicit_adoption_preserves_old_root_data_without_granting_admission(self):
+    def test_explicit_adoption_preserves_old_root_data(self):
         selected = self.select()
         before = (selected.data_dir / "world/level.dat").read_bytes()
         implicit = guards.identity_for(selected)
@@ -519,10 +508,7 @@ class DeploymentPolicyTests(unittest.TestCase):
         guards.adopt_context(selected)
         self.assertEqual(guards.identity_for(selected), json.loads(guards.marker_path(selected.data_dir).read_text()))
         self.assertEqual(before, (selected.data_dir / "world/level.dat").read_bytes())
-        self.assertFalse(selected.admission_path.exists())
         self.assertEqual("world", contexts.load_deployment(self.root).select().world)
-        with self.assertRaisesRegex(VerificationError, "admission"):
-            contexts.validate_admission(selected)
 
 
 if __name__ == "__main__":
