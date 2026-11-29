@@ -664,3 +664,40 @@ Completed and independently reviewed stopped-instance protection, deployment-own
 ### Next Steps
 
 - Fast-forward main and push origin/main under existing authorization; preserve unrelated main-workspace changes.
+
+
+## Session 22: Complete verified offline production migration
+<!-- trellis-session: v=2 fp=cd6be0744e51490d -->
+
+**Date**: 2026-11-29
+**Task**: Complete verified offline production migration
+**Branch**: `main`
+
+### Summary
+
+Deployed the reviewed release to stopped production; selected persistent Python, published exact pack bytes, verified both configured layout5 backups, retained private rollback/evidence, and completed independent review.
+
+### Main Changes
+
+- Production remains stopped with admission absent; native configuration, instance identity and effective pack policy preserved.
+- Operational task archived; no product code or unrelated local work changed.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `d733fa4` | ops: record verified production migration |
+
+### Testing
+
+- [OK] PASS: 26 native configuration checks, 9 runtime artifacts, 1491 current native files and 29 private profile files preserved.
+- [OK] PASS: actual serving wrapper GET/HEAD and five rejection paths; two layout5 snapshots independently verified; historical backup membership and metadata preserved.
+- [OK] PASS: independent final evidence review and durable private evidence manifest verification; no full restore, gameplay or public endpoint claim.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Runtime admission requires separate real native acceptance; production was not started by this migration.
