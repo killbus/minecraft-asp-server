@@ -594,3 +594,37 @@ Implemented approved catalog-owned entry generation and explicit offline selecte
 ### Next Steps
 
 - Keep task in_progress: Windows runtime tests paused by user; real Paper/Geyser native acceptance, renewed admission and host rollout remain pending. No actual settings/saves/history/control changed.
+
+
+## Session 20: Complete instance backup recovery
+<!-- trellis-session: v=2 fp=dfd0cecc258d67cd -->
+
+**Date**: 2026-11-29
+**Task**: Complete instance backup recovery
+**Branch**: `feat/backup-recovery-completeness`
+
+### Summary
+
+Delivered layout4 recovery inputs, admission2 report capture, tooling lifetime identity, standalone history, reviewed manual migration and source-loss reconstruction. Independent review passed. Linux full582 plus final deltas; Windows affected suites passed with honest first-run attribution. Production unchanged and unadmitted; unrelated main WIP preserved.
+
+### Main Changes
+
+- Added complete catalog/report/tooling/recovery provenance and read-only verification.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `e28649a` | feat(server): preserve complete instance recovery inputs |
+
+### Testing
+
+- [OK] Linux582 full pass plus30 legacy and1 frozen test; Windows169 scenes/snapshot,37 candidate/tooling,54 recovery/migration/history plus final deltas;41 existing renderer fixture union pass.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Production upgrade remains an offline operation requiring real reviewed admission; do not fabricate current missing evidence.

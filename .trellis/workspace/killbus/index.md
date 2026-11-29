@@ -8,7 +8,7 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 19
+- **Total Sessions**: 20
 - **Last Active**: 2026-11-29
 <!-- @@@/auto:current-status -->
 
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~596 | Active |
+| `journal-1.md` | ~630 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 20 | 2026-11-29 | Complete instance backup recovery | `e28649a` | `feat/backup-recovery-completeness` |
 | 19 | 2026-11-29 | Deliver catalog-owned entry rendering Linux candidate | `e81eb76` | `main` |
 | 18 | 2026-11-28 | Deliver catalog-owned entry rendering design | - | `main` |
 | 17 | 2026-11-28 | Deliver deployment backup policy Linux candidate | `3cf815d` | `main` |
