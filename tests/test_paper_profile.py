@@ -6,7 +6,7 @@ import sys
 import unittest
 
 from tests import scratch
-from tests.test_instance_context import fixture, write_admission
+from tests.test_instance_context import fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -19,7 +19,6 @@ class PaperProfileTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(scratch.directory("paper-profile-"))
         fixture(self.root)
-        write_admission(self.root)
         self.context = instance_context.resolve_context(self.root)
 
     def test_baseline_semantics_match_without_resolving_secret(self):

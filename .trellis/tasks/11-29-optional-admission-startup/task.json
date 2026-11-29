@@ -1,0 +1,30 @@
+{
+  "id": "optional-admission-startup",
+  "name": "optional-admission-startup",
+  "title": "Decouple startup from optional admission evidence",
+  "description": "Allow ordinary prepared instances to start without manual admission while preserving automated runtime, semantic, save, ownership, readiness and backup checks.",
+  "status": "in_progress",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "killbus",
+  "assignee": "killbus",
+  "createdAt": "2026-11-29",
+  "completedAt": null,
+  "branch": "fix/optional-admission-startup",
+  "base_branch": "main",
+  "worktree_path": "D:\\Repositories\\minecraft-asp-server\\.tmp\\optional-admission-startup",
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "User directed lightweight execution after proposed admission decoupling; no further design/approval loop. Scoped PRD-only correction, independent check, no production launch.",
+  "meta": {
+    "quality_gate": "PASS: independent full-scope review; Linux 309 passed plus one Windows-CMD skip across 18 modules after two fixture fixes; affected 42-test rerun passed; Windows 39 passed; syntax and diff checks passed.",
+    "validation_limits": "Disposable protocol peers and read-only preflight do not establish gameplay acceptance or public endpoint reachability.",
+    "spec_review": "Startup evidence is optional; automated lifecycle safety and truthful layout5 observation remain required. Current operator guides and backend contracts synchronized."
+  }
+}

@@ -79,8 +79,9 @@ Selected mode obtains settings/profile/destination paths from catalog2; do not
 combine it with raw path flags. Raw apply/check/dry-run still requires an exact
 catalog declaration and explicit selected `--settings`. Apply takes the canonical
 root lease. An unmarked declared root can be prepared before adoption, installed
-runtime or admission. Undeclared/nested roots refuse. Startup requires admission;
-offline backup records its status while retaining source/runtime integrity checks. Previews create no files or leases.
+runtime or admission. Undeclared/nested roots refuse. Startup retains automatic
+checks; launch/backup provenance records optional evidence status. Previews create
+no files or leases.
 
 For a generic bundle with no reserved entry inputs, use explicit
 `--artifact --check` or `--artifact --dry-run` with its raw paths. This is only
@@ -97,8 +98,8 @@ catalog2.
 Before upgrading from duplicate entry settings, stop and back up with the prior
 matching code/profile/admission. New template hashes change the config-lock
 and invalidate old admission. Remove reserved inputs from every instance,
-explicitly apply/check each stopped instance, then regain exact-profile native
-admission before startup. Restore a matched code/profile/settings/native/admission
+explicitly apply/check each stopped instance, then run normal startup preflight
+and verify actual client behavior. Refresh optional evidence only after review. Restore a matched code/profile/settings/native/admission
 set for rollback. See [the migration procedure](../docs/INSTANCE-SOP.md#migrate-entry-inputs).
 
 ## Resource packs

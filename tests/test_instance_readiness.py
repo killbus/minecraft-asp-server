@@ -1,5 +1,7 @@
 """Real disposable TCP/UDP peers prove protocol and listener ownership gates."""
 
+from dataclasses import replace
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,14 +9,15 @@ import socket
 import subprocess
 import sys
 import time
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import instance_readiness as readiness
-from instance_context import Endpoint, EntryContract, READINESS_ADAPTER
+from tests import scratch
+from tests.test_instance_context import fixture, fixture_plan, write_json
+from instance_context import Endpoint, EntryContract, load_deployment
 from instance_process import ProcessSafetyError, process_identity
 from verify_runtime import VerificationError
 
@@ -135,9 +138,26 @@ class InstanceReadinessTests(unittest.TestCase):
         if not line:
             self.fail("disposable listener peer failed: " + process.stderr.read())
         ports = json.loads(line)
-        context = SimpleNamespace(managed=True, admission=SimpleNamespace(readiness_adapter=READINESS_ADAPTER),
-                                  entry=EntryContract(Endpoint(host, ports["java"]), Endpoint(host, ports["signal"]),
-                                                      Endpoint(host, ports["media"]), "example.com:19132"))
+        root = self.enterContext(scratch.directory("readiness-semantics-"))
+        catalog = fixture(root, render_native=False)
+        catalog["entry"].update(java_target=str(Endpoint(host, ports["java"])),
+                                signalling_target=str(Endpoint(host, ports["signal"])),
+                                media_target=str(Endpoint(host, ports["media"])))
+        write_json(root / "settings/instances.json", catalog)
+        if ":" in host:
+            path = root / "config/plugins/Geyser-Spigot/config.yml"
+            path.write_bytes(path.read_bytes().replace(b"address: 0.0.0.0", b'address: "::"'))
+            lock_path = root / "config.lock.json"
+            lock = json.loads(lock_path.read_bytes())
+            next(item for item in lock["files"] if item["path"] == "plugins/Geyser-Spigot/config.yml")["sha256"] = \
+                hashlib.sha256(path.read_bytes()).hexdigest()
+            write_json(lock_path, lock)
+        selected = load_deployment(root).select(for_start=False)
+        for _, _, destination, payload in fixture_plan(selected):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_bytes(payload)
+        context = load_deployment(root).select()
+        self.assertFalse(context.admission_path.exists())
         # Some Windows Python shims spawn the interpreter as their child. The
         # actual socket owner must remain the authority for these native tests.
         identity = process_identity(ports["pid"])
@@ -190,8 +210,8 @@ class InstanceReadinessTests(unittest.TestCase):
     def test_preflight_refuses_foreign_media_even_while_outgoing_java_is_owned(self):
         context, identity, _ = self.peer()
         foreign, _, _ = self.peer()
-        context.entry = EntryContract(context.entry.java_target, context.entry.signalling_target,
-                                      foreign.entry.media_target, context.entry.geyser_advertise_address)
+        context = replace(context, entry=EntryContract(context.entry.java_target, context.entry.signalling_target,
+                                      foreign.entry.media_target, context.entry.geyser_advertise_address))
         with self.assertRaisesRegex(ProcessSafetyError, "another process"):
             readiness.assert_endpoints_available(context, identity)
 
@@ -246,9 +266,10 @@ class InstanceReadinessTests(unittest.TestCase):
             probe.bind(("127.0.0.1", 0))
             missing = probe.getsockname()[1]
         entry = context.entry
-        context.entry = EntryContract(entry.java_target, entry.signalling_target,
-                                      Endpoint("127.0.0.1", missing), entry.geyser_advertise_address)
-        self.assertFalse(self.observer(context, identity).ready())
+        observer = self.observer(context, identity)
+        observer.context = replace(context, entry=EntryContract(entry.java_target, entry.signalling_target,
+                                      Endpoint("127.0.0.1", missing), entry.geyser_advertise_address))
+        self.assertFalse(observer.ready())
 
     def test_inaccessible_process_or_listener_evidence_fails_closed(self):
         context, identity, _ = self.peer()
@@ -262,12 +283,14 @@ class InstanceReadinessTests(unittest.TestCase):
             with self.assertRaisesRegex(ProcessSafetyError, "identity inaccessible"):
                 observer.ready()
 
-    def test_no_admission_or_unknown_adapter_refuses_before_native_probe(self):
+    def test_unsupported_installed_contract_refuses_before_native_probe(self):
         context, identity, _ = self.peer()
-        for admission in (None, SimpleNamespace(readiness_adapter="future-unreviewed")):
-            context.admission = admission
-            with self.assertRaisesRegex(VerificationError, "admitted"):
-                readiness.Readiness(context, identity)
+        path = context.data_dir / "plugins/Geyser-Spigot/config.yml"
+        path.write_bytes(path.read_bytes().replace(b"transport: nethernet", b"transport: raknet"))
+        with patch.object(readiness, "listeners") as listeners, \
+                self.assertRaisesRegex(VerificationError, "transport"):
+            readiness.Readiness(context, identity)
+        listeners.assert_not_called()
 
     def test_identity_is_rechecked_after_status_exchange(self):
         context, identity, _ = self.peer()

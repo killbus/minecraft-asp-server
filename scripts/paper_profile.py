@@ -1,4 +1,4 @@
-"""One semantic reader for the admitted direct-Paper/NetherNet contract.
+"""One semantic reader for the supported direct-Paper/NetherNet contract.
 
 Native files may have been reformatted by Paper. Only launch-critical semantics
 are compared; this module never renders templates or resolves host credentials.
@@ -12,7 +12,7 @@ from typing import Mapping
 
 from entry_config import RESERVED_ENTRY_NAMES
 from instance_context import (Endpoint, READINESS_ADAPTER, checked_path, freeze,
-                              parse_endpoint, validate_admission)
+                              parse_endpoint)
 from select_resource_pack import parse_properties, read_properties
 from verify_runtime import VerificationError, read_lock
 
@@ -120,7 +120,7 @@ def _get(document, dotted, expected_type):
 def _equals(document, dotted, expected):
     actual = _get(document, dotted, type(expected))
     if actual != expected:
-        raise VerificationError(f"{dotted} differs from the admitted direct-Paper contract")
+        raise VerificationError(f"{dotted} differs from the supported direct-Paper contract")
     return actual
 
 
@@ -130,10 +130,10 @@ def _property(properties, key, expected):
     value = properties[key]
     if type(expected) is bool:
         if value.lower() not in ("true", "false") or (value.lower() == "true") != expected:
-            raise VerificationError(f"server.properties {key} differs from the admitted contract")
+            raise VerificationError(f"server.properties {key} differs from the supported contract")
         return expected
     if value != expected:
-        raise VerificationError(f"server.properties {key} differs from the admitted contract")
+        raise VerificationError(f"server.properties {key} differs from the supported contract")
     return value
 
 
@@ -171,23 +171,16 @@ class SemanticContract:
 def validate_semantics(context):
     """Validate installed fields against the only implemented readiness adapter.
 
-    Call after resolving catalog admission and runtime integrity. Returning this
+    Call after resolving the catalog and checking runtime integrity. Returning this
     value is local preflight evidence, not public Java/Bedrock login acceptance.
     """
     if not context.managed or context.entry is None:
-        raise VerificationError("semantic admission checks require an explicitly adopted catalog")
-    admission = validate_admission(context)
-    if admission.readiness_adapter != READINESS_ADAPTER:
-        raise VerificationError("unsupported readiness adapter")
+        raise VerificationError("semantic checks require an explicit catalog entry contract")
     return _read_semantics(context)
 
 
 def _read_semantics(context):
-    """Shared reader; production callers must enter through validate_semantics.
-
-    The isolated native acceptance harness uses this reader with an in-memory
-    candidate contract. This function does not grant production admission.
-    """
+    """Read installed native inputs for the supported semantic evaluator."""
     root = context.data_dir
     properties = read_properties(checked_path(root / "server.properties", directory=False))
     paper = read_yaml(root / "config/paper-global.yml")

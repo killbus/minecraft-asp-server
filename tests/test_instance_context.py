@@ -169,13 +169,12 @@ class InstanceContextTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             result.profile_document["jvm_args"][0] = "changed"
 
-    def test_listing_needs_no_admission_but_start_requires_prepared_world_and_admission(self):
+    def test_start_requires_prepared_world_but_does_not_create_admission(self):
         fixture(self.root)
         deployment = context.load_deployment(self.root)
         self.assertEqual(["legacy"], list(deployment.instances))
-        with self.assertRaisesRegex(VerificationError, "admission"):
-            deployment.select()
-        write_admission(self.root)
+        self.assertEqual("world", deployment.select().world)
+        self.assertFalse(deployment.select().admission_path.exists())
         self.assertEqual("world", context.resolve_context(self.root).world)
         (self.root / "server/world/level.dat").unlink()
         with self.assertRaisesRegex(VerificationError, "marker"):
@@ -232,22 +231,25 @@ class InstanceContextTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "stale"):
             context.validate_admission(selected)
 
-    def test_config_lock_change_allows_preparation_but_invalidates_start_and_backup(self):
+    def test_valid_config_lock_change_records_stale_admission_without_blocking_generation(self):
         import instance_backup
         fixture(self.root)
         write_admission(self.root)
         selected = context.load_deployment(self.root).select(for_start=False)
         admission = selected.admission_path.read_bytes()
         selected.config_lock_path.write_bytes(selected.config_lock_path.read_bytes() + b"\n")
-        current = context.load_deployment(self.root).select(for_start=False)
+        current = context.load_deployment(self.root).select()
         before = {path.relative_to(self.root): path.read_bytes()
                   for path in self.root.rglob("*") if path.is_file()}
         self.assertTrue(all(status == "UNCHANGED" for status, *_ in fixture_plan(current)))
+        self.assertEqual("world", current.world)
+        captured = instance_backup.capture_context_provenance(current, generation="fixture",
+            argv=("java", "-jar", "paper-server.jar"), implementation_revision="fixture")
+        observation = json.loads(dict(captured.files)["admission-observation.json"])
+        self.assertEqual("stale", observation["status"])
+        self.assertEqual(["source-digest-mismatch"], observation["reasons"])
         with self.assertRaisesRegex(VerificationError, "stale"):
-            context.load_deployment(self.root).select()
-        with self.assertRaisesRegex(VerificationError, "stale"):
-            instance_backup.capture_context_provenance(current, generation="fixture",
-                argv=("java", "-jar", "paper-server.jar"), implementation_revision="fixture")
+            context.validate_admission(current)
         self.assertEqual(admission, selected.admission_path.read_bytes())
         self.assertEqual(before, {path.relative_to(self.root): path.read_bytes()
                                   for path in self.root.rglob("*") if path.is_file()})

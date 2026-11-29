@@ -135,7 +135,7 @@ requires separate authorized acceptance.
 ## 7. Wrong vs Correct
 
 Wrong: read fixed settings/minecraft-server.json and start server/ without catalog.
-Correct: select catalog2 root/settings, validate admission/save and use the owner
+Correct: select catalog2 root/settings, validate runtime/config/save and use the owner
 with canonical leases.
 
 Wrong: rewrite canonical server.properties to switch packs at startup.

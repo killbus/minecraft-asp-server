@@ -7,7 +7,7 @@ writers, current snapshot inventory and the standalone historical verifier.
 `instance-lifecycle.md` defines process ownership. `single-world-start.md`
 defines native save/pack selection. This replaces per-settings backup policy
 and implicit no-catalog operation. Windows helper tests are authorized; native
-gameplay/runtime admission remains a separate requirement.
+gameplay acceptance remains separate from automatic startup checks.
 
 ## 2. Signatures
 
@@ -111,7 +111,7 @@ are validated as pure syntax independent of current OS/catalog/mounted media.
 Source settings keep unresolved secrets; native rendered data may be sensitive.
 Never pass archived settings through the current operational settings decoder;
 layout5 semantics stay fixed. New capture enforces source integrity and records
-admission observations; startup still enforces affirmative admission. Template/lock upgrades invalidate admission, so stop and back up with prior
+admission observations; startup does not require affirmative admission. Template/lock upgrades invalidate admission, so stop and back up with prior
 valid sources before upgrading; apply does not renew admission. Private permissions
 must succeed before publication.
 
@@ -120,9 +120,9 @@ their exact descriptor/locks/templates and selected settings bytes, plus the
 original admission when present and an explicit admission observation
 without requiring Git tracking. Admission2 binds each evidence category to exactly
 `{path, sha256}`. Capture safe exact admission/report bytes once, recheck presence and bytes before
-fresh publication, and freeze valid launch observations for a generation. See
+fresh publication, and freeze truthful launch observations for a generation. See
 [admission-observation.md](admission-observation.md) for absent/invalid/stale
-observations and the distinction from affirmative runtime admission. Deduplicate report paths and
+observations; none of these states is a manual startup permission gate. Deduplicate report paths and
 store payloads as `evidence/<actual-sha256>.<lowercase suffix>` (8 MiB each, 64 MiB unique
 payload total). Reject links/hardlinks/aliases and reports inside any declared
 data/settings, control/generated path or locked config tree. Reports may live in
@@ -232,7 +232,7 @@ selected instance. Candidate status/stop keeps its private immutable binding.
 | Corrupt owned current snapshot | Refuse current inventory/pruning |
 | Unavailable archived destination disk | Pure evidence verification still works |
 | Legacy tool receives layout5 | Refuse; use current verifier |
-| Missing/stale admission or report digest mismatch | Safe offline observation allowed; runtime start still refuses |
+| Missing/stale admission or report digest mismatch | Safe observation allowed for offline backup and launch generations |
 | Unsafe/unreadable admission report or changed absence | Refuse snapshot publication |
 | Missing/corrupt required local pack | Refuse complete snapshot |
 | Hash-consistent incomplete full catalog/reports/recovery metadata | Refuse semantic verification |
@@ -290,4 +290,5 @@ Correct: operator invokes the standalone read-only script on an explicit path.
 
 Wrong: report integrity success as a self-contained, ready-to-start recovery.
 Correct: reconstruct captured selected inputs, verify external tooling/artifacts,
-supply secret sources and repeat required host/platform acceptance before service.
+supply secret sources and repeat automated host/runtime preflight before service;
+verify gameplay claims separately.

@@ -158,10 +158,15 @@ class Layout5ProtectionTests(unittest.TestCase):
         with self.assertRaises((VerificationError, FileNotFoundError)):
             self.capture(policy=policy)
 
-    def test_generation_never_accepts_absent_or_raw_invalid_admission(self):
+    def test_generation_preserves_absent_or_raw_invalid_admission(self):
         for status in ("absent", "invalid"):
-            with self.subTest(status=status), self.assertRaisesRegex(VerificationError, "generation"):
-                self.capture(admission=status)
+            with self.subTest(status=status):
+                captured, request = self.capture(admission=status)
+                result = instance_backup.create_snapshot(request)
+                self.assertTrue(result.success, result.failures)
+                metadata = instance_backup.verify_snapshot(result.paths[0])
+                self.assertEqual("generation", metadata["provenance_source"])
+                self.assertEqual(status, json.loads(dict(captured.files)["admission-observation.json"])["status"])
 
     def test_raw_invalid_admission_archive_is_verified_and_retains_exact_bytes(self):
         captured, request = self.capture(admission="invalid", generation=None)

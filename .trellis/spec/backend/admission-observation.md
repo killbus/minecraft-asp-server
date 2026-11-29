@@ -3,8 +3,9 @@
 ## 1. Scope / Trigger
 
 Applies to current snapshot capture, provenance verification, negative source
-observations and recovery. Runtime Admission is an affirmative capability; this
-archival observation is a separate type and cannot authorize startup or switch.
+observations and recovery, including launch-time generation capture. Admission
+is optional acceptance evidence, not a startup capability. An observation never
+proves gameplay; normal startup still enforces automated runtime and safety checks.
 
 ## 2. Signatures
 
@@ -51,13 +52,14 @@ Offline backup still requires valid declared catalog/profile/settings/locks/
 templates, installed-runtime byte integrity, registration, canonical held leases
 and proven stopped selected instance. No Java execution/secret resolution is added.
 Fresh publication rechecks negative states as well as bytes. Generation snapshots
-require a valid launch observation and retain its frozen exact bytes.
+require a safe launch observation and retain its frozen exact bytes, including
+absent, invalid, stale or platform-unadmitted evidence.
 
 ## 4. Validation & Error Matrix
 
 | Input | Result |
 | --- | --- |
-| Admission absent | Verified archive may record absent; startup refuses |
+| Admission absent | Record absent; normal startup remains available after automatic checks |
 | Safe malformed/unsupported raw | Preserve exact raw, invalid/raw-only |
 | Safe schema2 source/report hash mismatch | Preserve expected and actual separately; stale |
 | Missing versus empty report | Explicit missing versus present zero bytes; invalid |
@@ -78,7 +80,7 @@ require a valid launch observation and retain its frozen exact bytes.
 Absent/raw-only/schema2/unsupported/platform cases; expected versus actual digest;
 empty/missing/appearing reports; raw/report limits and links/aliases; pure verifier
 status/member tampering; source-loss reconstruction preserving absence/invalidity;
-runtime gate unchanged and owner-frozen generation/tooling behavior.
+normal no-admission startup and owner-frozen generation/tooling behavior.
 
 ## 7. Wrong vs Correct
 

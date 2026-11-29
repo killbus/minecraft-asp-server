@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import sys
 import threading
 import unittest
@@ -18,7 +19,6 @@ from tests import scratch
 from tests.test_instance_context import fixture, fixture_plan, write_json
 from tests.test_instance_readiness import PEER, PAPER_DONE, GEYSER_DONE
 from tests import native_instance_acceptance as harness
-from instance_context import Endpoint, EntryContract
 from instance_lifecycle import ControlServer, request
 from instance_process import Lease, LeaseBusy, alive, deployment_lease_path, root_lease_path
 from instance_readiness import Readiness
@@ -155,12 +155,10 @@ class NativeAcceptanceTests(unittest.TestCase):
             java.assert_not_called()
         self.assertEqual(drifted, self.tree_bytes())
 
-    def test_production_semantic_entry_still_refuses_candidate_admission(self):
+    def test_candidate_uses_shared_semantics_without_synthetic_admission(self):
         context = self.load().select()
-        self.assertIsNotNone(context.admission)
-        self.assertEqual((), context.admission.platforms)
-        with self.assertRaisesRegex(VerificationError, "admission"):
-            validate_semantics(context)
+        self.assertFalse(hasattr(context, "admission"))
+        self.assertEqual("paper-geyser-nethernet-v1", validate_semantics(context).readiness_adapter)
         self.assertFalse(context.admission_path.exists())
 
     def test_same_or_nested_source_scratch_refuses(self):
@@ -479,6 +477,14 @@ class NativeAcceptanceTests(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "Linux owned listener integration")
     def test_real_owner_lease_readiness_ipc_stop_and_pending_evidence(self):
+        with contextlib.ExitStack() as stack:
+            for name, kind in (("java_target", socket.SOCK_STREAM), ("signalling_target", socket.SOCK_STREAM),
+                               ("media_target", socket.SOCK_DGRAM)):
+                channel = stack.enter_context(socket.socket(socket.AF_INET, kind))
+                channel.bind(("127.0.0.1", 0))
+                self.catalog["entry"][name] = f"127.0.0.1:{channel.getsockname()[1]}"
+        self.save_catalog()
+        self.prepare_fixture()
         shutil.copytree(self.root / "server", self.root / "instances/second")
         shutil.copyfile(self.root / "settings/minecraft-server.json", self.root / "settings/second.json")
         self.catalog["instances"]["second"] = dict(self.catalog["instances"]["legacy"],
@@ -488,21 +494,29 @@ class NativeAcceptanceTests(unittest.TestCase):
         services = harness.CandidateServices(deployment)
         original_spawn = services.spawn
         original_readiness = services.readiness
-        # Disposable peer selects ephemeral ports, then exports them on its first
-        # stdout line. The real Readiness instance checks its actual owned sockets.
+        # Configure the scratch instance before launching. Real Readiness checks
+        # both those installed semantics and the peer's actual owned sockets.
         peer = PEER.replace('if line.strip() == "quit":', 'if line.strip() == "stop":')
+        peer = peer.replace("host, mode = sys.argv[1:]", "host, mode = sys.argv[1:3]")
+        peer = peer.replace("for channel in (java, signal, media):\n    channel.bind((host, 0))",
+                            "for channel, port in zip((java, signal, media), map(int, sys.argv[3:])):\n"
+                            "    channel.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
+                            "    channel.bind((host, port))")
         peer = peer.replace("for line in sys.stdin:",
                             f"print({PAPER_DONE!r}, flush=True)\nprint({GEYSER_DONE!r}, flush=True)\nfor line in sys.stdin:")
 
         def spawn(prepared, leases):
-            prepared = replace(prepared, argv=(sys._base_executable, "-B", "-u", "-c", peer, "127.0.0.1", "valid"))
+            entry = prepared.context.entry
+            ports = tuple(str(endpoint.port) for endpoint in
+                          (entry.java_target, entry.signalling_target, entry.media_target))
+            prepared = replace(prepared, argv=(sys._base_executable, "-B", "-u", "-c", peer,
+                                              "127.0.0.1", "valid", *ports))
             return original_spawn(prepared, leases)
 
         def readiness(context, child):
             ports = json.loads(child.stdout.readline())
-            context = replace(context, entry=EntryContract(Endpoint("127.0.0.1", ports["java"]),
-                              Endpoint("127.0.0.1", ports["signal"]), Endpoint("127.0.0.1", ports["media"]),
-                              "test.invalid:19132"))
+            self.assertEqual((context.entry.java_target.port, context.entry.signalling_target.port,
+                              context.entry.media_target.port), (ports["java"], ports["signal"], ports["media"]))
             result = original_readiness(context, child)
             self.assertIsInstance(result, Readiness)
             return result

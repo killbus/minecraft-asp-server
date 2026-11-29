@@ -1,6 +1,7 @@
 """Read-only server and entry-contract preflight before any scene sidecar starts."""
 
 import argparse
+import json
 from pathlib import Path
 import sys
 
@@ -46,7 +47,9 @@ def main(argv=None):
             from serve_packs import validate_directory
             validate_directory(REPOSITORY, arguments.packs_directory)
         from instance_lifecycle import preflight
-        preflight(context, owned=None)
+        prepared = preflight(context, owned=None)
+        observation = json.loads(dict(prepared.provenance.files)["admission-observation.json"])
+        print(f"[scene] preflight passed; admission_status={observation['status']} (optional acceptance evidence)")
     except (VerificationError, ProcessSafetyError, OSError, ValueError) as error:
         print(f"[scene] ERROR: {error}", file=sys.stderr)
         return 2

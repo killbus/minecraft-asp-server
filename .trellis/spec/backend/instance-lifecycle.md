@@ -43,26 +43,33 @@ Properties parser and safe YAML reader. Duplicate keys, aliases, merges, custom
 tags and incorrect native types refuse. Entry owns the three native ports and
 advertised address; settings/CLI/render-environment duplicates refuse. Profile
 bind/auth/forwarding options remain independent. Pure rendered validation uses
-the same evaluator as installed checks; production wrappers retain runtime and
-admission gates, and startup/switch never apply. Source validation requires the
+the same evaluator as installed checks; production wrappers retain automated
+runtime/semantic checks, and startup/switch never apply. Source validation requires the
 exact reserved template bindings without resolving unrelated credentials.
 
 Admission2 binds descriptor/runtime/config hashes, platform and fixed readiness
 adapter to repository-local native evidence with exact `{path, sha256}` report
-references. Validation returns frozen original admission/report bytes; fresh capture
-rechecks them. Admission1 requires the reviewed offline migration recipe in
-INSTANCE-SOP; missing admission cannot be synthesized. Hash integrity alone is not
-version compatibility. No runtime admission is supplied until native gameplay
-and lifecycle evidence exists. Fixture tests do not authorize 26.3/1.21 or the
-baseline catalog for production use.
+references. Explicit evidence validation/publication remains strict and returns
+frozen original admission/report bytes. Normal selection/start/switch never requires
+this optional record. Generation provenance safely observes its actual state and
+rechecks both bytes and absence; the layout5 verifier accepts all safe observation
+states even for a non-null generation. Unsafe reads or capture drift still refuse.
+Admission1 can use the optional reviewed migration procedure; missing evidence is
+never synthesized. Neither matching hashes nor successful startup proves gameplay
+compatibility. Fixture tests are not native 26.3/1.21 or baseline acceptance.
+The supported Paper/Geyser readiness adapter comes from installed semantic checks,
+not an Admission object. No strict policy field or bypass flag is added.
+Successful `serverctl --check` includes `admission_status` and `admission_reasons`
+from the captured observation. Scene preflight prints the same captured status
+as optional acceptance evidence; neither path independently reparses the record.
 
-`tests/native_instance_acceptance.py` is the only test-only candidate bootstrap.
+`tests/native_instance_acceptance.py` is an optional isolated candidate harness.
 It requires explicit authorization, a prepared scratch deployment disjoint from
 all source paths, independent UUID/listener ports and no copied admission or
 production registration. Candidate paths stay inside scratch; links/hardlinks
 and special files refuse. `--check` is read-only and never executes Java.
-The production `validate_semantics()` admission gate remains intact; the harness
-uses the shared private semantic reader only after its isolation checks.
+Normal startup and the harness retain the installed semantic/readiness contract;
+the harness keeps its isolation checks without manufacturing an Admission object.
 Both source and candidate require v2 before scratch writes. Candidate snapshots
 require a held canonical root lease and a separate labelled envelope, never
 production admission or layout5 evidence. Their tooling manifest identifies the
@@ -90,8 +97,8 @@ flags; raw apply/check/dry-run must explicitly supply matching settings. No
 missing declaration or settings falls back to environment/artifact input.
 Per-root launch evidence is checked even when no identity marker exists. Declared
 adoption is explicit and offline; it does not move data or render templates.
-Preparation may precede installed runtime/admission. Startup retains affirmative
-admission; offline backup records admission status while requiring valid sources
+Preparation may precede installed runtime/admission. Startup retains automatic
+runtime/config checks; backup records admission status while requiring valid sources
 and installed runtime bytes. Explicit `--artifact --check|--dry-run` alone
 permits generic byte comparison; it makes no catalog consistency/admission claim
 and rejects reserved entry inputs. See config-bundle for source capture details.
@@ -185,14 +192,14 @@ Interpreter selection and detached startup follow
 through a venv launcher; readiness binds the parent-selected owner UUID to the
 published actual process identity and authenticated status. IPC waits cannot
 outlive the remaining overall startup deadline. Explicit admission maintenance
-follows [admission-publication.md](admission-publication.md); it does not change
-the runtime admission validator or launch a JVM.
+follows [admission-publication.md](admission-publication.md); it preserves strict
+record validation and does not launch a JVM or grant a runtime capability.
 
 ## 4. Validation and errors
 
 | Condition | Outcome |
 | --- | --- |
-| Invalid profile/settings/save/admission/runtime/Java | Refuse before interrupting current server |
+| Invalid profile/settings/save/runtime/Java | Refuse before interrupting current server |
 | Held lease or concurrent mutation | Busy; no second game process |
 | Unknown/inaccessible creation evidence | Recovery required; no orphan adoption/kill |
 | Stop timeout | Owner and active-root lease remain held |
@@ -204,7 +211,9 @@ the runtime admission validator or launch a JVM.
 | Changed policy during switch/manual | Refuse; stop/edit/start a new owner |
 | Broken backup/settings with valid v2 control fields | Status/stop still route to authenticated owner |
 | Tooling source changes during owner lifetime | Fresh preparation/manual backup refuses; status/stop and captured outgoing backup remain available |
-| Admission1 or changed report digest | Refuse current operation with offline migration/evidence requirement |
+| Missing/safe invalid/stale/other-platform admission | Observe actual status; normal automatic preflight continues |
+| Unsafe/unreadable evidence or changed capture | Refuse provenance capture without claiming absence |
+| Explicit publication with invalid/stale evidence | Refuse under the unchanged reviewed publication contract |
 
 Lifecycle exit codes: 0 success, 1 runtime failure, 2 invalid/unsafe preflight,
 3 busy. Foreground run propagates the final child exit after startup.
@@ -214,8 +223,9 @@ lifecycle codes (including invalid-policy 2), and report busy as 3.
 ## 5. Good/base/bad cases
 
 - Base: catalog2 declares `legacy` at `server/`, one shared policy and explicit settings.
-- Good: prepare independent complete roots, admit exact builds, adopt offline,
-  then switch with a player reconnect and outgoing snapshot.
+- Good: prepare independent complete roots, adopt offline, run automatic preflight,
+  then switch with a player reconnect and outgoing snapshot. Test client behavior
+  separately and optionally retain reviewed evidence.
 - Bad: point both instances at one writable save/plugin database.
 - Bad: relabel baseline runtime hashes as a different version or synthesize an
   admission record from fixture test results.
@@ -242,7 +252,7 @@ scene teardown and stable sidecar composition. Public Java/Bedrock login,
 UUID/inventory/save/pack/real-IP and reconnect require separate native evidence.
 
 Candidate-harness tests cover isolation, source-port separation, unchanged
-production admission refusal, read-only preflight, real helper A-to-B-to-A
+ordinary no-admission startup, read-only preflight, real helper A-to-B-to-A
 transitions, candidate snapshots, restricted stop after mutable-source damage,
 and owner retention after stop timeout. Test fixtures generate native files
 through an internal no-write selected builder only after candidate authorization

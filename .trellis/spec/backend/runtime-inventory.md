@@ -6,7 +6,7 @@ verification remain read-only and may check generic artifact roots. Every
 mutating root must match a catalog2 declaration, marked or unmarked, and use
 its declared lock. Missing/v1 catalogs and nested/undeclared roots refuse before
 download/write. Offline preparation may precede installed runtime/admission;
-startup retains admission; offline snapshots require installed artifact integrity
+startup retains automatic validation; snapshots require installed artifact integrity
 but may record absent or invalid admission. See the lifecycle spec for
 held lease and launch-evidence requirements.
 

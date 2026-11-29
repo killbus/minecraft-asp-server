@@ -16,7 +16,7 @@ With separately granted native-test authorization, omit --check to run the
 production Owner/Readiness over a candidate context. The foreground process stays
 alive for authenticated status/switch/stop requests. From another terminal use
 the same arguments plus --action status|switch|stop and --instance ID as needed.
-The ordinary serverctl cannot start these unadmitted profiles. Ctrl+C requests
+Candidates are not registered for ordinary serverctl startup. Ctrl+C requests
 normal stop; a timeout keeps the owner and IPC alive for explicit recovery.
 
 Control-root native-observations.json records local lifecycle observations only.
@@ -26,7 +26,7 @@ clearly labeled envelope; they are NOT production snapshot evidence.
 No admission.json is created anywhere, including provenance and snapshots.
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime, timezone
 import argparse
 import hashlib
@@ -42,9 +42,9 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
-from instance_context import (Admission, EVIDENCE_CATEGORIES, READINESS_ADAPTER,
-                              _save_marker, checked_path, freeze, load_deployment,
-                              overlaps, read_json, Timeouts, validate_profile_bundle)
+from instance_context import (EVIDENCE_CATEGORIES, READINESS_ADAPTER,
+                              checked_path, load_deployment,
+                              overlaps, read_json, Timeouts)
 from backup_policy import policy_document, reject_backup_environment
 from instance_backup import CapturedProvenance, _collect_data, _write_new
 from instance_guard import identity_for
@@ -55,7 +55,7 @@ from instance_private import private_directory, protect
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, atomic_json,
                               root_lease_path)
 from instance_readiness import assert_endpoints_available
-from paper_profile import _read_semantics, read_yaml
+from paper_profile import validate_semantics, read_yaml
 from select_resource_pack import read_properties, select
 from verify_runtime import VerificationError, fingerprint
 
@@ -169,19 +169,7 @@ class CandidateDeployment:
         return load_candidate(self.repository, self.source_root, self.scratch_root, authorized=True)
 
     def select(self, instance=None, world=None, for_start=True):
-        context = self.declared.select(instance, world, for_start=False)
-        if not for_start:
-            return context
-        properties = checked_path(context.data_dir / "server.properties", directory=False)
-        if not properties.is_file():
-            raise VerificationError("candidate requires prepared server.properties")
-        selected = world if world is not None else read_properties(properties).get("level-name", "world")
-        _save_marker(context.data_dir, selected, explicit=world is not None)
-        validate_profile_bundle(context)
-        payload = _json_bytes(candidate_record(context))
-        admission = Admission(context.admission_path, READINESS_ADAPTER, (), freeze({}),
-                              hashlib.sha256(payload).hexdigest(), payload, freeze({}))
-        return replace(context, world=selected, explicit_world=world is not None, admission=admission)
+        return self.declared.select(instance, world, for_start=for_start)
 
 
 def candidate_record(context):
@@ -273,7 +261,7 @@ def _capture(context, generation, argv, tooling):
 
 
 class CandidateServices(Services):
-    """Test-only admission/binding boundary; real leases, spawn and readiness."""
+    """Isolated candidate binding; real leases, spawn and readiness."""
 
     def __init__(self, deployment):
         self.deployment = deployment
@@ -296,7 +284,7 @@ class CandidateServices(Services):
         context = fresh.select(instance, world)
         assert_no_foreign_game(tuple(fresh.instances.values()), owned=owned)
         _runtime(context)
-        semantics = _read_semantics(context)
+        semantics = validate_semantics(context)
         if execute_java:
             _java(context)
         _, _, _, projection = select(context.repository, context.world, check=True,
@@ -457,7 +445,7 @@ class AcceptanceOwner(Owner):
             print(f"WARN: candidate observations incomplete: {error}", file=sys.stderr, flush=True)
 
     def _backup(self, instance):
-        # Owner's ordinary backup command is admission-bound; this tool exposes
+        # Owner's ordinary backup command requires registration; this tool exposes
         # only the candidate snapshot implementation under the same root lease.
         context = self.deployment.select(instance, for_start=False)
         if self.child is not None and context.data_dir == self.prepared.context.data_dir:

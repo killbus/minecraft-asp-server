@@ -1,7 +1,7 @@
 """Generation-local Paper/Geyser readiness and native listener ownership.
 
-The adapter becomes production-eligible only through reviewed native admission.
-Tests use disposable protocol peers; they do not admit a Paper/Geyser build.
+The installed semantic contract selects the implemented adapter. Local readiness
+and disposable protocol peers do not establish manual gameplay acceptance.
 """
 
 from dataclasses import dataclass
@@ -17,6 +17,7 @@ import time
 
 from instance_context import READINESS_ADAPTER
 from instance_process import ProcessSafetyError, alive
+from paper_profile import validate_semantics
 from verify_runtime import VerificationError, unique_json_object
 
 
@@ -308,9 +309,8 @@ class Readiness:
     """One instance per newly launched generation; feed only its owned stdout."""
 
     def __init__(self, context, child_identity):
-        if (not context.managed or context.admission is None
-                or context.admission.readiness_adapter != READINESS_ADAPTER):
-            raise VerificationError("readiness requires the admitted Paper/Geyser adapter")
+        if validate_semantics(context).readiness_adapter != READINESS_ADAPTER:
+            raise VerificationError("readiness requires the supported Paper/Geyser adapter")
         _endpoints(context)
         self.context = context
         self.child_identity = dict(child_identity)

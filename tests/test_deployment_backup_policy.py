@@ -520,8 +520,9 @@ class DeploymentPolicyTests(unittest.TestCase):
         self.assertEqual(guards.identity_for(selected), json.loads(guards.marker_path(selected.data_dir).read_text()))
         self.assertEqual(before, (selected.data_dir / "world/level.dat").read_bytes())
         self.assertFalse(selected.admission_path.exists())
+        self.assertEqual("world", contexts.load_deployment(self.root).select().world)
         with self.assertRaisesRegex(VerificationError, "admission"):
-            contexts.load_deployment(self.root).select()
+            contexts.validate_admission(selected)
 
 
 if __name__ == "__main__":

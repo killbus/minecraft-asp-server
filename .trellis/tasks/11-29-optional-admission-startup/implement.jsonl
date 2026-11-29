@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Lifecycle safety; mandatory admission intentionally superseded by PRD"}
+{"file":".trellis/spec/backend/admission-observation.md","reason":"Reuse truthful bounded observations and preserve unsafe-read/drift refusal"}
+{"file":".trellis/spec/backend/admission-publication.md","reason":"Keep explicit reviewed publication strict and optional"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"Preserve layout5 generation/offline backup contracts"}

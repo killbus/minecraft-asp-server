@@ -1,8 +1,8 @@
 """Decode instance selection once, without installing or changing host state.
 
 Listing a deployment checks its declarations. Selecting it for startup additionally
-requires a prepared save and reviewed, digest-bound admission. No production
-startup caller may substitute ``for_start=False`` for those gates.
+requires a prepared save and intact profile sources. Admission is optional evidence;
+launch provenance observes it without treating it as permission to start.
 """
 
 from dataclasses import dataclass, replace
@@ -257,7 +257,6 @@ class InstanceContext:
     catalog_layout: Mapping
     world: str | None = None
     explicit_world: bool = False
-    admission: Admission | None = None
 
     @property
     def managed(self):
@@ -305,8 +304,7 @@ class DeploymentContext:
             _save_marker(context.data_dir, selected, explicit=world is not None)
         _validate_instance_tree(context.data_dir)
         validate_profile_bundle(context)
-        admission = validate_admission(context)
-        return replace(context, world=selected, explicit_world=world is not None, admission=admission)
+        return replace(context, world=selected, explicit_world=world is not None)
 
 
 def _save_marker(data_dir, world, explicit=False):

@@ -400,8 +400,6 @@ def validate_provenance(files, implementation_revision, *, native_properties=b""
     observation = decode_json(files["admission-observation.json"], "admission observation")
     report_names = validate_archived_observation(observation, files.get("admission.json"), files, files,
                                                   validate_path=check_report)
-    if generation is not None and observation["status"] != "valid":
-        raise VerificationError("generation snapshot requires valid launch admission observation")
     expected_names.update(report_names)
     if "admission.json" in files:
         expected_names.add("admission.json")

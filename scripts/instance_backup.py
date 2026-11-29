@@ -234,7 +234,7 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
     """Capture a resolved context before launch, or verify an offline observation."""
     if context.catalog_path is None:
         raise VerificationError("catalog provenance requires an explicitly adopted instance")
-    from instance_context import validate_sources, validate_profile_bundle, validate_admission, freeze
+    from instance_context import validate_sources, validate_profile_bundle, freeze
     from admission_observation import observe_admission, recheck_admission_observation
     from resource_pack_assets import capture_assets, recheck_assets
     from tooling_provenance import capture_tooling, validate_tooling_current
@@ -244,8 +244,6 @@ def capture_context_provenance(context, *, generation, argv, implementation_revi
     implementation_revision = tooling.revision
     validate_sources(context)
     validate_profile_bundle(context)
-    if generation is not None:
-        validate_admission(context)
     sources = {"profile.json": context.profile_path if context.profile_path is not None else context.profile_bytes,
                "runtime.lock.json": context.runtime_lock_path,
                "config.lock.json": context.config_lock_path, "settings.json": context.settings_path,

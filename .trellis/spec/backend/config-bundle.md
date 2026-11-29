@@ -6,8 +6,8 @@ selected/raw check/dry-run retain no-write behavior and require a declaration.
 Generic read-only comparison requires explicit `--artifact`. Every mutating raw root must match a v2 declaration and its selected
 bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
 Offline preparation does not require admission or installed runtime; startup
-enforces affirmative admission; current offline backup preserves an admission
-observation with valid source/runtime prerequisites. Rendering grammar follows.
+requires automatic runtime/semantic checks, not manual admission. Current backup
+and launch provenance preserve admission observations with valid sources/runtime. Rendering grammar follows.
 Root `config/` and its locks are the public baseline. Complete operational
 bundles under `profiles/<id>/` are ignored deployment-local source inputs; only
 the profiles guide is public. Template hashes describe exact selected bytes,
@@ -247,9 +247,9 @@ Recheck sources and destination safety before each replacement. Per-file
 `os.replace` is not a bundle transaction or a lock on external source editors.
 
 Template/lock changes invalidate admission. Stop and back up with the prior
-valid source/admission set before upgrading. Offline apply can precede runtime,
-prepared save and admission; production startup retains its admission gate,
-while offline backup retains source/runtime integrity and records admission status.
+valid sources and any optional admission before upgrading. Offline apply can
+precede runtime, prepared save and admission; startup retains automated runtime
+and semantic checks. Backup and launch provenance record admission status.
 Startup/switch check installed semantics and never render. Rollback restores
 matched code/profile/settings/native/admission inputs. Layout5 preserves captured
 entry, full deployment catalog, admission report bytes and unresolved settings;

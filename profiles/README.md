@@ -32,11 +32,12 @@ using the descriptor above and copies of the root locks and complete template
 tree. An instance such as `main` can then use `instances/main/` and
 `settings/main.json` without the root adapter's fixed `legacy` name. This is
 local provisioning, not a shipped profile or automatic synchronization. Native
-acceptance remains required before adding admission and starting production.
+acceptance is required only when publishing an optional acceptance record; normal
+startup uses automatic preflight and readiness without that record.
 
 No profile admission is shipped by this change. Unit fixtures cannot establish
 native Java/Bedrock compatibility, and existing standalone acceptance does not
-establish lifecycle readiness. Catalog startup refuses absent or stale admission.
+establish lifecycle readiness. Catalog startup observes absent or stale admission without requiring approval.
 Install the pinned `requirements.txt` dependency for safe YAML semantic checks.
 
 Admission has exactly these fields:
@@ -58,9 +59,10 @@ Admission has exactly these fields:
 
 Keep deployment acceptance reports in the ignored `profiles/<profile-id>/evidence/`
 directory, outside the locked `config/` tree and all protected data/settings/control
-paths. Layout5 captures safe available report bytes and their admission observation. Existing schema1 admission requires the
-reviewed [offline migration](../docs/INSTANCE-SOP.md#migrate-existing-admission);
-missing or stale admission requires acceptance review, never automatic sealing.
+paths. Layout5 captures safe available report bytes and their admission observation.
+To update an optional schema1 record, use the reviewed
+[offline migration](../docs/INSTANCE-SOP.md#migrate-existing-admission). Publishing
+missing or stale evidence requires review; normal startup never seals it automatically.
 
 Use the reviewed [prepare/publish procedure](../docs/INSTANCE-SOP.md#prepare-and-publish-reviewed-admission)
 to create a new admission. Stage reviewed reports first, prepare a private bundle
@@ -69,8 +71,9 @@ publish its explicitly reviewed manifest digest while the deployment is stopped.
 Preparation does not modify active admission. Publication installs only the exact
 candidate; it does not copy reports, start Java or infer passing gameplay from prose.
 
-No admission bypass is exposed by production commands. New releases need their
-own exact pins, prepared saves, evidence and review. A release label, save marker
+No admission bypass is needed: normal startup does not require manual evidence.
+New releases still need exact pins, compatible prepared saves and automatic
+validation; gameplay claims require real evidence and review. A release label, save marker
 or matching artifact checksum does not prove version compatibility.
 
 `settings/instances.example.json` illustrates the catalog, not a deployable host
@@ -79,14 +82,14 @@ set its real Java executable and public address, and prepare separate host
 settings containing values/resource_packs for every instance, and one complete
 backup policy in catalog v2. Related checkouts share the
 same UUID and control directory. Never copy the example UUID to unrelated hosts.
-Catalog profiles share public entry targets and use the admitted direct-Paper/
+Catalog profiles share public entry targets and use the supported direct-Paper/
 NetherNet forwarding/authentication contract. Missing, malformed and v1 catalogs
 refuse with migration guidance; there is no implicit operating fallback.
 
 Every server requires an explicit v2 catalog, including the root adapter.
 Offline preparation/adoption and valid-source offline backups can precede
-admission. Startup still requires reviewed admission; backup preserves its actual
-status and requires matching installed runtime bytes. Stop and back up with the
+admission. Startup requires automatic checks; backup and launch provenance
+preserve actual admission status and require matching installed runtime bytes. Stop and back up with the
 previous release before migrating. An explicit `--world` requires an existing
 native `level.dat`. Starts require prepared native saves even when selected
 from `server.properties`; selection never upgrades, imports or downgrades saves.
@@ -114,7 +117,7 @@ not imply bind addresses. A profile must remain compatible with the supported
 semantic reader. A new version label or fixture does not establish compatibility.
 Changing templates requires matching lock hashes and invalidates old admission;
 stop/back up with the prior sources before upgrade, then explicitly apply each
-stopped instance and regain native admission. See the instance SOP for migration.
+stopped instance. Existing optional evidence becomes stale until reviewed again. See the instance SOP for migration.
 
 ## Recovery and previously tracked profiles
 
@@ -138,7 +141,7 @@ profiles in this repository.
 
 Before admission exists, current core backup can protect a safely stopped instance
 with valid sources and matching runtime bytes. Inspect its admission observation:
-verified archive integrity does not grant runtime admission. Damaged-source salvage
+verified archive integrity does not establish gameplay acceptance. Damaged-source salvage
 is outside this command; retain a separate verified copy when its prerequisites
 cannot be met.
 

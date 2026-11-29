@@ -3,8 +3,8 @@
 For lifecycle ownership, required catalog v2, deployment backup policy,
 layout5 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
 page covers native save preparation and resource packs within that model.
-Every server requires reviewed profile admission; no no-catalog first-boot
-fallback is available. Native admission is not supplied by helper tests.
+Every server requires catalog v2 and automatic startup checks. Manual profile
+admission is optional; helper tests never establish native gameplay acceptance.
 Prepare or select the persistent Python environment once using
 [environment setup](INSTANCE-SOP.md#requirements-and-files); wrappers need no
 activation. Direct `python` commands below mean that selected interpreter.
@@ -217,7 +217,7 @@ before native replacement. `--dry-run` previews `CREATE`, `UPDATE` and `UNCHANGE
 `--check` exits `1` for differences and writes nothing. Invalid input exits `2`.
 Publication failures may leave a partially updated bundle; explicitly reapply
 and check after correction. Before the entry-generation upgrade, stop/back up
-with the prior valid sources/admission; see the instance SOP migration procedure.
+with the prior valid sources and any optional admission; see the instance SOP migration procedure.
 Host JSON is ignored by git and backed up with the server. Selected application
 derives its settings path; raw application requires explicit matching --settings.
 Startup reads the file selected by the catalog for its

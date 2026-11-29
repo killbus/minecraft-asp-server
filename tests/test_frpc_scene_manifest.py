@@ -69,7 +69,7 @@ def install_scene_fixture(root, scene_directory=None):
     """Keep scene composition tests independent of a real host/game installation.
 
     The preflight boundary still performs real context/save selection. Native
-    runtime/admission gates are exercised by test_instance_entrypoints instead.
+    runtime checks and optional evidence are exercised by the startup suites.
     """
     scripts = root / "scripts"
     scenes = scene_directory or scripts / "scenes"

@@ -4,7 +4,9 @@
 
 Applies to preparing a private review bundle and publishing reviewed admission2
 for one stopped registered instance. Preparation, archive verification and helper
-tests do not grant production admission or replace real client evidence.
+tests do not establish native acceptance or replace real client evidence.
+This optional record workflow is not a prerequisite for normal startup; its
+explicit validator/publication still requires exact reviewed evidence.
 
 ## 2. Signatures
 
@@ -16,7 +18,7 @@ admission.py publish INSTANCE --bundle BUNDLE --reviewed-sha256 DIGEST
 ## 3. Contracts
 
 Review input schema1 has exact keys schema_version,instance_id,evidence,platforms,
-reviewer_statement. Evidence maps exactly the ten runtime admission categories to
+reviewer_statement. Evidence maps exactly the ten acceptance evidence categories to
 target repository-relative {path,sha256}. Platforms is a nonempty sorted unique
 array of {platform,observation,reports}; observation and each category's original
 report are {path,sha256} using literal absolute local paths. Reviewed original
@@ -67,7 +69,7 @@ original record presence/bytes. Retained reviewed imports are authoritative;
 their original native host/scratch paths need not survive preparation. Existing
 target reports must survive unchanged: publication installs admission.json only.
 
-Durably replace exact candidate bytes, validate runtime admission on the current
+Durably replace exact candidate bytes, validate the acceptance record on the current
 platform and recheck sources. On failure restore original bytes or prior absence
 only if the active record is still this transaction's candidate. Never erase an
 unrelated concurrent replacement. Retain the bundle as the private checkpoint;

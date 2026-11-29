@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Automated runtime, readiness and ownership gates must remain"}
+{"file":".trellis/spec/backend/admission-observation.md","reason":"Truthful safe observations without affirmative launch gate"}
+{"file":".trellis/spec/backend/admission-publication.md","reason":"Explicit evidence publication remains strict"}
+{"file":".trellis/spec/backend/deployment-backup.md","reason":"No backup, generation capture or recovery regression"}
