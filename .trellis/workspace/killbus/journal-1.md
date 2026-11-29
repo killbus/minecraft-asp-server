@@ -724,3 +724,37 @@ Decoupled manual admission from startup while retaining automatic validation and
 ### Status
 
 [OK] **Completed**
+
+
+## Session 24: Remove admission from normal operation
+<!-- trellis-session: v=2 fp=6c06fe1cf5f394ba -->
+
+**Date**: 2026-11-29
+**Task**: Remove admission from normal operation
+**Branch**: `main`
+
+### Summary
+
+Removed live admission and manual report workflow. Layout6/recovery3 snapshots retain automatic integrity; standalone verifier preserves layout5. Windows/Linux regressions and independent review passed. Main pushed; stopped production source updated, preflight/scene dry-run and existing layout5 verification passed, protected inputs unchanged.
+
+### Main Changes
+
+- Deleted admission CLI, runtime dependencies and report requirements; synchronized operational docs and specs.
+- Kept automatic preflight/readiness and backup protections; archived historical layout5 logic in standalone verifier.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `77b9a26` | refactor: remove admission from normal instance operation |
+| `cc6b716` | ops: record admission removal production delivery |
+
+### Testing
+
+- [OK] Windows core 141 distinct cases:137 passed/4 skipped; history initial47 and final9 passed with one initial platform skip.
+- [OK] Linux affected400:398 passed/2 skipped; final history48:47 passed/1 skipped. Source hashes unchanged.
+- [OK] Production read-only preflight and shared TCP scene dry-run passed; STOPPED; existing layout5 backup1192 files verified.
+
+### Status
+
+[OK] **Completed**
