@@ -701,3 +701,26 @@ Deployed the reviewed release to stopped production; selected persistent Python,
 ### Next Steps
 
 - Runtime admission requires separate real native acceptance; production was not started by this migration.
+
+
+## Session 23: Optional admission startup delivered
+<!-- trellis-session: v=2 fp=6f7c9d5127c3418b -->
+
+**Date**: 2026-11-29
+**Task**: Optional admission startup delivered
+**Branch**: `main`
+
+### Summary
+
+Decoupled manual admission from startup while retaining automatic validation and truthful backup observation. Independent review PASS; Linux309 passed/1 Windows-CMD skip after42-test fixture rerun, Windows39 passed. Integrated/pushed main and fast-forwarded stopped production to0b7a5d5 under both leases. Actual serverctl --check and shared-TCP scene dry-run passed with absent evidence; protected inputs unchanged and no game startup. Production evidence independently reviewed; task archived.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `0b7a5d5` | fix: make admission evidence optional at startup |
+| `43ab5ce` | ops: record optional admission production delivery |
+
+### Status
+
+[OK] **Completed**
