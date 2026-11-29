@@ -15,16 +15,17 @@
   "branch": "fix/optional-admission-startup",
   "base_branch": "main",
   "worktree_path": "D:\\Repositories\\minecraft-asp-server\\.tmp\\optional-admission-startup",
-  "commit": null,
+  "commit": "0b7a5d58f48f5d15b7b849ae3a5b5910f4255af8",
   "pr_url": null,
   "subtasks": [],
   "children": [],
   "parent": null,
   "relatedFiles": [],
-  "notes": "User directed lightweight execution after proposed admission decoupling; no further design/approval loop. Scoped PRD-only correction, independent check, no production launch.",
+  "notes": "Lightweight user-authorized correction complete; independent review and Linux/Windows checks PASS; main integrated/pushed; stopped production updated to 0b7a5d5 and actual preflight/scene dry-run passed with absent admission. No game startup or config apply.",
   "meta": {
     "quality_gate": "PASS: independent full-scope review; Linux 309 passed plus one Windows-CMD skip across 18 modules after two fixture fixes; affected 42-test rerun passed; Windows 39 passed; syntax and diff checks passed.",
     "validation_limits": "Disposable protocol peers and read-only preflight do not establish gameplay acceptance or public endpoint reachability.",
-    "spec_review": "Startup evidence is optional; automated lifecycle safety and truthful layout5 observation remain required. Current operator guides and backend contracts synchronized."
+    "spec_review": "Startup evidence is optional; automated lifecycle safety and truthful layout5 observation remain required. Current operator guides and backend contracts synchronized.",
+    "production_delivery": "PASS: pinned source-only fast-forward under both leases; real serverctl --check and shared-TCP scene --dry-run passed; protected input bytes/metadata unchanged; admission absent; STOPPED."
   }
 }
