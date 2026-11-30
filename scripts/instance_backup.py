@@ -1,39 +1,54 @@
-"""Thin offline server snapshots; callers already hold the selected root lease."""
+"""Duplicacy-backed offline snapshots; callers already hold the selected root lease."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-import hashlib
+import json
 import os
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
+import tempfile
 
-from backup_policy import reject_backup_environment, snapshot_options
-from safe_paths import checked_path, WINDOWS_DEVICE
+from backup_policy import is_remote_target, reject_backup_environment, snapshot_options
+from safe_paths import checked_path
 from verify_runtime import VerificationError
 
 
-TIMESTAMP = re.compile(r"[0-9]{8}-[0-9]{6}-[0-9]{6}")
-DIGEST = re.compile(r"[0-9a-f]{64}")
-EXCLUDED_TOP_LEVEL = {".instance-control", ".tmp"}
-CHUNK_SIZE = 1024 * 1024
+DEFAULT_FILTERS = (
+    "e:^\\.instance-control/",
+    "e:^\\.tmp/",
+    "e:^logs/",
+    "e:^crash-reports/",
+    "e:^cache/",
+    "e:^libraries/",
+    "e:^versions/",
+    "e:^paper-server\\.jar$",
+    "e:^plugins/[^/]+\\.jar$",
+)
+EXCLUDED_TOP_LEVEL = {".instance-control", ".tmp", "logs", "crash-reports", "cache", "libraries", "versions"}
+EXCLUDED_TOP_FILES = {"paper-server.jar"}
+LIST_REVISION = re.compile(r"^Snapshot (?P<id>.+) revision (?P<revision>[0-9]+) created at ")
+BACKUP_REVISION = re.compile(r"Backup for .* at revision (?P<revision>[0-9]+) completed")
+DUPLICACY_PASSWORD_KEYS = re.compile(r"^DUPLICACY_.*PASSWORD$")
 
 
 @dataclass(frozen=True)
 class SnapshotFailure:
-    target: Path
+    target: str
     message: str
 
 
 @dataclass(frozen=True)
 class SnapshotResult:
-    paths: tuple[Path, ...]
+    paths: tuple[str, ...]
     failures: tuple[SnapshotFailure, ...]
     require_all: bool = False
     skipped: bool = False
+    revision: int | None = None
 
     @property
     def success(self) -> bool:
@@ -42,223 +57,325 @@ class SnapshotResult:
         return bool(self.paths) and (not self.require_all or not self.failures)
 
 
-def _safe_relative(root: Path, path: Path) -> PurePosixPath:
-    relative = PurePosixPath(path.relative_to(root).as_posix())
-    if relative.is_absolute() or ".." in relative.parts:
-        raise VerificationError(f"unsafe snapshot path: {relative}")
-    for part in relative.parts:
-        if part in ("", ".") or part.casefold() in EXCLUDED_TOP_LEVEL or WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" ")):
-            raise VerificationError(f"unsafe snapshot path component: {part}")
-    return relative
-
-
-def _check_special(path: Path, *, directory=False) -> Path:
-    checked = checked_path(path, directory=directory)
-    metadata = checked.lstat()
-    if directory:
-        if not stat.S_ISDIR(metadata.st_mode):
-            raise VerificationError(f"snapshot source must be an unaliased directory: {checked}")
-        return checked
-    if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
-        raise VerificationError(f"snapshot source must be a regular file: {checked}")
-    return checked
-
-
-def validate_backup_targets(context) -> None:
-    primary = checked_path(context.backup_bases[0], directory=False)
-    if primary.exists() and not primary.is_dir():
-        raise VerificationError(f"backup target is not a directory: {primary}")
-    protected = [context.data_dir, *context.protected_paths]
-    for base in context.backup_bases:
-        resolved = checked_path(base, directory=False)
-        if any(_overlaps(resolved, source) for source in protected):
-            raise VerificationError(f"backup target overlaps protected path: {resolved}")
-
-
 def _overlaps(first: Path, second: Path) -> bool:
     first, second = first.resolve(), second.resolve()
     try:
         first.relative_to(second)
+        return True
     except ValueError:
         try:
             second.relative_to(first)
+            return True
         except ValueError:
             return False
-    return True
 
 
-def _newest_snapshot(namespace: Path) -> datetime | None:
-    newest = None
-    if not namespace.is_dir():
-        return newest
-    for entry in namespace.iterdir():
-        if TIMESTAMP.fullmatch(entry.name) and (entry / "COMPLETE").is_file():
-            newest = max(newest or datetime.min.replace(tzinfo=timezone.utc), datetime.strptime(entry.name, "%Y%m%d-%H%M%S-%f").replace(tzinfo=timezone.utc))
-    return newest
+def resolve_duplicacy_binary(policy=None, explicit_binary=None) -> str:
+    selected = explicit_binary or (policy.binary if policy else None)
+    if selected:
+        resolved = checked_path(selected, directory=False)
+        if not resolved.is_file():
+            raise VerificationError(f"configured Duplicacy binary is missing: {resolved}")
+        if os.name != "nt" and not os.access(resolved, os.X_OK):
+            raise VerificationError(f"configured Duplicacy binary is not executable: {resolved}")
+        return str(resolved)
+    found = shutil.which("duplicacy")
+    if not found:
+        raise VerificationError(
+            "duplicacy CLI not found on PATH; install duplicacy or set backup.binary in settings/instances.json"
+        )
+    return found
 
 
-def _timestamp(namespace: Path, now: datetime) -> str:
-    stamp = now.strftime("%Y%m%d-%H%M%S-%f")
-    while (namespace / stamp).exists():
-        now = now.replace(microsecond=now.microsecond + 1)
-        if now.microsecond > 999999:
-            raise VerificationError("cannot allocate a fresh snapshot timestamp")
-        stamp = now.strftime("%Y%m%d-%H%M%S-%f")
-    return stamp
+def validate_backup_targets(context) -> None:
+    resolve_duplicacy_binary(context.backup_policy)
+    if not context.backup_bases:
+        raise VerificationError("backup targets must not be empty")
+    protected = [context.data_dir, *context.protected_paths]
+    for target in context.backup_bases:
+        if is_remote_target(target):
+            continue
+        resolved = checked_path(target, directory=False)
+        if resolved.exists() and not resolved.is_dir():
+            raise VerificationError(f"backup target is not a directory: {resolved}")
+        if any(_overlaps(resolved, source) for source in protected):
+            raise VerificationError(f"backup target overlaps protected path: {resolved}")
 
 
-def _write_exclusive(path: Path, payload: bytes = b"") -> None:
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o600)
-    with os.fdopen(descriptor, "wb") as stream:
-        if payload:
-            stream.write(payload)
+def _duplicacy_env(policy, storage_names=()):
+    environment = {key: value for key, value in os.environ.items() if not DUPLICACY_PASSWORD_KEYS.match(key)}
+    if policy.password is not None:
+        variable = policy.password.removeprefix("env:")
+        secret = os.environ.get(variable, "")
+        if not secret:
+            raise VerificationError(f"backup encryption environment variable is unset or empty: {variable}")
+        environment["DUPLICACY_PASSWORD"] = secret
+        for name in storage_names:
+            environment[f"DUPLICACY_{name.upper()}_PASSWORD"] = secret
+    return environment
+
+
+def _run(binary, arguments, *, cwd, environment):
+    try:
+        completed = subprocess.run([binary, *arguments], cwd=cwd, env=environment,
+                                   stdin=subprocess.DEVNULL, capture_output=True, text=True)
+    except OSError as error:
+        raise VerificationError(f"cannot execute duplicacy: {error}") from error
+    if completed.returncode:
+        message = (completed.stderr or completed.stdout).strip() or f"duplicacy exited {completed.returncode}"
+        raise VerificationError(message)
+    return completed.stdout
+
+
+def _write_filters(pref_root: Path, policy) -> None:
+    filters = pref_root / ".duplicacy/filters"
+    filters.parent.mkdir(parents=True, exist_ok=True)
+    payload = "".join(f"{line}\n" for line in (*DEFAULT_FILTERS, *policy.exclude)).encode("utf-8")
+    temporary = filters.with_name(filters.name + ".tmp")
+    with temporary.open("wb") as stream:
+        stream.write(payload)
         stream.flush()
         os.fsync(stream.fileno())
+    os.replace(temporary, filters)
 
 
-def _remove_tree(path: Path) -> None:
-    checked_path(path)
-    shutil.rmtree(path)
-
-
-def _copy_snapshot(context, target: Path, stamp: str) -> Path:
-    namespace = checked_path(target / context.instance_id)
-    namespace.mkdir(parents=True, exist_ok=True)
-    staging = checked_path(namespace / f".{stamp}.partial-{os.urandom(6).hex()}")
-    staging.mkdir(mode=0o700)
+def _read_preferences(pref_root: Path):
+    path = pref_root / ".duplicacy/preferences"
     try:
-        data = checked_path(staging / "data")
-        data.mkdir(mode=0o700)
-        entries = []
-        for root, directories, filenames in os.walk(context.data_dir, followlinks=False):
-            current = Path(root)
-            relative_root = current.relative_to(context.data_dir)
-            if relative_root == Path("."):
-                directories[:] = sorted(name for name in directories if name not in EXCLUDED_TOP_LEVEL)
-            for name in sorted(directories):
-                source = _check_special(current / name, directory=True)
-                destination = data / _safe_relative(context.data_dir, source)
-                destination.mkdir(mode=0o700)
-            for name in sorted(filenames):
-                source = _check_special(current / name)
-                if current == context.data_dir and name in EXCLUDED_TOP_LEVEL:
-                    continue
-                relative = _safe_relative(context.data_dir, source)
-                destination = data / relative
-                destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-                digest = hashlib.sha256()
-                descriptor = os.open(source, os.O_RDONLY | getattr(os, "O_BINARY", 0))
-                try:
-                    opened = os.fstat(descriptor)
-                    if (opened.st_mode, opened.st_nlink) != (source.lstat().st_mode, source.lstat().st_nlink):
-                        raise VerificationError(f"snapshot source changed while opening: {source}")
-                    with os.fdopen(descriptor, "rb") as source_stream, destination.open("xb") as output:
-                        while chunk := source_stream.read(CHUNK_SIZE):
-                            output.write(chunk)
-                            digest.update(chunk)
-                        output.flush()
-                        os.fsync(output.fileno())
-                except OSError as error:
-                    raise VerificationError(f"cannot safely copy snapshot source: {source}: {error}") from error
-                entries.append((relative.as_posix(), digest.hexdigest()))
-        manifest = "".join(f"{digest}  data/{relative}\n" for relative, digest in sorted(entries)).encode("utf-8")
-        _write_exclusive(staging / "manifest.sha256", manifest)
-        _write_exclusive(staging / "COMPLETE")
-        snapshot = checked_path(namespace / stamp)
-        os.replace(staging, snapshot)
-        return snapshot
-    finally:
-        if staging.exists():
-            shutil.rmtree(staging)
+        document = json.loads(path.read_text(encoding="utf-8"))
+        return document if isinstance(document, list) else []
+    except (FileNotFoundError, UnicodeError, ValueError):
+        return []
 
 
-def _prune(namespace: Path, keep: int) -> None:
-    if not namespace.is_dir() or keep < 1:
-        return
-    complete = []
-    for entry in namespace.iterdir():
-        if TIMESTAMP.fullmatch(entry.name) and (entry / "COMPLETE").is_file():
-            complete.append(entry)
-    for old in sorted(complete, key=lambda item: item.name)[:-keep]:
-        _remove_tree(old)
+def _write_preferences(pref_root: Path, preferences):
+    path = pref_root / ".duplicacy/preferences"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(preferences, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, path)
 
 
-def create_snapshot(context, *, operation="manual", min_interval=None, keep=None,
-                    require_all=None, required=None) -> SnapshotResult:
+def _matching_preferences(preferences, name, *, instance_id, repository, storage, encrypted):
+    expected_repos = (repository,) if name == "default" else (repository, "", None)
+    return next((entry for entry in preferences if entry.get("name") == name and
+                 (entry.get("storage") == storage or entry.get("storage_url") == storage) and
+                 entry.get("id") == instance_id and entry.get("repository") in expected_repos and
+                 bool(entry.get("encrypted")) == encrypted), None)
+
+
+def _duplicacy_workspace(context):
+    return context.control_dir / "duplicacy" / context.instance_id
+
+
+def _ensure_primary_storage(context, pref_root, binary, environment):
+    policy = context.backup_policy
+    primary = context.backup_bases[0]
+    if not is_remote_target(primary):
+        Path(primary).mkdir(parents=True, exist_ok=True)
+    preferences = _read_preferences(pref_root)
+    expected = _matching_preferences(preferences, "default", instance_id=context.instance_id,
+                                     repository=str(context.data_dir), storage=primary,
+                                     encrypted=policy.password is not None)
+    if expected is None:
+        (pref_root / ".duplicacy/preferences").unlink(missing_ok=True)
+        arguments = ["init", "-repository", str(context.data_dir)]
+        if policy.password is not None:
+            arguments.append("-e")
+        if policy.zstd:
+            arguments.append("-zstd")
+        arguments.extend((context.instance_id, primary))
+        _run(binary, arguments, cwd=pref_root, environment=environment)
+        _run(binary, ["set", "-no-save-password"], cwd=pref_root, environment=environment)
+    _write_filters(pref_root, policy)
+
+
+def _revision_from_list(binary, context, environment):
+    output = _run(binary, ["list", "-id", context.instance_id, "-storage", "default"],
+                  cwd=_duplicacy_workspace(context), environment=environment)
+    revisions = [int(match.group("revision")) for line in output.splitlines()
+                 if (match := LIST_REVISION.match(line)) and match.group("id") == context.instance_id]
+    return max(revisions, default=None)
+
+
+def _latest_revision_time(binary, context, environment, min_interval):
+    if min_interval <= 0:
+        return None
+    revision = _revision_from_list(binary, context, environment)
+    if revision is None:
+        return None
+    output = _run(binary, ["cat", "-id", context.instance_id, "-r", str(revision), "-storage", "default"],
+                  cwd=_duplicacy_workspace(context), environment=environment)
+    try:
+        lines = output.splitlines()
+        start = next(index for index, line in enumerate(lines) if line.lstrip().startswith("{"))
+        document = json.loads("\n".join(lines[start:]))
+        end_time = document["end_time"]
+        if type(end_time) is not int:
+            raise ValueError("end_time is not an integer")
+    except (StopIteration, ValueError, TypeError, KeyError) as error:
+        raise VerificationError(f"cannot read Duplicacy snapshot metadata: {error}") from error
+    return revision, datetime.fromtimestamp(end_time, tz=timezone.utc)
+
+
+def _prune(binary, context, storage, environment):
+    arguments = ["prune", "-id", context.instance_id, "-storage", storage]
+    for rule in context.backup_policy.retention:
+        arguments.extend(("-keep", rule))
+    _run(binary, arguments, cwd=_duplicacy_workspace(context), environment=environment)
+
+
+def _ensure_mirror_storage(binary, context, pref_root, index, mirror, environment):
+    name = f"mirror_{index}"
+    if not is_remote_target(mirror):
+        Path(mirror).mkdir(parents=True, exist_ok=True)
+    preferences = _read_preferences(pref_root)
+    policy = context.backup_policy
+    matching = _matching_preferences(preferences, name, instance_id=context.instance_id,
+                                     repository=str(context.data_dir), storage=mirror,
+                                     encrypted=policy.password is not None)
+    if matching is None:
+        stale = [entry for entry in preferences if entry.get("name") == name]
+        if stale:
+            _write_preferences(pref_root, [entry for entry in preferences if entry.get("name") != name])
+        arguments = ["add"]
+        if policy.password is not None:
+            arguments.append("-e")
+        arguments.extend(("-copy", "default", "-bit-identical", name, context.instance_id, mirror))
+        _run(binary, arguments, cwd=pref_root, environment=environment)
+        _run(binary, ["set", "-storage", name, "-no-save-password"], cwd=pref_root, environment=environment)
+
+
+def _validate_source_tree(data_dir: Path) -> None:
+    checked_path(data_dir, directory=True)
+    for directory, subdirectories, filenames in os.walk(data_dir, followlinks=False):
+        current = Path(directory)
+        relative_root = current.relative_to(data_dir)
+        if relative_root == Path("."):
+            subdirectories[:] = sorted(name for name in subdirectories if name not in EXCLUDED_TOP_LEVEL)
+            filenames[:] = sorted(name for name in filenames if name not in EXCLUDED_TOP_FILES)
+        elif relative_root == Path("plugins"):
+            filenames[:] = sorted(name for name in filenames if not name.endswith(".jar"))
+        for name in subdirectories:
+            path = checked_path(current / name, directory=True)
+            metadata = path.lstat()
+            if not stat.S_ISDIR(metadata.st_mode):
+                raise VerificationError(f"snapshot source must be an unaliased directory: {path}")
+        for name in filenames:
+            path = checked_path(current / name, directory=False)
+            metadata = path.lstat()
+            if not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1:
+                raise VerificationError(f"snapshot source must be a regular file without links: {path}")
+
+
+def create_snapshot(context, *, operation="manual", min_interval=None, retention=None,
+                    require_all=None) -> SnapshotResult:
     reject_backup_environment()
     expected = snapshot_options(context.backup_policy, operation)
-    supplied = {"min_interval": min_interval, "keep": keep, "require_all": require_all, "required": required}
+    supplied = {"min_interval": min_interval, "retention": retention, "require_all": require_all}
     for name, value in supplied.items():
         if value is not None and value != expected[name]:
             raise VerificationError(f"snapshot {name} differs from captured policy/operation")
-    min_interval, keep, require_all = (expected[name] for name in ("min_interval", "keep", "require_all"))
-    checked_path(context.data_dir)
-    if not context.data_dir.is_dir():
-        raise VerificationError(f"instance directory is not a directory: {context.data_dir}")
     validate_backup_targets(context)
-    primary = checked_path(context.backup_bases[0], directory=False)
-    namespace = checked_path(primary / context.instance_id)
-    if min_interval:
-        newest = _newest_snapshot(namespace)
-        if newest is not None and datetime.now(timezone.utc) - newest < timedelta(minutes=min_interval):
-            return SnapshotResult((), (), require_all, True)
-    now = datetime.now(timezone.utc)
-    stamp = _timestamp(namespace, now)
+    binary = resolve_duplicacy_binary(context.backup_policy)
+    pref_root = checked_path(_duplicacy_workspace(context), directory=True)
+    pref_root.mkdir(parents=True, exist_ok=True)
+    try:
+        _validate_source_tree(context.data_dir)
+        environment = _duplicacy_env(context.backup_policy, tuple(f"mirror_{index}" for index in range(1, len(context.backup_bases))))
+        _ensure_primary_storage(context, pref_root, binary, environment)
+        freshness = _latest_revision_time(binary, context, environment, expected["min_interval"])
+        if freshness is not None and datetime.now(timezone.utc) - freshness[1] < timedelta(minutes=expected["min_interval"]):
+            return SnapshotResult((), (), expected["require_all"], skipped=True, revision=freshness[0])
+    except (OSError, ValueError, VerificationError) as error:
+        return SnapshotResult((), (SnapshotFailure(context.backup_bases[0], str(error)),), expected["require_all"])
+    arguments = ["backup", "-storage", "default", "-t", operation]
+    if context.backup_policy.zstd:
+        arguments.append("-zstd")
     paths, failures = [], []
-    for index, base in enumerate(context.backup_bases):
-        target = checked_path(base, directory=False)
+    try:
+        output = _run(binary, arguments, cwd=pref_root, environment=environment)
+        match = BACKUP_REVISION.search(output)
+        revision = int(match.group("revision")) if match else _revision_from_list(binary, context, environment)
+        if revision is None:
+            raise VerificationError("Duplicacy did not report a created revision")
+        _prune(binary, context, "default", environment)
+        paths.append(f"{context.backup_bases[0]}#{context.instance_id}@r{revision}")
+    except (OSError, ValueError, VerificationError) as error:
+        return SnapshotResult(tuple(paths), (SnapshotFailure(context.backup_bases[0], str(error)),),
+                              expected["require_all"])
+    for index, mirror in enumerate(context.backup_bases[1:], start=1):
+        name = f"mirror_{index}"
         try:
-            snapshot = _copy_snapshot(context, target, stamp)
-            paths.append(snapshot)
-            _prune(checked_path(target / context.instance_id), keep)
+            _ensure_mirror_storage(binary, context, pref_root, index, mirror, environment)
+            _run(binary, ["copy", "-from", "default", "-to", name, "-id", context.instance_id],
+                 cwd=pref_root, environment=environment)
+            _prune(binary, context, name, environment)
+            paths.append(f"{mirror}#{context.instance_id}@r{revision}")
         except (OSError, ValueError, VerificationError) as error:
-            failures.append(SnapshotFailure(target, str(error)))
-            if index == 0 or require_all:
+            failures.append(SnapshotFailure(mirror, str(error)))
+            if expected["require_all"]:
                 break
-    return SnapshotResult(tuple(paths), tuple(failures), require_all)
+    return SnapshotResult(tuple(paths), tuple(failures), expected["require_all"], revision=revision)
 
 
-def verify_snapshot(snapshot) -> dict:
-    snapshot = checked_path(snapshot)
-    marker = checked_path(snapshot / "COMPLETE", directory=False)
-    if not marker.is_file() or marker.stat().st_size != 0:
-        raise VerificationError("snapshot requires an empty regular COMPLETE marker")
-    manifest_path = checked_path(snapshot / "manifest.sha256", directory=False)
-    if not manifest_path.is_file():
-        raise VerificationError("snapshot requires a manifest.sha256 file")
-    data = checked_path(snapshot / "data")
-    if not data.is_dir():
-        raise VerificationError("snapshot requires a data directory")
-    entries = {}
-    for line in manifest_path.read_text(encoding="utf-8").splitlines():
-        match = re.fullmatch(r"([0-9a-f]{64})  data/([^\\/:]+(?:/[^\\/:]+)*)", line)
-        if match is None:
-            raise VerificationError("invalid snapshot hash manifest")
-        digest, relative = match.groups()
-        parsed = PurePosixPath(relative)
-        if parsed.is_absolute() or ".." in parsed.parts:
-            raise VerificationError("unsafe snapshot manifest path")
-        for part in parsed.parts:
-            if part in ("", ".") or part.casefold() in EXCLUDED_TOP_LEVEL or WINDOWS_DEVICE.fullmatch(part.partition(".")[0].rstrip(" ")):
-                raise VerificationError("unsafe snapshot manifest path component")
-        if relative in entries:
-            raise VerificationError("duplicate snapshot manifest path")
-        entries[relative] = digest
-    actual = {}
-    for root, directories, filenames in os.walk(data, followlinks=False):
-        current = Path(root)
-        for name in directories:
-            _check_special(current / name, directory=True)
-        for name in filenames:
-            path = _check_special(current / name)
-            actual[path.relative_to(data).as_posix()] = path
-    if set(actual) != set(entries):
-        raise VerificationError("snapshot manifest does not cover the exact data files")
-    for relative, path in actual.items():
-        digest = hashlib.sha256()
-        with path.open("rb") as stream:
-            while chunk := stream.read(CHUNK_SIZE):
-                digest.update(chunk)
-        if digest.hexdigest() != entries[relative]:
-            raise VerificationError(f"snapshot checksum mismatch: data/{relative}")
-    return {"verified": True, "file_count": len(entries), "snapshot": str(snapshot)}
+def _verify_environment(password_env):
+    environment = {key: value for key, value in os.environ.items() if not DUPLICACY_PASSWORD_KEYS.match(key)}
+    if password_env is not None:
+        variable = password_env.removeprefix("env:")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", variable):
+            raise VerificationError("password environment name is invalid")
+        secret = os.environ.get(variable, "")
+        if not secret:
+            raise VerificationError(f"backup encryption environment variable is unset or empty: {variable}")
+        environment["DUPLICACY_PASSWORD"] = secret
+    return environment
+
+
+def verify_storage(storage, instance_id, *, binary=None, revision=None, chunks=False,
+                   password_env=None) -> dict:
+    if not isinstance(instance_id, str) or not instance_id:
+        raise VerificationError("snapshot instance ID is required")
+    if not isinstance(storage, str) or not storage:
+        raise VerificationError("backup storage is required")
+    if revision is not None and (type(revision) is not int or revision < 1):
+        raise VerificationError("revision must be a positive integer")
+    duplicacy = resolve_duplicacy_binary(explicit_binary=binary)
+    if not is_remote_target(storage):
+        storage_path = checked_path(storage, directory=False)
+        if not storage_path.is_dir():
+            raise VerificationError(f"backup storage is missing: {storage_path}")
+    environment = _verify_environment(password_env)
+    output = _run(duplicacy, ["info", str(storage)], cwd=Path.cwd(), environment=environment)
+    encrypted = "The storage is encrypted with a password" in output
+    if "The storage has not been initialized" in output:
+        raise VerificationError("storage is not initialized")
+    if encrypted:
+        if password_env is None:
+            raise VerificationError("encrypted storage requires password_env")
+        output = _run(duplicacy, ["info", "-e", str(storage)], cwd=Path.cwd(), environment=environment)
+        if "Compression level:" not in output:
+            raise VerificationError("encrypted storage password is invalid")
+    with tempfile.TemporaryDirectory(prefix="asp-duplicacy-verify-") as temporary:
+        temporary = Path(temporary)
+        arguments = ["init", "-repository", str(temporary)]
+        if encrypted:
+            arguments.append("-e")
+        arguments.extend((instance_id, str(storage)))
+        _run(duplicacy, arguments, cwd=temporary, environment=environment)
+        _run(duplicacy, ["set", "-no-save-password"], cwd=temporary, environment=environment)
+        check = ["check", "-id", instance_id]
+        if revision is not None:
+            check.extend(("-r", str(revision)))
+        if chunks:
+            check.append("-chunks")
+        output = _run(duplicacy, check, cwd=temporary, environment=environment)
+        match = re.search(r"([0-9]+) snapshots and ([0-9]+) revisions", output)
+        revisions = int(match.group(2)) if match else (1 if revision is not None else 0)
+        if revisions is None:
+            match = re.search(r"snapshot .* at revision ([0-9]+)", output)
+            revisions = int(match.group(1)) if match else 0
+        if revisions < 1:
+            raise VerificationError("storage has no matching revisions")
+    return {"verified": True, "storage": str(storage), "instance_id": instance_id,
+            "revisions": revisions, "revision": revision, "chunks_verified": bool(chunks)}

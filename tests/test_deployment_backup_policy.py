@@ -32,28 +32,33 @@ RETIRED = ("KEEP", "BACKUP_REQUIRE_ALL", "BACKUP_MIN_INTERVAL", "ASP_SKIP_BACKUP
 
 class PolicyTests(unittest.TestCase):
     def test_decoder_is_pure_immutable_and_preserves_target_order(self):
-        document = backup_document(targets=["missing local disk", "E:/Unavailable"])
+        document = backup_document(targets=["missing local disk", "E:/Unavailable", "sftp://backup.example.invalid/store"])
         with patch.object(Path, "resolve", side_effect=AssertionError("disk lookup")), \
                 patch.object(Path, "exists", side_effect=AssertionError("disk lookup")):
             decoded = policy.decode_backup_policy(document)
             self.assertEqual(document, policy.policy_document(decoded))
         document["targets"].append("later")
-        self.assertEqual(("missing local disk", "E:/Unavailable"), decoded.targets)
+        self.assertEqual(("missing local disk", "E:/Unavailable", "sftp://backup.example.invalid/store"),
+                         decoded.targets)
         with self.assertRaises(FrozenInstanceError):
-            decoded.keep = 1
+            decoded.retention = ()
         self.assertNotEqual(policy.policy_fingerprint(decoded, ("/a", "/b")),
                             policy.policy_fingerprint(decoded, ("/b", "/a")))
 
     def test_all_leaf_fields_and_native_types_are_required(self):
         good = backup_document()
-        cases = [None, [], {}, {**good, "extra": True}]
+        cases = [None, [], {}, {**good, "extra": True}, {**good, "keep": 5}]
         cases += [{key: value for key, value in good.items() if key != missing} for missing in good]
-        for keep in (True, 0, -1, 1.0, "5"):
-            cases.append({**good, "keep": keep})
-        for targets in ([], "backups", [""], [" "], [1], ["env:TARGET"], ["${TARGET}"], ["bad\npath"]):
+        for retention in (True, 0, [], ["5"], ["01:30"], ["-1:30"], ["0:-1"], ["1:7", "1:7"]):
+            cases.append({**good, "retention": retention})
+        for targets in ([], "backups", [""], [" "], [1], ["env:TARGET"], ["${TARGET}"], ["bad\npath"],
+                        ["file:///tmp/store"], ["sftp://user:secret@host/store"], ["sftp://host/store with space"]):
             cases.append({**good, "targets": targets})
+        for password in (None, "", "plaintext", "env:123BAD"):
+            cases.append({**good, "password": password})
         for value in (0, "false", None):
             cases.extend(({**good, "require_all": value},
+                          {**good, "zstd": value},
                           {**good, "cold_start": {"enabled": value, "min_interval_minutes": 0}}))
         for interval in (True, -1, 0.1, "60"):
             cases.append({**good, "cold_start": {"enabled": True, "min_interval_minutes": interval}})
@@ -62,6 +67,8 @@ class PolicyTests(unittest.TestCase):
         for document in cases:
             with self.subTest(document=document), self.assertRaises(VerificationError):
                 policy.decode_backup_policy(document)
+        with self.assertRaisesRegex(VerificationError, "retention|retired|migrat"):
+            policy.decode_backup_policy({**good, "keep": 5})
 
     def test_retired_environment_rejects_zero_but_empty_is_inert(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -72,13 +79,17 @@ class PolicyTests(unittest.TestCase):
                 with patch.dict(os.environ, {name: ""}):
                     policy.reject_backup_environment()
 
-    def test_only_cold_operation_uses_interval_and_switch_is_mandatory(self):
+    def test_only_cold_operation_uses_interval(self):
         decoded = policy.decode_backup_policy(backup_document(cold_start={"enabled": False, "min_interval_minutes": 999}))
-        for operation in ("manual", "switch"):
-            options = policy.snapshot_options(decoded, operation)
-            self.assertEqual(0, options["min_interval"])
-            self.assertEqual(operation == "switch", options["required"])
-        self.assertEqual(999, policy.snapshot_options(decoded, "cold")["min_interval"])
+        manual_options = policy.snapshot_options(decoded, "manual")
+        cold_options = policy.snapshot_options(decoded, "cold")
+        self.assertEqual({"retention", "require_all", "min_interval"}, set(manual_options))
+        self.assertEqual({"retention", "require_all", "min_interval"}, set(cold_options))
+        self.assertEqual(0, manual_options["min_interval"])
+        self.assertEqual(("0:180", "7:30", "1:7"), cold_options["retention"])
+        self.assertEqual(999, cold_options["min_interval"])
+        with self.assertRaises(VerificationError):
+            policy.snapshot_options(decoded, "switch")
 
 
 class DeploymentPolicyTests(unittest.TestCase):
@@ -101,7 +112,7 @@ class DeploymentPolicyTests(unittest.TestCase):
             write_json(self.root / "settings/instances.json", document)
             with self.assertRaisesRegex(VerificationError, "version|backup|migrat|catalog"):
                 contexts.load_deployment(self.root)
-        text = json.dumps(self.catalog).replace('"keep": 5', '"keep": 5, "keep": 5')
+        text = json.dumps(self.catalog).replace('"0:180"', '"0:180", "0:180"')
         (self.root / "settings/instances.json").write_text(text)
         with self.assertRaises(VerificationError):
             contexts.load_deployment(self.root)
@@ -128,19 +139,7 @@ class DeploymentPolicyTests(unittest.TestCase):
         for selected in deployment.instances.values():
             self.assertIs(deployment.backup_policy, selected.backup_policy)
             self.assertEqual(deployment.backup_bases, selected.backup_bases)
-            self.assertEqual((self.root / "backups" / selected.instance_id,), selected.backup_targets)
-
-    def test_captured_snapshot_permits_policy_only_drift_but_not_topology_reuse(self):
-        selected = self.select()
-        self.catalog["backup"]["targets"] = ["new-backups"]
-        self.catalog["backup"]["keep"] = 1
-        self.save()
-        self.assertEqual(selected.data_dir, contexts.validate_snapshot_layout(selected).data_dir)
-        self.catalog["control_dir"] = "backups/control"
-        self.save()
-        with self.assertRaisesRegex(VerificationError, "topology|protected"):
-            contexts.validate_snapshot_layout(selected)
-        self.assertFalse((self.root / "backups").exists())
+            self.assertEqual(deployment.backup_bases, selected.backup_targets)
 
     def test_manual_fresh_context_observes_consistent_settings_but_refuses_binding_drift(self):
         selected = self.select()
@@ -168,7 +167,7 @@ class DeploymentPolicyTests(unittest.TestCase):
             for path in (deployment_lease_path(context.control_dir), root_lease_path(context.data_dir)):
                 with self.assertRaises(LeaseBusy):
                     real_lease(path).acquire()
-            return SimpleNamespace(success=True, paths=(), failures=())
+            return SimpleNamespace(success=True, paths=(), failures=(), revision=None)
         with patch.object(gateway, "Lease", side_effect=reserve), patch.object(gateway, "perform_offline_backup", side_effect=copy):
             self.assertEqual(0, gateway.dispatch_backup(selected)["code"])
         self.assertEqual([deployment_lease_path(selected.control_dir), root_lease_path(selected.data_dir)], order)
@@ -212,9 +211,9 @@ class DeploymentPolicyTests(unittest.TestCase):
                 Lease(root_lease_path(selected.data_dir)) as root_lease:
             result = gateway.perform_offline_backup(selected, root_lease, deployment_lease)
         self.assertTrue(result.success, result.failures)
-        self.assertEqual({"data", "manifest.sha256", "COMPLETE"},
-                         {path.name for path in result.paths[0].iterdir()})
-        self.assertTrue((result.paths[0] / "data/plugins/Geyser-Spigot.jar").is_file())
+        self.assertEqual(1, len(result.paths))
+        self.assertTrue(result.paths[0].startswith(str(self.root / "backups/duplicacy")))
+        self.assertTrue(result.paths[0].endswith("#legacy@r1"))
 
     def test_undeclared_and_nested_raw_writers_refuse_before_new_lease(self):
         for root in (self.root / "undeclared", self.root / "server/plugins/nested"):

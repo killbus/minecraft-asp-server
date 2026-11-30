@@ -115,5 +115,5 @@ def run_instance(deployment, instance=None, world=None, *, executor=None) -> int
 
 def snapshot_kwargs(context):
     return {"min_interval": context.backup_policy.cold_min_interval_minutes,
-            "keep": context.backup_policy.keep,
+            "retention": context.backup_policy.retention,
             "require_all": context.backup_policy.require_all}

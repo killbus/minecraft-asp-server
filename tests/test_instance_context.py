@@ -71,7 +71,7 @@ def fixture_plan(selected):
 
 
 def backup_document(**changes):
-    return {"targets": ["backups"], "keep": 5, "require_all": False,
+    return {"targets": ["backups/duplicacy"], "retention": ["0:180", "7:30", "1:7"], "require_all": False,
             "cold_start": {"enabled": True, "min_interval_minutes": 60}, **changes}
 
 
@@ -148,7 +148,7 @@ class InstanceContextTests(unittest.TestCase):
         fixture(self.root)
         result = context.load_deployment(self.root).select(for_start=False)
         self.assertEqual("env:UNSET_INSTANCE_TEST_SECRET", result.settings_document["values"]["MANAGEMENT_SERVER_SECRET"])
-        self.assertEqual((self.root / "backups/legacy",), result.backup_targets)
+        self.assertEqual((str(self.root / "backups/duplicacy"),), result.backup_targets)
         self.assertEqual(self.root / ".tmp/startup/legacy/server.properties", result.generated_properties_path)
         with self.assertRaises(FrozenInstanceError):
             result.java = "changed"

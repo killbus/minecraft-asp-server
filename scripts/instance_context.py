@@ -15,7 +15,7 @@ from typing import Mapping
 import uuid
 
 from host_settings import read_host_settings, require_world
-from backup_policy import BackupPolicy, decode_backup_policy
+from backup_policy import BackupPolicy, decode_backup_policy, is_remote_target
 from verify_runtime import VerificationError, fingerprint, read_lock, require_text, unique_json_object
 
 
@@ -420,8 +420,7 @@ def load_deployment(root, catalog_path=None):
                                      *[context.config_dir for context in instances.values()]]))
     bases = _backup_bases(root, policy, protected)
     for name, context in instances.items():
-        namespaces = tuple(checked_path(base / name) for base in bases)
-        instances[name] = replace(context, backup_bases=bases, backup_targets=namespaces, protected_paths=protected)
+        instances[name] = replace(context, backup_bases=bases, backup_targets=bases, protected_paths=protected)
     return DeploymentContext(root, identity, catalog, default, control, entry, timeouts, freeze(instances), policy, bases)
 
 
@@ -453,15 +452,20 @@ def _validate_layout(root, catalog, control, instances):
 
 def _backup_bases(root, policy, protected):
     result = []
+    local_paths = []
     for raw in policy.targets:
+        if is_remote_target(raw):
+            result.append(raw)
+            continue
         path = _path(root, raw, "backup target")
         for source in protected:
             if overlaps(path, source):
                 raise VerificationError(f"backup target overlaps protected path: {path} / {source}")
-        if any(overlaps(path, other) for other in result):
+        if any(overlaps(path, other) for other in local_paths):
             raise VerificationError("backup targets must not duplicate or contain one another")
+        local_paths.append(path)
         result.append(path)
-    return tuple(result)
+    return tuple(str(path) for path in result)
 
 
 def validate_profile_runtime(context, lock):
@@ -527,20 +531,6 @@ def validate_policy_binding(previous, current):
     if any(getattr(previous, name) != getattr(current, name) for name in (
             "repository", "catalog_path", "deployment_id", "control_dir", "backup_policy", "backup_bases")):
         raise VerificationError("deployment ownership or backup policy changed; stop and restart the owner explicitly")
-
-
-def validate_snapshot_layout(context):
-    """Permit safe policy-only edits for an outgoing captured generation."""
-    fresh = load_deployment(context.repository, context.catalog_path)
-    current = fresh.instances.get(context.instance_id)
-    if current is None or any(getattr(context, name) != getattr(current, name) for name in (
-            "deployment_id", "control_dir", "data_dir", "catalog_instance", "entry", "timeouts", "protected_paths", "catalog_layout")):
-        raise VerificationError("catalog topology changed before captured snapshot")
-    for base in context.backup_bases:
-        checked_path(base)
-        if any(overlaps(base, path) for path in current.protected_paths):
-            raise VerificationError("captured backup base now overlaps a protected path")
-    return current
 
 
 def resolve_context(root, instance=None, world=None):

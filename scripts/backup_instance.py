@@ -21,7 +21,6 @@ def _fresh_manual_context(context):
     current = fresh.select(context.instance_id, for_start=False)
     if current.catalog_instance != context.catalog_instance or current.profile_sha256 != context.profile_sha256:
         raise VerificationError("instance declaration changed; restart the owner before manual backup")
-    from select_resource_pack import read_properties
     return current
 
 
@@ -43,7 +42,7 @@ def dispatch_backup(context):
         with Lease(root_lease_path(context.data_dir)) as root_lease:
             result = perform_offline_backup(context, root_lease, deployment_lease)
     return {"code": 0 if result.success else 1, "message": [str(path) for path in result.paths],
-            "failures": [failure.message for failure in result.failures]}
+            "failures": [failure.message for failure in result.failures], "revision": result.revision}
 
 
 def backup_selected(context, *, path_format="sh"):

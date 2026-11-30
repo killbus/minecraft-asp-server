@@ -31,7 +31,7 @@ class FakeDeployment:
         self.catalog_path = root / "settings/instances.json"
         self.deployment_id = "90364093-9ae5-4f52-99cd-acf656f347b4"
         self.backup_policy = decode_backup_policy(backup_document())
-        self.backup_bases = (root / "backups",)
+        self.backup_bases = (str(root / "backups/duplicacy"),)
         data = root / "a"
         data.mkdir()
         self.instances = {"a": SimpleNamespace(
