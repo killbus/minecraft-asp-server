@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 24
-- **Last Active**: 2026-11-29
+- **Total Sessions**: 25
+- **Last Active**: 2026-11-30
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~760 | Active |
+| `journal-1.md` | ~783 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 25 | 2026-11-30 | Replace resident Python lifecycle owner with direct JVM launcher | `60bcf10`, `9f6a384` | `main` |
 | 24 | 2026-11-29 | Remove admission from normal operation | `77b9a26`, `cc6b716` | `main` |
 | 23 | 2026-11-29 | Optional admission startup delivered | `0b7a5d5`, `43ab5ce` | `main` |
 | 22 | 2026-11-29 | Complete verified offline production migration | `d733fa4` | `main` |

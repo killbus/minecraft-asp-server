@@ -758,3 +758,26 @@ Removed live admission and manual report workflow. Layout6/recovery3 snapshots r
 ### Status
 
 [OK] **Completed**
+
+
+## Session 25: Replace resident Python lifecycle owner with direct JVM launcher
+<!-- trellis-session: v=2 fp=199bc619c80ea366 -->
+
+**Date**: 2026-11-30
+**Task**: Replace resident Python lifecycle owner with direct JVM launcher
+**Branch**: `main`
+
+### Summary
+
+Removed resident Python Owner, loopback IPC, instance_readiness.py, instance_inspect.py, and Windows JobObject process wrapper (-4216 net lines); switched to stateless serverctl preflight + OS Lease locks with Linux os.execv / Windows foreground console handoff and Python-free frpc.sh down tmux send-keys stop via Paseo design and review loops; synced backend specs.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `60bcf10` | refactor: replace resident lifecycle owner with direct JVM launcher |
+| `9f6a384` | docs: sync backend lifecycle and scene teardown specs |
+
+### Status
+
+[OK] **Completed**
