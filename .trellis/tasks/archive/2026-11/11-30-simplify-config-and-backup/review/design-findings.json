@@ -1,0 +1,24 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 1,
+  "criteria": {
+    "D1": "met",
+    "D2": "met",
+    "D3": "met",
+    "D4": "met",
+    "D5": "met",
+    "D6": "met",
+    "D7": "met",
+    "D8": "met"
+  },
+  "blocking_findings": [],
+  "assumptions_for_human_review": [
+    "[ASSUMPTION] design.md §5.1: python_environment.py keeps `--mode` (runtime|control) as a harmless compatibility alias to avoid touching start.sh/start.cmd/backup.sh/backup.cmd/serve-packs.*/frpc.* call sites; all PyYAML pin and import-yaml logic is removed.",
+    "[ASSUMPTION] design.md §5.3: declared_context checks declared-instance ancestry (a root strictly inside any declared instance data_dir is refused) as the identity.json-free replacement for `_refuse_registered_ancestor`.",
+    "[ASSUMPTION] design.md §5.4: EXCLUDED_TOP_LEVEL = (.instance-control, .tmp) excludes the active OS lock file and scratch metadata from snapshot data/ while preserving worlds, plugins, configs and runtime files.",
+    "Untagged decision: design.md §5.1 does not state check() behavior for python_environment.py when ASP_PYTHON is empty in PATH-fallback mode. Baseline scripts/python_environment.py:25 still unconditionally calls validate_path(os.environ.get('ASP_PYTHON', '')) in both modes, so implementing §5.1 step 4 (system PATH fallback) requires relaxing that check for empty overrides. AC3 is the mechanical arbiter (PATH fallback succeeds; empty/invalid explicit ASP_PYTHON exits 2), so this is an implement-stage mismatch risk rather than a review-stage gap.",
+    "Untagged decision: design.md §5.4 gives no explicit error/exit contract for partial primary-target failure of create_snapshot; the documented success semantics (primary + require_all) plus baseline dispatch_backup (code 0 when result.success else 1) and AC3/AC5 are sufficient to derive it, so it is left implicit."
+  ],
+  "escalation_reason": ""
+}

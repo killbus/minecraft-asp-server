@@ -1,0 +1,47 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 2,
+  "system_context": {
+    "production_entries": [
+      "scripts/start.sh:33-38 sources scripts/python-env.sh then execs scripts/serverctl.py run",
+      "scripts/backup.sh:5-7 sources scripts/python-env.sh then execs scripts/backup_instance.py",
+      "scripts/serverctl.py:24-60 main dispatches run to instance_lifecycle.run_instance (line 56), backup to backup_instance.dispatch_backup (line 60), and run --check to preflight (line 45)",
+      "scripts/verify_backup.py:12-30 main delegates to instance_backup.verify_snapshot",
+      "scripts/check_scene.py:41-49 scene preflight calls instance_lifecycle.preflight"
+    ],
+    "upstream_callers": [
+      "scripts/start.cmd:42-48 calls python-env.cmd then serverctl.py run",
+      "scripts/backup.cmd:6-10 calls python-env.cmd then backup_instance.py",
+      "scripts/backup_instance.py:57-71 main selects a declared context then calls backup_selected -> dispatch_backup"
+    ],
+    "downstream_dependencies": [
+      "scripts/instance_backup.py:14-16 imports only backup_policy, safe_paths and verify_runtime plus stdlib",
+      "scripts/instance_backup.py:186-218 create_snapshot -> :124-172 _copy_snapshot -> :55-64 _check_special (file-only st_nlink at :62, directory branch at :58-61)",
+      "scripts/instance_backup.py:221-264 verify_snapshot -> :248-253 os.walk plus _check_special",
+      "scripts/backup_instance.py:40-46 dispatch_backup -> :28-37 perform_offline_backup -> :18-25 _fresh_manual_context -> instance_backup.create_snapshot",
+      "scripts/instance_lifecycle.py:85-113 run_instance -> :50-70 preflight, :98-104 cold create_snapshot with VerificationError in the warning tuple, :111-113 executor/_exec_or_run",
+      "scripts/instance_guard.py:12-24 declared_context and :27-40 offline_writer -> instance_process.Lease(root_lease_path)",
+      "scripts/instance_context.py:271-291 select(for_start=False) returns without reading server.properties",
+      "scripts/safe_paths.py:13-35 checked_path rejects links/junctions; :38-48 validate_tree applies st_nlink only to files"
+    ],
+    "module_and_spec_responsibility": "design.md §2 keeps instance_backup to thin snapshot creation, target preflight and read-only verification; backup_instance to a lease-bound manual dispatcher delegating directly to create_snapshot; instance_lifecycle to stateless preflight plus direct JVM handoff with warn-and-continue cold backup; instance_guard to declared-root resolution and root-lease exclusion. design.md §3 limits instance_backup to backup_policy, safe_paths, verify_runtime and stdlib and forbids reverse imports."
+  },
+  "spec_conformance_summary": "All four round-1 violations are fixed in place: directory checks no longer apply the POSIX-invalid st_nlink rule, staging VerificationError is recorded per target inside SnapshotResult, the cold-start branch includes VerificationError in its warn-and-continue tuple, and manual backup no longer re-derives world from server.properties. instance_backup still imports only the three allowed modules, and the fixes add no new cross-layer, reverse or duplicated dependency.",
+  "test_assertion_review": "The rewritten tests now codify the design: tests/test_instance_backup.py:138-150 asserts a symlinked source yields SnapshotResult.success=False with one SnapshotFailure for the base rather than an escaping exception (design.md §5.4 step 5), tests/test_instance_lifecycle.py:98-119 asserts a VerificationError cold-start failure prints WARN and still reaches the executor (design.md §5.5 step 5), and tests/test_deployment_backup_policy.py:204-216 deletes server.properties and still asserts the thin data/manifest/COMPLETE snapshot (design.md §5.4). Removed adopt/provenance/tooling assertions match the approved removals in design.md §8. Two observations, not architectural violations: the symlink test is skipped on Windows (the only platform exercised here), and on POSIX its message assertion ('snapshot source must be a regular file') would not match the earlier checked_path refusal ('backup paths must not contain links or junctions' in safe_paths.py:32) while its assertFalse(namespace.exists()) conflicts with _copy_snapshot creating <base>/<instance_id> before staging (instance_backup.py:125-128). The design permits retaining the namespace, so this over-assertion does not codify a violating design.",
+  "blocking_findings": [],
+  "resolved_previous": [
+    "F1 resolved: scripts/instance_backup.py:55-64 applies S_ISREG plus st_nlink==1 only to regular files; directories are validated by checked_path plus S_ISDIR (:58-61), matching safe_paths.validate_tree.",
+    "F2 resolved: scripts/instance_backup.py:214-217 now catches VerificationError alongside OSError and ValueError, records SnapshotFailure(target, message), preserves primary-stop/mirror handling, and tests/test_instance_backup.py:147-150 asserts that contract.",
+    "F3 resolved: scripts/instance_lifecycle.py:98-104 includes VerificationError in the cold-start warning path and reaches the executor handoff at :111-113; tests/test_instance_lifecycle.py:98-119 covers it.",
+    "F4 resolved: scripts/backup_instance.py:18-25 no longer reads server.properties and returns the for_start=False selection directly to create_snapshot (:35-37); tests/test_deployment_backup_policy.py:204-216 verifies backup with server.properties absent."
+  ],
+  "withdrawn": [],
+  "follow_ups": [],
+  "discarded_count": {
+    "unreachable": 0,
+    "out_of_scope": 0,
+    "no_clause": 0
+  },
+  "escalation_reason": ""
+}

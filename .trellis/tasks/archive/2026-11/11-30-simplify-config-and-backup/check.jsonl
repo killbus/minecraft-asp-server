@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Verify no-adopt direct lifecycle and CLI surface"}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Verify thin offline backup, verify_backup, and LeaseBusy exclusion"}
+{"file": ".trellis/spec/backend/python-entry-environment.md", "reason": "Verify zero-PyYAML stdlib Python selection and PATH fallback"}

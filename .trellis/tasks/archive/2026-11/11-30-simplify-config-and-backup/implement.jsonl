@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Post-Child 1 lifecycle contract and intentional deviations in design.md §6"}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Existing backup policy contract and thin native replacement in design.md §5.4"}
+{"file": ".trellis/spec/backend/python-entry-environment.md", "reason": "Python wrapper selection contract and PATH fallback in design.md §5.1"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Template apply contract without paper_profile semantic assertions"}

@@ -1,0 +1,59 @@
+{
+  "round": 2,
+  "scope_summary": "Implemented only F1-F4: directory link checks no longer use POSIX st_nlink, snapshot staging VerificationError is recorded per target, cold-start backup failures warn and continue JVM launch, and manual offline backup no longer reads server.properties. Non-goals from design.md remain untouched; no refactoring or unrelated fixes were made.",
+  "changes": [
+    {
+      "file": "scripts/instance_backup.py",
+      "intent": "Apply the unaliased/hardlink rule only to regular files and reduce staging VerificationError to a per-target SnapshotFailure.",
+      "spec_clause": "design.md §5.4"
+    },
+    {
+      "file": "scripts/instance_lifecycle.py",
+      "intent": "Include VerificationError in the cold-start backup warning path and continue to the JVM handoff.",
+      "spec_clause": "design.md §5.5"
+    },
+    {
+      "file": "scripts/backup_instance.py",
+      "intent": "Remove the extra server.properties read and pass the for_start=False context directly to create_snapshot.",
+      "spec_clause": "design.md §5.4"
+    },
+    {
+      "file": "tests/test_instance_backup.py",
+      "intent": "Align the unsafe source test with the per-target SnapshotResult contract.",
+      "spec_clause": "design.md §5.4"
+    },
+    {
+      "file": "tests/test_instance_lifecycle.py",
+      "intent": "Cover cold-start VerificationError degradation with a warning and continued executor handoff.",
+      "spec_clause": "design.md §5.5"
+    },
+    {
+      "file": "tests/test_deployment_backup_policy.py",
+      "intent": "Cover manual offline backup when server.properties is absent.",
+      "spec_clause": "design.md §5.4"
+    }
+  ],
+  "test_notes": "Ran tests.test_instance_backup, tests.test_deployment_backup_policy, and tests.test_instance_lifecycle with the system standard-library Python (yaml unavailable): 24 tests completed with exit code 0; the POSIX execv test and Windows-unavailable symlink test were skipped. This validates the exercised behavior only and is not evidence of architectural compliance.",
+  "finding_responses": [
+    {
+      "id": "F1",
+      "response": "ACCEPTED",
+      "action_or_evidence": "scripts/instance_backup.py now requires only S_ISDIR for directories and performs the st_nlink != 1 check solely for regular files, matching safe_paths.validate_tree semantics."
+    },
+    {
+      "id": "F2",
+      "response": "ACCEPTED",
+      "action_or_evidence": "create_snapshot now catches VerificationError alongside OSError and ValueError, records SnapshotFailure(target, str(error)), preserves primary-stop and mirror handling, and the source-refusal test asserts that contract."
+    },
+    {
+      "id": "F3",
+      "response": "ACCEPTED",
+      "action_or_evidence": "run_instance cold-start now includes VerificationError in the warning-path exception tuple; the new lifecycle test verifies a WARN and executor invocation despite create_snapshot raising that error."
+    },
+    {
+      "id": "F4",
+      "response": "ACCEPTED",
+      "action_or_evidence": "_fresh_manual_context removes the server.properties read and its select_resource_pack dependency, returns the for_start=False context unchanged, and the deployment backup test creates a successful snapshot after deleting server.properties."
+    }
+  ]
+}
