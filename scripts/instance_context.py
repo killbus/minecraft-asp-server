@@ -374,22 +374,6 @@ def _control_fields(root, document):
     return identity, control, Timeouts(**timeout_values)
 
 
-@dataclass(frozen=True)
-class ControlReference:
-    repository: Path
-    catalog_path: Path
-    deployment_id: str
-    control_dir: Path
-    timeouts: Timeouts
-
-
-def load_control_reference(root, catalog_path=None):
-    """Only control coordinates: damaged policy/settings must not prevent stop."""
-    root, catalog, document = _catalog_document(root, catalog_path)
-    identity, control, timeouts = _control_fields(root, document)
-    return ControlReference(root, catalog, identity, control, timeouts)
-
-
 def load_deployment(root, catalog_path=None):
     root, catalog, document = _catalog_document(root, catalog_path)
     _object(document, ("schema_version", "deployment_id", "default_instance", "control_dir", "entry", "instances", "backup"),

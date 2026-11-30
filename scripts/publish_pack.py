@@ -13,7 +13,7 @@ import uuid
 
 from instance_context import load_deployment
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, deployment_lease_path,
-                              root_lease_path, ensure_previous_exited)
+                              root_lease_path)
 from instance_private import protect
 from resource_pack_assets import (asset_name, open_regular, stream_hash, validate_store,
                                   _check_case, _signature)
@@ -60,22 +60,14 @@ def _publish_no_replace(source, target):
 
 
 def publish(repository, source, name=None):
-    from backup_instance import _live_owner
-    from instance_inspect import assert_no_foreign_game
-
     if name is not None:
         asset_name(name)
     source = Path(source).absolute()
     deployment = load_deployment(repository)
     with ExitStack() as guards:
         guards.enter_context(Lease(deployment_lease_path(deployment.control_dir)))
-        if _live_owner(deployment):
-            raise ProcessSafetyError("stop the deployment owner before publishing packs")
-        ensure_previous_exited(deployment.control_dir / "launch.json")
         for context in sorted(deployment.instances.values(), key=lambda item: str(item.data_dir)):
             guards.enter_context(Lease(root_lease_path(context.data_dir)))
-            ensure_previous_exited(context.data_dir / ".instance-control/launch.json")
-        assert_no_foreign_game()
         if load_deployment(repository) != deployment:
             raise VerificationError("deployment changed before pack publication")
         root = validate_store(repository, require_exists=False)
@@ -138,8 +130,8 @@ def main(argv=None):
         result = publish(REPOSITORY, args.source, args.name)
         print(json.dumps(result, sort_keys=True))
         return 0
-    except LeaseBusy:
-        print("ERROR: deployment is busy; stop its owner before pack publication", file=sys.stderr)
+    except LeaseBusy as error:
+        print(f"ERROR: {error}; stop the running server before pack publication", file=sys.stderr)
         return 3
     except (VerificationError, ProcessSafetyError, OSError, ValueError):
         print("ERROR: pack publication refused; check offline ownership, immutable name and safe source bytes", file=sys.stderr)

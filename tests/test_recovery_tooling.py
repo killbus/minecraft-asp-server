@@ -127,22 +127,17 @@ class ToolingRecoveryTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(VerificationError):
                 tooling.validate_tooling({**document, **mutation})
 
-    def test_owner_fresh_prepare_and_stopped_manual_reject_source_drift(self):
-        # Build real context but stop before any lifecycle/native runtime effects.
-        self.root = self.enterContext(scratch.directory("recovery-owner-tooling-"))
+    def test_stopped_manual_rejects_source_drift(self):
+        # Build real context but stop before any runtime effects.
+        self.root = self.enterContext(scratch.directory("recovery-manual-tooling-"))
         fixture(self.root)
         deployment = instance_context.load_deployment(self.root)
-        owner = instance_lifecycle.Owner(deployment)
-        captured = owner.tooling
-        (self.root / "scripts/serverctl.py").write_bytes(b"# changed after owner initialization")
-        with self.assertRaisesRegex(VerificationError, "tooling changed"):
-            owner.services.prepare(deployment, "legacy", None)
+        captured = tooling.capture_tooling(self.root)
         selected = deployment.select(for_start=False)
+        (self.root / "scripts/serverctl.py").write_bytes(b"# changed after tooling capture")
         with Lease(deployment_lease_path(selected.control_dir)) as deploy_lease, Lease(root_lease_path(selected.data_dir)) as root_lease:
             with self.assertRaisesRegex(VerificationError, "tooling changed"):
                 backup_instance.perform_offline_backup(selected, root_lease, deploy_lease, tooling=captured)
-        self.assertEqual(0, owner.execute("status")["code"])
-        owner.close()
 
 
 if __name__ == "__main__":

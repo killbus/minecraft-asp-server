@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Foreground Paper lifecycle owner. Save/runtime/backup validation is centralized
-# in serverctl; the owner preserves the child exit status and serialized console.
+# Direct Paper handoff. Save/runtime/backup validation is centralized in
+# serverctl; the JVM then owns the foreground TTY and final exit status.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"

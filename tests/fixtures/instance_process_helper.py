@@ -1,4 +1,4 @@
-"""Disposable process used only by ownership tests; never launches Java."""
+"""Disposable process used only by lease-handoff tests; never launches Java."""
 
 import json
 import os
@@ -21,7 +21,6 @@ def child(root, lifetime=30):
             if value == "stop":
                 stopped.set()
                 return
-        # EOF simulates a game that remains alive after its owner disappears.
 
     threading.Thread(target=read_console, daemon=True).start()
     deadline = time.monotonic() + lifetime
@@ -30,71 +29,33 @@ def child(root, lifetime=30):
             break
 
 
-def owner(root, stage):
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-    import instance_process as process
-
-    root = Path(root)
-    # This observer is fixture-only. It records the actual OS identity even in
-    # the intentionally unpublished-identity fault window.
-    if os.name == "nt":
-        import instance_process_windows as windows
-
-        original = windows.SuspendedProcess.create
-
-        def observed_create(self, *args):
-            original(self, *args)
-            process.atomic_json(root / "observed-child.json", process.process_identity(self.pid))
-
-        windows.SuspendedProcess.create = observed_create
-    else:
-        original = process.subprocess.Popen
-
-        def observed_create(*args, **kwargs):
-            result = original(*args, **kwargs)
-            process.atomic_json(root / "observed-child.json", process.process_identity(result.pid))
-            return result
-
-        process.subprocess.Popen = observed_create
-
-    def checkpoint(current):
-        if current == stage:
-            (root / "boundary").write_text(current)
-            while not (root / "release-boundary").exists():
-                time.sleep(0.02)
-
-    with process.Lease(process.deployment_lease_path(root / "control")) as deployment:
-        with process.Lease(process.root_lease_path(root / "data")) as instance:
-            owned = process.launch(
-                [sys._base_executable, "-B", str(Path(__file__).resolve()), "child", str(root)],
-                root, [deployment, instance], root / "control" / "launch.json", checkpoint,
-            )
-            (root / "owner-ready").write_text("ready")
-            owned.wait(35)
-            owned.close()
-
-
-def lifecycle_owner(root):
+def lease_holder(root, lifetime):
     repository = Path(__file__).resolve().parents[2]
     sys.path.insert(0, str(repository))
     sys.path.insert(0, str(repository / "scripts"))
-    from tests.test_instance_lifecycle import FakeDeployment, HelperServices
-    from instance_lifecycle import Owner
-    import serverctl
+    from instance_process import Lease, deployment_lease_path, root_lease_path
 
-    deployment = FakeDeployment(Path(root))
-    services = HelperServices()
-    serverctl.Owner = lambda declared, foreground=False, owner_generation=None: Owner(
-        declared, services, foreground, owner_generation=owner_generation)
-    raise SystemExit(serverctl.run_owner(deployment, "a", foreground=True))
+    root = Path(root)
+    with Lease(deployment_lease_path(root / "control")) as deployment:
+        with Lease(root_lease_path(root / "data")) as instance:
+            deployment.set_inheritable()
+            instance.set_inheritable()
+            (root / "ready").write_text("ready")
+            command = [sys._base_executable, "-B", str(Path(__file__).resolve()),
+                       "child", str(root), lifetime]
+            if os.name == "nt":
+                from subprocess import run
+                code = run(command, cwd=root).returncode
+            else:
+                os.chdir(root)
+                os.execv(command[0], command)
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":
     if sys.argv[1] == "child":
         child(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 30)
-    elif sys.argv[1] == "owner":
-        owner(sys.argv[2], sys.argv[3])
-    elif sys.argv[1] == "lifecycle":
-        lifecycle_owner(sys.argv[2])
+    elif sys.argv[1] == "holder":
+        lease_holder(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "30")
     else:
         raise SystemExit("unknown fixture mode")

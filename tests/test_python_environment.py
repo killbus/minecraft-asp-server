@@ -1,19 +1,16 @@
-"""Real entry selection and detached identity/deadline boundaries."""
+"""Real entry selection boundaries."""
 
 import json
 import os
 from pathlib import Path
 import shutil
-import socket
 import subprocess
 import sys
-import threading
 import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 import venv
-import uuid
 
 from tests import scratch
 from tests.test_instance_entrypoints import SHELL
@@ -21,7 +18,6 @@ from tests.test_instance_entrypoints import SHELL
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import instance_lifecycle
-from instance_process import process_identity
 import python_environment
 import serverctl
 
@@ -152,110 +148,6 @@ class EnvironmentSelectionTests(unittest.TestCase):
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn("pin", result.stderr)
         self.assertFalse(self.probe.exists())
-
-
-class BackgroundIdentityTests(unittest.TestCase):
-    def setUp(self):
-        self.root = self.enterContext(scratch.directory("background-identity-"))
-        self.deployment = SimpleNamespace(control_dir=self.root, deployment_id="deployment",
-                                          timeouts=SimpleNamespace(ready=1, stop=3600, announce=3600),
-                                          select=Mock(return_value=object()))
-        self.identity = process_identity(os.getpid())
-        self.generation = "90364093-9ae5-4f52-99cd-acf656f347b4"
-        self.state = {"owner": self.identity, "owner_generation": self.generation,
-                      "deployment_id": "deployment", "phase": "RUNNING"}
-
-    def background(self, state=None, response=None):
-        with patch.object(serverctl, "preflight"), patch.object(serverctl, "ensure_previous_exited"), \
-                patch.object(serverctl, "private_directory"), patch.object(serverctl.uuid, "uuid4", return_value=self.generation), \
-                patch.object(serverctl.subprocess, "Popen") as spawn, \
-                patch.object(serverctl, "read_json", return_value=state or self.state), \
-                patch.object(serverctl, "request", return_value=response or {"code": 0, "status": self.state}) as request, \
-                patch.object(serverctl.time, "monotonic", side_effect=[0, 0, 62, 62]):
-            spawn.return_value.poll.return_value = 0
-            spawn.return_value.returncode = 0
-            result = serverctl.background_start(self.deployment, None, None)
-        return result, spawn, request
-
-    def test_matching_actual_owner_is_checked_before_exited_launcher(self):
-        result, spawn, request = self.background()
-        self.assertEqual(0, result["code"])
-        argv = spawn.call_args.args[0]
-        self.assertEqual(sys.executable, argv[0])
-        self.assertEqual(self.generation, argv[argv.index("--owner-generation") + 1])
-        self.assertEqual(61, request.call_args.kwargs["deadline"])
-
-    def test_stale_generation_never_authenticates_or_becomes_ready(self):
-        result, _, request = self.background(state=dict(self.state, owner_generation="stale"))
-        self.assertEqual(1, result["code"])
-        request.assert_not_called()
-
-    def test_missing_ipc_never_accepts_published_running_state(self):
-        with patch.object(serverctl, "preflight"), patch.object(serverctl, "ensure_previous_exited"), \
-                patch.object(serverctl, "private_directory"), patch.object(serverctl.uuid, "uuid4", return_value=self.generation), \
-                patch.object(serverctl.subprocess, "Popen"), \
-                patch.object(serverctl, "read_json", return_value=self.state), \
-                patch.object(serverctl, "request", side_effect=FileNotFoundError("missing IPC")), \
-                patch.object(serverctl.time, "monotonic", side_effect=[0, 0, 62, 62]):
-            result = serverctl.background_start(self.deployment, None, None)
-        self.assertEqual(1, result["code"])
-        self.assertIn("expired", result["message"])
-
-    def test_authenticated_status_must_match_parent_generation(self):
-        response = {"code": 0, "status": dict(self.state, owner_generation="different")}
-        result, _, _ = self.background(response=response)
-        self.assertEqual(1, result["code"])
-
-    def test_authenticated_failure_is_returned_with_actual_owner_status(self):
-        failed = dict(self.state, phase="FAILED", last_failure="fixture readiness failure")
-        result, _, _ = self.background(response={"code": 0, "status": failed})
-        self.assertEqual(1, result["code"])
-        self.assertEqual("fixture readiness failure", result["message"])
-        self.assertEqual(self.identity, result["status"]["owner"])
-
-    def test_exited_redirector_waits_for_later_first_actual_owner_publication(self):
-        with patch.object(serverctl, "preflight"), patch.object(serverctl, "ensure_previous_exited"), \
-                patch.object(serverctl, "private_directory"), patch.object(serverctl.uuid, "uuid4", return_value=self.generation), \
-                patch.object(serverctl.subprocess, "Popen") as spawn, \
-                patch.object(serverctl, "read_json", side_effect=[FileNotFoundError(), self.state]), \
-                patch.object(serverctl, "request", return_value={"code": 0, "status": self.state}), \
-                patch.object(serverctl.time, "sleep"), \
-                patch.object(serverctl.time, "monotonic", side_effect=[0, 0, 0.01, 0.02]):
-            spawn.return_value.poll.return_value = 0
-            result = serverctl.background_start(self.deployment, None, None)
-        self.assertEqual(0, result["code"])
-
-    def test_status_deadline_bounds_a_dripping_peer(self):
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        self.addCleanup(listener.close)
-        port = listener.getsockname()[1]
-        (self.root / "state.json").write_text(json.dumps(self.state))
-        (self.root / "ipc.json").write_text(json.dumps({"schema_version": 1, "port": port,
-            "token": "private", "owner": self.identity, "owner_generation": self.generation}))
-        done = threading.Event()
-
-        def peer():
-            with listener.accept()[0] as connection:
-                connection.recv(8192)
-                while not done.wait(0.02):
-                    try:
-                        connection.sendall(b" ")
-                    except OSError:
-                        break
-
-        worker = threading.Thread(target=peer)
-        worker.start()
-        start = time.monotonic()
-        try:
-            with self.assertRaises(TimeoutError):
-                instance_lifecycle.request(self.deployment, "status", deadline=start + 0.2)
-            self.assertLess(time.monotonic() - start, 1)
-        finally:
-            done.set()
-            worker.join(2)
-        self.assertFalse(worker.is_alive())
 
 
 @unittest.skipUnless(os.name != "nt" and shutil.which("tmux"), "real POSIX tmux required")

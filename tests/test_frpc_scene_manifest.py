@@ -52,12 +52,26 @@ case "$1" in
                 *"$TMUX_STUB_DEAD_WINDOW"*) printf '1\\n'; exit 0 ;;
             esac
         fi
+        if [ -z "${TMUX_STUB_HAS_SESSION:-}" ]; then
+            printf '0\\n'
+            exit 0
+        fi
         case "$*" in
             *":server"*)
                 if [ "${TMUX_STUB_NO_SERVER:-0}" = 1 ]; then exit 1; fi
+                if [ "${TMUX_STUB_SERVER_PANE_DEAD:-0}" = 1 ]; then
+                    printf '1\\n'
+                elif [ -n "${TMUX_STUB_SERVER_PANE_EXIT_DELAY:-}" ] && grep -q "send-keys" "$TMUX_STUB_LOG"; then
+                    sleep "$TMUX_STUB_SERVER_PANE_EXIT_DELAY"
+                    printf '1\n'
+                elif [ "${TMUX_STUB_SERVER_PANE_EXIT:-0}" = 1 ] && grep -q "send-keys" "$TMUX_STUB_LOG"; then
+                    printf '1\\n'
+                else
+                    printf '0\\n'
+                fi
+                exit 0
                 ;;
         esac
-        printf '0\\n'
         ;;
     new-session | new-window) printf 'w%d\\n' "$(wc -l < "$TMUX_STUB_LOG")" ;;
 esac
@@ -450,6 +464,7 @@ class SceneManifestTests(unittest.TestCase):
             "down",
             env={
                 "TMUX_STUB_HAS_SESSION": "1",
+                "TMUX_STUB_SERVER_PANE_EXIT": "1",
                 "TMUX_STUB_NO_SERVER": "1",
                 "FRPC_SESSION": "asp-frpc-udp",
                 "ASP_PYTHON": "/unavailable/python",
@@ -461,6 +476,74 @@ class SceneManifestTests(unittest.TestCase):
         self.assertTrue(any(call[:1] == ["kill-session"] for call in self.calls()), self.calls())
         # Nothing was sent to a window that does not exist.
         self.assertFalse(any(call[:1] == ["send-keys"] for call in self.calls()), self.calls())
+
+    def test_down_sends_native_stop_then_kills_live_server_pane(self):
+        result = self.run_verb(
+            "down",
+            env={
+                "TMUX_STUB_HAS_SESSION": "1",
+                "TMUX_STUB_SERVER_PANE_EXIT": "1",
+                "FRPC_SESSION": "asp-frpc-udp",
+                "FRPC_STOP_TIMEOUT": "0",
+                "ASP_PYTHON": "/unavailable/python",
+            },
+        )
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        send = self.first_call("send-keys")
+        self.assertIn("stop", send)
+        self.assertIn("Enter", send)
+        self.assertTrue(any(call[:1] == ["kill-session"] for call in self.calls()), self.calls())
+
+    def test_down_skips_send_keys_for_already_dead_server_pane(self):
+        result = self.run_verb(
+            "down",
+            env={
+                "TMUX_STUB_HAS_SESSION": "1",
+                "TMUX_STUB_SERVER_PANE_DEAD": "1",
+                "FRPC_SESSION": "asp-frpc-udp",
+                "ASP_PYTHON": "/unavailable/python",
+            },
+        )
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertFalse(any(call[:1] == ["send-keys"] for call in self.calls()), self.calls())
+        self.assertTrue(any(call[:1] == ["kill-session"] for call in self.calls()), self.calls())
+
+    def test_down_times_out_after_bounded_polling_without_force_kill(self):
+        result = self.run_verb(
+            "down",
+            env={
+                "TMUX_STUB_HAS_SESSION": "1",
+                "FRPC_SESSION": "asp-frpc-udp",
+                "FRPC_STOP_TIMEOUT": "5",
+                "ASP_PYTHON": "/unavailable/python",
+            },
+        )
+
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("WARNING: server did not exit within 5s", result.stderr)
+        self.assertIn("stop", self.first_call("send-keys"))
+        self.assertIn("Enter", self.first_call("send-keys"))
+        self.assertFalse(any(call[:1] == ["kill-session"] for call in self.calls()), self.calls())
+
+    def test_down_polls_until_delayed_pane_exit_then_kills_session(self):
+        result = self.run_verb(
+            "down",
+            env={
+                "TMUX_STUB_HAS_SESSION": "1",
+                "TMUX_STUB_SERVER_PANE_EXIT_DELAY": "3",
+                "FRPC_SESSION": "asp-frpc-udp",
+                "FRPC_STOP_TIMEOUT": "5",
+                "ASP_PYTHON": "/unavailable/python",
+            },
+        )
+
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        send = self.first_call("send-keys")
+        self.assertIn("stop", send)
+        self.assertIn("Enter", send)
+        self.assertTrue(any(call[:1] == ["kill-session"] for call in self.calls()), self.calls())
 
     # -- validation -------------------------------------------------------
 

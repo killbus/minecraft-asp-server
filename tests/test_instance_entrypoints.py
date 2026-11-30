@@ -101,7 +101,17 @@ printf '%s\\n' "$*" >> "$TMUX_LOG"
 case "$1" in
   has-session) exit 0 ;;
   show-options) printf '0\\n' ;;
-  list-panes) printf '%s\\n' "${PANE_DEAD:-1}" ;;
+  list-panes)
+    case "$*" in
+      *"fixture:server"*) ;;
+      *) printf '0\\n'; exit 0 ;;
+    esac
+    if [ "${PANE_DEAD:-1}" = 1 ] || { [ "${PANE_EXIT:-0}" = 1 ] && grep -q "send-keys" "$TMUX_LOG"; }; then
+      printf '1\\n'
+    else
+      printf '0\\n'
+    fi
+    ;;
 esac
 ''', encoding="utf-8", newline="\n")
         tmux.chmod(0o755)
@@ -126,17 +136,32 @@ esac
         self.assertIn("trials", records[1])
 
     @unittest.skipIf(SHELL is None, "POSIX shell unavailable")
-    def test_scene_down_requires_authenticated_stop_and_owner_exit(self):
+    def test_scene_down_sends_native_stop_and_waits_without_python(self):
         scenes, _ = self.scene_fixture()
-        for stop_code, pane_dead, expected in (("2", "1", 1), ("0", "0", 1), ("0", "1", 0)):
-            self.environment.update(CONTROL_EXIT=stop_code, PANE_DEAD=pane_dead)
-            self.tmux_log.write_text("", encoding="utf-8")
-            result = subprocess.run([SHELL, (scenes / "frpc.sh").as_posix(), "down"],
-                                    env=self.environment, capture_output=True, text=True, timeout=30)
-            self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
-            calls = self.tmux_log.read_text()
-            self.assertNotIn("send-keys", calls)
-            self.assertEqual(expected == 0, "kill-session" in calls)
+        for pane_dead, expected in (("0", 0), ("1", 0)):
+            with self.subTest(pane_dead=pane_dead):
+                self.environment.update(PANE_DEAD=pane_dead, PANE_EXIT="1")
+                if pane_dead == "1":
+                    self.environment.update(PANE_EXIT="0")
+                self.tmux_log.write_text("", encoding="utf-8")
+                result = subprocess.run([SHELL, (scenes / "frpc.sh").as_posix(), "down"],
+                                        env=self.environment, capture_output=True, text=True, timeout=30)
+                self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
+                calls = self.tmux_log.read_text()
+                self.assertEqual(pane_dead == "0", "send-keys" in calls)
+                self.assertEqual(pane_dead == "0", "stop" in calls)
+                self.assertIn("kill-session", calls)
+
+    @unittest.skipIf(SHELL is None, "POSIX shell unavailable")
+    def test_scene_down_timeout_leaves_session_without_force_kill(self):
+        scenes, _ = self.scene_fixture()
+        self.environment.update(PANE_DEAD="0", TMUX_NO_EXIT="1")
+        self.tmux_log.write_text("", encoding="utf-8")
+        result = subprocess.run([SHELL, (scenes / "frpc.sh").as_posix(), "down"],
+                                env=self.environment, capture_output=True, text=True, timeout=30)
+        self.assertEqual(1, result.returncode, result.stdout + result.stderr)
+        self.assertIn("send-keys", self.tmux_log.read_text())
+        self.assertNotIn("kill-session", self.tmux_log.read_text())
 
 
 class EntryContractTests(unittest.TestCase):
@@ -155,7 +180,7 @@ class EntryContractTests(unittest.TestCase):
             with self.subTest(arguments=arguments), self.assertRaises(VerificationError):
                 check_scene.validate_entry(self.context, *arguments)
 
-    def test_stop_and_status_ignore_retired_settings_and_render_environment(self):
+    def test_catalog_render_environment_still_rejects_reserved_entry_names(self):
         import serverctl
         from entry_config import RESERVED_ENTRY_NAMES
         path = self.root / "settings/minecraft-server.json"
@@ -166,16 +191,9 @@ class EntryContractTests(unittest.TestCase):
             instance_context.load_deployment(self.root)
         before = {path.relative_to(self.root): path.read_bytes()
                   for path in self.root.rglob("*") if path.is_file()}
-        with patch.object(serverctl, "REPOSITORY", self.root), \
-                patch.object(serverctl, "load_deployment", side_effect=AssertionError("full context during stop")), \
-                patch.object(serverctl, "request", return_value={"code": 0, "message": "stopped"}) as request, \
-                patch.dict(os.environ, {name: "" for name in RESERVED_ENTRY_NAMES}), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(0, serverctl.main(["status"]))
-            self.assertEqual(0, serverctl.main(["stop"]))
-        request.assert_called_once()
-        self.assertEqual("stop", request.call_args.args[1])
-        self.assertEqual(self.context.deployment_id, request.call_args.args[0].deployment_id)
+        with patch.dict(os.environ, {name: "" for name in RESERVED_ENTRY_NAMES}):
+            with self.assertRaisesRegex(VerificationError, "entry|reserved"):
+                instance_context.load_deployment(self.root)
         self.assertEqual(before, {path.relative_to(self.root): path.read_bytes()
                                   for path in self.root.rglob("*") if path.is_file()})
         self.assertFalse(self.context.control_dir.exists())

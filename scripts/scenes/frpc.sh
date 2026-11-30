@@ -1119,29 +1119,34 @@ cmd_down() {
         return 0
     fi
 
-    . "$ROOT/scripts/python-env.sh"
-    if ! asp_python "$ROOT" control ||
-       ! "$ASP_PYTHON" -B "$ROOT/scripts/serverctl.py" stop; then
-        echo "[frpc] ERROR: lifecycle stop failed; session left running" >&2
+    if ! _dead=$(tmux list-panes -t "=$SESSION:$SERVER_WINDOW" -F '#{pane_dead}' 2>/dev/null); then
+        echo "[frpc] ERROR: cannot inspect the server pane; session left running" >&2
         return 1
     fi
-    _dead=0
-    _elapsed=0
-    while [ "$_elapsed" -lt "$STOP_TIMEOUT" ]; do
+    if [ "$_dead" != 1 ]; then
+        if ! tmux send-keys -t "=$SESSION:$SERVER_WINDOW" "stop" Enter; then
+            echo "[frpc] ERROR: cannot send stop to the server pane; session left running" >&2
+            return 1
+        fi
+        _elapsed=0
         if ! _dead=$(tmux list-panes -t "=$SESSION:$SERVER_WINDOW" -F '#{pane_dead}' 2>/dev/null); then
-            echo "[frpc] ERROR: cannot confirm owner completion; session left running" >&2
-            _dead=0
-            break
+            echo "[frpc] ERROR: cannot confirm server exit; session left running" >&2
+            return 1
         fi
-        if [ "$_dead" = 1 ]; then
-            break
+    fi
+    while [ "$_dead" != 1 ] && [ "$_elapsed" -lt "$STOP_TIMEOUT" ]; do
+        if ! _dead=$(tmux list-panes -t "=$SESSION:$SERVER_WINDOW" -F '#{pane_dead}' 2>/dev/null); then
+            echo "[frpc] ERROR: cannot confirm server exit; session left running" >&2
+            return 1
         fi
-        sleep 2
+        if [ "$_dead" != 1 ]; then
+            sleep 2
+        fi
         _elapsed=$((_elapsed + 2))
     done
 
     if [ "$_dead" != 1 ]; then
-        echo "[frpc] WARNING: lifecycle owner did not exit within ${STOP_TIMEOUT}s; session left running" >&2
+        echo "[frpc] WARNING: server did not exit within ${STOP_TIMEOUT}s; session left running" >&2
         return 1
     fi
 

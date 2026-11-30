@@ -99,7 +99,7 @@ class ArtifactConfigTests(unittest.TestCase):
                 ({}, {"KEY": "env:SOURCE"}, {"SOURCE": "credential"}, "credential")):
             with self.subTest(expected=expected), patch.dict(os.environ, environment, clear=True):
                 self.settings(settings)
-                (self.server / "server.properties").write_text(f"key={expected}\n", encoding="utf-8")
+                (self.server / "server.properties").write_bytes(f"key={expected}\n".encode("utf-8"))
                 arguments = [item for name, value in overrides.items() for item in ("--set", f"{name}={value}")]
                 code, output, errors = self.run_tool("--check", *arguments)
                 self.assertEqual(0, code, errors)
@@ -299,7 +299,6 @@ class SelectedConfigTests(unittest.TestCase):
         self.enterContext(patch.object(apply_config, "__file__", str(self.root / "scripts/apply_config.py")))
         self.enterContext(patch("instance_guard.__file__", str(self.root / "scripts/instance_guard.py")))
         self.enterContext(patch.dict(os.environ, {"SECRET": "fixture-secret"}, clear=True))
-        self.enterContext(patch("instance_inspect.assert_no_foreign_game"))
 
     def run_tool(self, *args, raw=False):
         output, errors = io.StringIO(), io.StringIO()
@@ -320,9 +319,19 @@ class SelectedConfigTests(unittest.TestCase):
         from instance_context import load_deployment
         return load_deployment(self.root).select("legacy", for_start=False)
 
-    def inventory(self):
-        return {str(path.relative_to(self.root)): path.read_bytes() if path.is_file() else None
-                for path in self.root.rglob("*")}
+    def inventory(self, *, held_lease=None):
+        result = {}
+        for path in self.root.rglob("*"):
+            if path == held_lease:
+                # Windows LockFileEx also blocks reads of the leased byte.
+                # Check this known lease's identity without opening its payload.
+                info = path.stat()
+                value = (info.st_dev, info.st_ino, info.st_mode, info.st_nlink,
+                         info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+            else:
+                value = path.read_bytes() if path.is_file() else None
+            result[str(path.relative_to(self.root))] = value
+        return result
 
     def test_entry_derives_distinct_ports_advertise_and_repeated_apply(self):
         from paper_profile import read_yaml
@@ -387,13 +396,14 @@ class SelectedConfigTests(unittest.TestCase):
 
     def test_held_root_lease_refuses_mutation_but_preview_remains_read_only(self):
         from instance_process import Lease, root_lease_path
-        with Lease(root_lease_path(self.server)):
-            before = self.inventory()
+        lease_path = root_lease_path(self.server)
+        with Lease(lease_path):
+            before = self.inventory(held_lease=lease_path)
             code, _, errors = self.run_tool()
             self.assertEqual(2, code, errors)
             self.assertFalse((self.server / "server.properties").exists())
             self.assertEqual(0, self.run_tool("--dry-run")[0])
-            self.assertEqual(before, self.inventory())
+            self.assertEqual(before, self.inventory(held_lease=lease_path))
 
     def test_stopped_b_applies_while_a_owns_deployment_and_its_root(self):
         from instance_context import baseline_profile, load_deployment
@@ -411,16 +421,11 @@ class SelectedConfigTests(unittest.TestCase):
         }
         self.save_catalog()
         selected = load_deployment(self.root).select("secondary", for_start=False)
-        owned_a = {"pid": 12345, "created": "fixture-owned-a", "platform": sys.platform}
         output, errors = io.StringIO(), io.StringIO()
         with Lease(deployment_lease_path(selected.control_dir)), Lease(root_lease_path(self.server)), \
-                patch("instance_guard.owned_deployment_child", return_value=owned_a) as owned, \
-                patch("instance_inspect.assert_no_foreign_game") as inspect, \
                 redirect_stdout(output), redirect_stderr(errors):
             code = apply_config.main(["--instance", "secondary"])
             self.assertEqual(0, code, errors.getvalue())
-            owned.assert_called_once_with(selected)
-            inspect.assert_called_once_with(owned=owned_a)
         self.assertIn(b"server-port=25565", (selected.data_dir / "server.properties").read_bytes())
         self.assertFalse((self.server / "server.properties").exists())
 
@@ -442,14 +447,6 @@ class SelectedConfigTests(unittest.TestCase):
         replacement.assert_not_called()
         self.assertFalse((self.server / "server.properties").exists())
         self.assertFalse((self.server / relative).exists())
-
-    def test_incomplete_child_launch_refuses_mutation(self):
-        control = self.server / ".instance-control"
-        control.mkdir(parents=True)
-        (control / "launch.json").write_text("{}", encoding="utf-8")
-        code, _, errors = self.run_tool()
-        self.assertEqual(2, code, errors)
-        self.assertFalse((self.server / "server.properties").exists())
 
     def test_selected_and_raw_previews_agree_without_any_writes(self):
         before = self.inventory()

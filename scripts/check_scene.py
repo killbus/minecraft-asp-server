@@ -46,7 +46,7 @@ def main(argv=None):
             from serve_packs import validate_directory
             validate_directory(REPOSITORY, arguments.packs_directory)
         from instance_lifecycle import preflight
-        preflight(context, owned=None)
+        preflight(context)
         print("[scene] preflight passed")
     except (VerificationError, ProcessSafetyError, OSError, ValueError) as error:
         print(f"[scene] ERROR: {error}", file=sys.stderr)

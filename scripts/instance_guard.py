@@ -11,8 +11,8 @@ from pathlib import Path
 
 from safe_paths import checked_path
 from verify_runtime import VerificationError, unique_json_object
-from instance_process import (Lease, ensure_previous_exited, root_lease_path,
-                              deployment_lease_path, atomic_json, alive)
+from instance_process import (Lease, root_lease_path, deployment_lease_path,
+                              atomic_json)
 
 
 def marker_path(root):
@@ -101,13 +101,9 @@ def adopt_context(context):
         raise VerificationError("adoption requires settings/instances.json")
     _refuse_registered_ancestor(context.data_dir)
     from instance_context import load_deployment, read_json
-    from instance_inspect import assert_no_foreign_game
     from instance_private import private_directory
     from uuid import uuid5, NAMESPACE_URL
     with Lease(deployment_lease_path(context.control_dir)), Lease(root_lease_path(context.data_dir)):
-        assert_no_foreign_game()
-        ensure_previous_exited(context.control_dir / "launch.json")
-        ensure_previous_exited(context.data_dir / ".instance-control/launch.json")
         current = load_deployment(context.repository).select(context.instance_id, for_start=False)
         if identity_for(current) != identity_for(context):
             raise VerificationError("catalog changed during adoption")
@@ -122,22 +118,8 @@ def adopt_context(context):
             if (context.instance_id != "legacy" or context.data_dir != context.repository / "server"
                     or context.profile_path is not None or previous != implicit):
                 raise VerificationError("refusing adoption of another deployment's identity")
-            ensure_previous_exited(Path(previous["control_dir"]) / "launch.json")
         private_directory(marker.parent)
         atomic_json(marker, expected)
-
-
-def owned_deployment_child(context):
-    """Allow another owned instance while still refusing unknown game processes."""
-    from instance_context import read_json
-    state_path = context.control_dir / "state.json"
-    if not state_path.exists():
-        return None
-    state = read_json(state_path)
-    identity = state.get("child")
-    if identity is not None and alive(identity) and alive(state.get("owner")):
-        return identity
-    return None
 
 
 @contextmanager
@@ -152,9 +134,6 @@ def offline_writer(root, *, runtime_lock=None, config_dir=None, config_lock=None
         context = declared_context(root, repository)
         if identity_for(context) != identity_for(selected) or context.catalog_instance != selected.catalog_instance:
             raise VerificationError("instance declaration changed before offline write")
-        from instance_inspect import assert_no_foreign_game
-        assert_no_foreign_game(owned=owned_deployment_child(context))
-        ensure_previous_exited(root / ".instance-control/launch.json")
         validate_selected_paths(context, runtime_lock=runtime_lock, config_dir=config_dir,
                                 config_lock=config_lock, settings=settings)
         yield context

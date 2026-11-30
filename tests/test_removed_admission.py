@@ -78,7 +78,7 @@ class RemovedAdmissionTests(unittest.TestCase):
             with contextlib.redirect_stdout(output):
                 self.assertEqual(0, check_scene.main(["--instance", "legacy", "--world", "world"]))
             self.assertEqual("[scene] preflight passed\n", output.getvalue())
-        for action in ("run", "start", "switch"):
+        for action in ("run",):
             with self.subTest(action=action), patch.object(lifecycle, "_java"), \
                     patch.object(serverctl, "REPOSITORY", self.root):
                 output = io.StringIO()
@@ -143,7 +143,7 @@ class RemovedAdmissionTests(unittest.TestCase):
         self.assert_no_admission(prepared.provenance)
         retired.write_bytes(b"later obsolete edit")
         with patch.object(lifecycle, "_java"):
-            lifecycle.Services().revalidate(prepared)
+            lifecycle.preflight(prepared.context)
         result = backup.create_snapshot(backup.snapshot_request(self.context, prepared.provenance))
         self.assertTrue(result.success, result.failures)
 

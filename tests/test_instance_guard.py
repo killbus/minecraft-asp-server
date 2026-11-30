@@ -15,7 +15,6 @@ from tests import scratch
 from tests.test_instance_context import fixture
 from instance_context import load_deployment
 from instance_guard import adopt_context, bind_identity, offline_writer, registered_context
-from instance_inspect import assert_no_foreign_game
 from instance_private import private_directory, protect
 from instance_process import Lease, LeaseBusy, ProcessSafetyError, root_lease_path
 from verify_runtime import VerificationError
@@ -43,14 +42,6 @@ class GuardTests(unittest.TestCase):
             with offline_writer(self.context.data_dir, runtime_lock=self.root / "other.lock.json"):
                 self.fail("conflicting lock admitted")
 
-    def test_incomplete_launch_blocks_raw_writer_after_owner_loss(self):
-        with Lease(root_lease_path(self.context.data_dir)):
-            bind_identity(self.context)
-        (self.context.data_dir / ".instance-control/launch.json").write_text("{}")
-        with self.assertRaises(ProcessSafetyError):
-            with offline_writer(self.context.data_dir, repository=self.root):
-                self.fail("unknown launch evidence ignored")
-
     def test_nested_raw_root_cannot_bypass_registered_parent_or_adopt_another_identity(self):
         with Lease(root_lease_path(self.context.data_dir)):
             bind_identity(self.context)
@@ -65,14 +56,6 @@ class GuardTests(unittest.TestCase):
             with offline_writer(nested):
                 self.fail("nested writer bypassed the parent lease")
         self.assertFalse((nested / ".instance-control").exists())
-
-    def test_unmarked_launch_evidence_still_blocks_raw_writer(self):
-        control = self.context.data_dir / ".instance-control"
-        control.mkdir()
-        (control / "launch.json").write_text("{}")
-        with self.assertRaises(ProcessSafetyError):
-            with offline_writer(self.context.data_dir, repository=self.root):
-                self.fail("removing the identity marker bypassed durable launch evidence")
 
     def test_catalog_apply_requires_explicit_selected_settings(self):
         from tests.test_instance_context import fixture
@@ -99,18 +82,6 @@ class GuardTests(unittest.TestCase):
                 self.assertFalse(selected.generated_properties_path.exists())
             self.assertEqual(0, selection.main(["--instance", "legacy"]))
         self.assertTrue(selected.generated_properties_path.is_file())
-
-    def test_foreign_java_pid_reuse_and_inaccessible_evidence(self):
-        identity = {"pid": 100, "created": "one", "platform": "windows" if os.name == "nt" else "linux"}
-        with patch("instance_inspect._java_commands", return_value=[(100, "java -jar paper-server.jar")]), \
-                patch("instance_inspect.process_identity", return_value=identity):
-            with self.assertRaisesRegex(ProcessSafetyError, "unowned Paper"):
-                assert_no_foreign_game(owned={**identity, "created": "old"})
-            assert_no_foreign_game(owned=identity)
-        with patch("instance_inspect._java_commands", return_value=[(100, None)]), \
-                patch("instance_inspect.process_identity", return_value=identity):
-            with self.assertRaisesRegex(ProcessSafetyError, "cannot inspect"):
-                assert_no_foreign_game()
 
     def test_private_directory_and_token_remain_readable_by_owner(self):
         directory = private_directory(self.root / "control")

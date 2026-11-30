@@ -5,10 +5,8 @@ from dataclasses import FrozenInstanceError, replace
 import io
 import json
 import os
-import shutil
 from pathlib import Path
 import sys
-import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -138,24 +136,6 @@ class DeploymentPolicyTests(unittest.TestCase):
             self.assertEqual(deployment.backup_bases, selected.backup_bases)
             self.assertEqual((self.root / "backups" / selected.instance_id,), selected.backup_targets)
 
-    def test_every_policy_field_drifts_before_real_preflight_or_same_selection(self):
-        old = contexts.load_deployment(self.root)
-        prepared = lifecycle.Prepared(old.select(), (), "generation", None, None, None)
-        changes = [{"targets": ["other-backups"]}, {"keep": 1}, {"require_all": True},
-                   {"cold_start": {"enabled": False, "min_interval_minutes": 60}},
-                   {"cold_start": {"enabled": True, "min_interval_minutes": 0}}]
-        for change in changes:
-            self.catalog["backup"] = backup_document(**change)
-            self.save()
-            with self.subTest(change=change), patch.object(lifecycle, "preflight") as preflight:
-                with self.assertRaisesRegex(VerificationError, "changed|restart"):
-                    lifecycle.Services().prepare(old, "legacy", None)
-                with self.assertRaisesRegex(VerificationError, "changed|restart"):
-                    lifecycle.Services().revalidate(prepared)
-                preflight.assert_not_called()
-            with self.assertRaisesRegex(VerificationError, "changed"):
-                contexts.validate_sources(old.instances["legacy"])
-
     def test_captured_snapshot_permits_policy_only_drift_but_not_topology_reuse(self):
         selected = self.select()
         self.catalog["backup"]["targets"] = ["new-backups"]
@@ -167,36 +147,6 @@ class DeploymentPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "topology|protected"):
             contexts.validate_snapshot_layout(selected)
         self.assertFalse((self.root / "backups").exists())
-
-    def test_actual_cli_status_stop_ignore_broken_policy_settings_and_environment(self):
-        self.catalog["backup"] = {"invalid": True}
-        self.save()
-        (self.root / "settings/minecraft-server.json").write_text("broken settings")
-        received = []
-        def status(reference):
-            received.append(reference)
-            return {"code": 0, "status": {"phase": "STOPPED"}}
-        def request(reference, action, *args):
-            received.append(reference)
-            self.assertEqual("stop", action)
-            return {"code": 0}
-        with patch.object(serverctl, "REPOSITORY", self.root), patch.object(serverctl, "_status", side_effect=status), \
-                patch.object(serverctl, "request", side_effect=request), patch.object(serverctl, "load_deployment", side_effect=AssertionError("full loader")), \
-                patch.dict(os.environ, {name: "invalid" for name in RETIRED}), redirect_stdout(io.StringIO()):
-            self.assertEqual(0, serverctl.main(["status"]))
-            self.assertEqual(0, serverctl.main(["stop"]))
-        self.assertEqual(2, len(received))
-        for reference in received:
-            self.assertEqual(self.root / self.catalog["control_dir"], reference.control_dir)
-            self.assertEqual(self.catalog["deployment_id"], reference.deployment_id)
-        for version in (1, None):
-            path = self.root / "settings/instances.json"
-            if version is None:
-                path.unlink()
-            else:
-                write_json(path, {**self.catalog, "schema_version": version})
-            with self.assertRaises(VerificationError):
-                contexts.load_control_reference(self.root)
 
     def test_manual_fresh_context_observes_consistent_settings_but_refuses_binding_drift(self):
         selected = self.select()
@@ -212,55 +162,6 @@ class DeploymentPolicyTests(unittest.TestCase):
         self.save()
         with self.assertRaisesRegex(VerificationError, "declaration|restart"):
             gateway._fresh_manual_context(selected)
-
-    def test_status_refuses_live_ipc_when_owner_state_is_missing(self):
-        control = contexts.load_control_reference(self.root)
-        owner = {"pid": 123, "created": "fixture", "platform": "linux"}
-        write_json(control.control_dir / "ipc.json", {"schema_version": 1, "port": 12345,
-                   "token": "fixture", "owner": owner, "owner_generation": "generation"})
-        self.catalog["backup"] = {"broken": True}
-        self.save()
-        output, error = io.StringIO(), io.StringIO()
-        with patch.object(serverctl, "REPOSITORY", self.root), \
-                patch.object(gateway, "alive", return_value=True), \
-                patch.object(serverctl, "request") as request, \
-                redirect_stdout(output), redirect_stderr(error):
-            self.assertEqual(2, serverctl.main(["status"]))
-        request.assert_not_called()
-        self.assertIn("incomplete or inconsistent", error.getvalue())
-        self.assertNotIn("STOPPED", output.getvalue())
-
-    def test_status_refuses_surviving_child_when_owner_and_launch_record_are_absent(self):
-        control = contexts.load_control_reference(self.root)
-        owner = {"pid": 123, "created": "old-owner", "platform": "linux"}
-        child = {"pid": 456, "created": "live-child", "platform": "linux"}
-        write_json(control.control_dir / "state.json", {"owner": owner,
-                   "owner_generation": "generation", "deployment_id": control.deployment_id,
-                   "phase": "RUNNING", "child": child})
-        output, error = io.StringIO(), io.StringIO()
-        with patch.object(serverctl, "REPOSITORY", self.root), \
-                patch.object(gateway, "alive", side_effect=lambda identity: identity == child), \
-                redirect_stdout(output), redirect_stderr(error):
-            self.assertEqual(2, serverctl.main(["status"]))
-        self.assertIn("child remains alive", error.getvalue())
-        self.assertNotIn("STOPPED", output.getvalue())
-
-    def test_dispatch_live_owner_uses_ipc_before_any_root_or_deployment_lease(self):
-        selected = self.select()
-        response = {"code": 2, "message": "policy changed"}
-        with patch.object(gateway, "_live_owner", return_value=True), \
-                patch.object(lifecycle, "request", return_value=response) as request, \
-                patch.object(gateway, "Lease", side_effect=AssertionError("client lease before IPC")), \
-                patch.object(gateway, "perform_offline_backup") as copy:
-            self.assertIs(response, gateway.dispatch_backup(selected))
-            request.assert_called_once_with(selected, "backup", "legacy")
-            copy.assert_not_called()
-        with patch.object(gateway, "_live_owner", return_value=True), \
-                patch.object(lifecycle, "request", side_effect=OSError("unreachable")), \
-                patch.object(gateway, "perform_offline_backup") as copy:
-            with self.assertRaisesRegex(OSError, "unreachable"):
-                gateway.dispatch_backup(selected)
-            copy.assert_not_called()
 
     def test_offline_dispatch_holds_deployment_then_root_through_copy(self):
         selected = self.select()
@@ -283,18 +184,6 @@ class DeploymentPolicyTests(unittest.TestCase):
             with self.assertRaises(LeaseBusy):
                 gateway.dispatch_backup(selected)
             copy.assert_not_called()
-
-    def test_incomplete_owner_evidence_refuses_instead_of_direct_copy(self):
-        selected = self.select()
-        owner = {"pid": 123, "created": "fixture", "platform": "linux"}
-        write_json(selected.control_dir / "state.json", {"owner": owner, "owner_generation": "g", "child": None})
-        with patch.object(gateway, "alive", return_value=True), patch.object(gateway, "perform_offline_backup") as copy:
-            with self.assertRaisesRegex(ProcessSafetyError, "incomplete|inconsistent"):
-                gateway.dispatch_backup(selected)
-            copy.assert_not_called()
-        write_json(selected.control_dir / "ipc.json", {"owner": owner, "owner_generation": "different"})
-        with patch.object(gateway, "alive", return_value=True), self.assertRaises(ProcessSafetyError):
-            gateway.dispatch_backup(selected)
 
     def test_all_manual_entrypoints_share_dispatch_and_reject_client_env(self):
         calls = []
@@ -368,128 +257,6 @@ class DeploymentPolicyTests(unittest.TestCase):
                 gateway.perform_offline_backup(selected, root_lease, deployment_lease)
         self.assertEqual(1, len(captures))
         self.assertFalse((self.root / "backups").exists())
-
-    def test_real_snapshot_after_safe_policy_edit_uses_capture_then_revalidation_refuses(self):
-        selected = contexts.load_deployment(self.root).select()
-        (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
-        captured = snapshots.capture_context_provenance(selected, generation="running-a",
-                    argv=(selected.java, "-jar", "paper-server.jar"), implementation_revision="fixture")
-        prepared = lifecycle.Prepared(selected, captured.argv, "running-a", None, captured, None)
-        original_sources = dict(captured.files)
-        (self.root / "scripts/serverctl.py").write_bytes(b"# later tools must not relabel the generation")
-        self.catalog["backup"] = backup_document(targets=["different-backups"], keep=1)
-        self.save()
-        with Lease(root_lease_path(selected.data_dir)) as root_lease:
-            result = lifecycle.Services().snapshot(prepared, root_lease, required=True)
-        self.assertEqual(1, len(result))
-        self.assertEqual(self.root / "backups/legacy", Path(result[0]).parent)
-        mapping = json.loads((Path(result[0]) / "provenance/catalog.json").read_text())
-        self.assertEqual(5, mapping["backup"]["keep"])
-        for name in ("deployment.json", "tooling.json"):
-            self.assertEqual(original_sources[name], (Path(result[0]) / "provenance" / name).read_bytes())
-        metadata = snapshots.verify_snapshot(Path(result[0]))
-        self.assertEqual(captured.implementation_revision, metadata["implementation_revision"])
-        self.assertFalse((self.root / "different-backups").exists())
-        with patch.object(lifecycle, "preflight") as preflight, self.assertRaisesRegex(VerificationError, "changed|restart"):
-            lifecycle.Services().revalidate(prepared)
-        preflight.assert_not_called()
-
-    def test_real_owner_same_selection_policy_edit_does_not_stop_live_helper(self):
-        from tests.test_instance_lifecycle import HelperServices, HELPER
-        from instance_process import alive
-        deployment = contexts.load_deployment(self.root)
-        class Services(HelperServices):
-            initialize_tooling = lifecycle.Services.initialize_tooling
-            prepare = lifecycle.Services.prepare
-            revalidate = lifecycle.Services.revalidate
-        services = Services()
-        def prepare(context, owned=None, *, tooling=None):
-            return lifecycle.Prepared(context, (sys._base_executable, "-B", str(HELPER), "child", str(context.data_dir)),
-                                      str(uuid.uuid4()), "fixture", None, None)
-        with patch.object(lifecycle, "preflight", side_effect=prepare):
-            owner = lifecycle.Owner(deployment, services).acquire()
-            try:
-                result = owner.execute("run", "legacy")
-                self.assertEqual(0, result["code"], result)
-                child = owner.child.identity
-                self.catalog["backup"]["keep"] = 1
-                self.save()
-                result = owner.execute("switch", "legacy")
-                self.assertEqual(2, result["code"], result)
-                self.assertTrue(alive(child))
-                self.assertEqual("RUNNING", owner.phase)
-                self.assertNotIn(("snapshot", "legacy"), services.events)
-            finally:
-                owner.execute("stop")
-                owner.close()
-
-    def test_stopped_b_backup_uses_live_a_owner_and_broken_policy_still_stops_via_cli(self):
-        from tests.test_instance_lifecycle import HelperServices
-        from instance_process import alive
-        profile = self.root / "profiles/second"
-        shutil.copytree(self.root / "config", profile / "config")
-        for name in ("runtime.lock.json", "config.lock.json"):
-            shutil.copyfile(self.root / name, profile / name)
-        write_json(profile / "profile.json", contexts.baseline_profile())
-        shutil.copytree(self.root / "server", self.root / "instances/second")
-        shutil.copyfile(self.root / "settings/minecraft-server.json", self.root / "settings/second.json")
-        self.catalog["instances"]["second"] = {"profile": "profiles/second", "directory": "instances/second",
-            "settings": "settings/second.json", "java": str(self.root / "jdk/bin/java")}
-        self.save()
-        deployment = contexts.load_deployment(self.root)
-        second = deployment.instances["second"]
-        self.register(second)
-        (second.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
-        class Services(HelperServices):
-            initialize_tooling = lifecycle.Services.initialize_tooling
-            def prepare(self, *args, **kwargs):
-                prepared = super().prepare(*args, **kwargs)
-                # Full offline capture/rechecks exceed the normal helper's 30s
-                # lifetime on Windows. Keep this actual child bounded while the
-                # test, not its wall clock, drives graceful owner shutdown.
-                return replace(prepared, argv=(*prepared.argv, "180"))
-        owner = lifecycle.Owner(deployment, Services()).acquire()
-        server = lifecycle.ControlServer(owner)
-        thread = threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
-        thread.start()
-        try:
-            started = owner.execute("run", "legacy")
-            self.assertEqual(0, started["code"], started)
-            identity = owner.child.identity
-            with patch.object(gateway, "REPOSITORY", self.root), patch.object(serverctl, "REPOSITORY", self.root), \
-                    patch.object(snapshots, "verify", return_value=[]), redirect_stdout(io.StringIO()):
-                self.assertEqual(0, gateway.main([str(second.data_dir)]))
-                self.assertTrue(alive(identity))
-                self.assertEqual(1, len(list((self.root / "backups/second").glob("*/COMPLETE"))))
-                source = self.root / "scripts/serverctl.py"
-                original = source.read_bytes()
-                source.write_bytes(b"# tooling changed after owner initialization")
-                with redirect_stderr(io.StringIO()):
-                    self.assertEqual(2, gateway.main(["--instance", "second"]))
-                self.assertTrue(alive(identity))
-                self.assertEqual(1, len(list((self.root / "backups/second").glob("*/COMPLETE"))))
-                source.write_bytes(original)
-                self.catalog["backup"]["keep"] = 1
-                self.save()
-                with redirect_stderr(io.StringIO()):
-                    self.assertEqual(2, gateway.main(["--instance", "second"]))
-                    self.assertEqual(2, serverctl.main(["backup", "second"]))
-                self.assertTrue(alive(identity))
-                self.assertEqual(1, len(list((self.root / "backups/second").glob("*/COMPLETE"))))
-                self.catalog["backup"] = {"broken": True}
-                self.save()
-                second.settings_path.write_text("broken settings")
-                with patch.dict(os.environ, {"KEEP": "0"}):
-                    self.assertEqual(0, serverctl.main(["status"]))
-                    self.assertEqual(0, serverctl.main(["stop"]))
-                self.assertFalse(alive(identity))
-        finally:
-            if owner.child is not None:
-                owner.execute("stop")
-            server.shutdown()
-            server.server_close()
-            thread.join(5)
-            owner.close()
 
     def test_undeclared_and_nested_raw_writers_refuse_before_new_lease(self):
         for root in (self.root / "undeclared", self.root / "server/plugins/nested"):

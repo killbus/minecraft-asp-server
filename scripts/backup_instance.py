@@ -6,12 +6,11 @@ from pathlib import Path
 import sys
 
 from backup_policy import reject_backup_environment
-from instance_context import (load_deployment, checked_path, read_json, validate_sources,
+from instance_context import (load_deployment, checked_path, validate_sources,
                               validate_policy_binding)
 from instance_guard import declared_context, registered_context, identity_for
-from instance_inspect import assert_no_foreign_game
 from instance_process import (Lease, LeaseBusy, ProcessSafetyError, root_lease_path,
-                              deployment_lease_path, ensure_previous_exited, alive)
+                              deployment_lease_path)
 from verify_runtime import VerificationError
 from tooling_provenance import capture_tooling, validate_tooling_current
 
@@ -37,7 +36,7 @@ def _fresh_manual_context(context):
     return replace(current, world=read_properties(current.data_dir / "server.properties").get("level-name", "world"))
 
 
-def perform_offline_backup(context, root_lease, deployment_lease, *, owned=None, tooling=None):
+def perform_offline_backup(context, root_lease, deployment_lease, *, tooling=None):
     """Internal copy capability: both canonical leases must already be held."""
     reject_backup_environment()
     for lease, expected in ((root_lease, root_lease_path(context.data_dir)),
@@ -45,8 +44,6 @@ def perform_offline_backup(context, root_lease, deployment_lease, *, owned=None,
         if not isinstance(lease, Lease) or not lease.held or lease.path != expected:
             raise VerificationError("manual backup requires held deployment and selected root leases")
     tooling = capture_tooling(context.repository) if tooling is None else validate_tooling_current(context.repository, tooling)
-    ensure_previous_exited(context.data_dir / ".instance-control/launch.json")
-    assert_no_foreign_game(owned=owned)
     current = _fresh_manual_context(context)
     from instance_backup import capture_context_provenance, snapshot_request, create_snapshot
     argv = (current.java, *current.jvm_args, "-jar", "paper-server.jar", "--world", current.world)
@@ -64,40 +61,11 @@ def perform_offline_backup(context, root_lease, deployment_lease, *, owned=None,
     return create_snapshot(snapshot_request(current, provenance, operation="manual", source_check=unchanged_sources))
 
 
-def _live_owner(context):
-    """Incomplete or conflicting evidence refuses; failed IPC never means offline."""
-    ipc_path = checked_path(context.control_dir / "ipc.json", directory=False)
-    state_path = checked_path(context.control_dir / "state.json", directory=False)
-    ipc = read_json(ipc_path) if ipc_path.exists() else None
-    state = read_json(state_path) if state_path.exists() else None
-    if ipc is not None and (not isinstance(ipc, dict) or "owner" not in ipc or "owner_generation" not in ipc):
-        raise ProcessSafetyError("invalid owner IPC evidence")
-    if state is not None and (not isinstance(state, dict) or "owner" not in state or "owner_generation" not in state):
-        raise ProcessSafetyError("invalid owner state evidence")
-    ipc_live = ipc is not None and alive(ipc["owner"])
-    state_live = state is not None and alive(state["owner"])
-    if ipc_live or state_live:
-        if (not ipc_live or not state_live or ipc["owner"] != state["owner"] or
-                ipc["owner_generation"] != state["owner_generation"] or
-                state.get("deployment_id") != context.deployment_id):
-            raise ProcessSafetyError("owner evidence is incomplete or inconsistent; inspect status")
-        return True
-    if state is not None and state.get("child") is not None and alive(state["child"]):
-        raise ProcessSafetyError("previous child remains alive without its owner")
-    return False
-
-
 def dispatch_backup(context):
     reject_backup_environment()
-    from instance_lifecycle import request
-    if _live_owner(context):
-        return request(context, "backup", context.instance_id)
     tooling = capture_tooling(context.repository)
     # A racing start either gets this lease first (busy), or waits until copy/prune ends.
     with Lease(deployment_lease_path(context.control_dir)) as deployment_lease:
-        if _live_owner(context):
-            raise ProcessSafetyError("owner became live during offline backup reservation")
-        ensure_previous_exited(context.control_dir / "launch.json")
         with Lease(root_lease_path(context.data_dir)) as root_lease:
             result = perform_offline_backup(context, root_lease, deployment_lease, tooling=tooling)
     return {"code": 0 if result.success else 1, "message": [str(path) for path in result.paths],

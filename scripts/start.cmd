@@ -1,5 +1,5 @@
 @echo off
-REM Foreground Paper lifecycle owner; retain -pause and propagate final exit.
+REM Direct Paper handoff; retain -pause and propagate the JVM exit status.
 setlocal EnableExtensions DisableDelayedExpansion
 set "SCRIPT_DIR=%~dp0"
 set "WORLD_NAME="
