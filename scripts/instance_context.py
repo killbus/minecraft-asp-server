@@ -476,7 +476,6 @@ def validate_profile_runtime(context, lock):
 def validate_profile_bundle(context):
     """Validate sources without rendering/resolving unrelated env credentials."""
     from apply_config import classify, read_manifest
-    from paper_profile import validate_template_bindings
 
     validate_sources(context)
     lock_path = checked_path(context.runtime_lock_path, directory=False)
@@ -500,7 +499,6 @@ def validate_profile_bundle(context):
         checked_path(path, directory=path.is_dir())
         if path.is_file() and path.relative_to(context.config_dir).as_posix() not in manifest:
             raise VerificationError(f"profile template is absent from config lock: {path}")
-    validate_template_bindings(manifest, payloads)
     return lock
 
 

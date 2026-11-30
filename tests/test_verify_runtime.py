@@ -379,7 +379,7 @@ class RuntimeVerificationTests(unittest.TestCase):
 
     def test_cli_invalid_arguments_exit_two(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPT), "--adopt"], capture_output=True, text=True,
+            [sys.executable, "-B", str(SCRIPT), "--retired-argument"], capture_output=True, text=True,
         )
         self.assertEqual(2, result.returncode)
         self.assertIn("ERROR:", result.stderr)

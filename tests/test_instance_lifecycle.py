@@ -1,7 +1,9 @@
 """Stateless preflight and direct-JVM handoff contracts."""
 
 import json
+import io
 import os
+from contextlib import redirect_stdout
 from dataclasses import replace as dataclass_replace
 from pathlib import Path
 import subprocess
@@ -13,6 +15,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from instance_lifecycle import Prepared, preflight, run_instance
 from instance_process import Lease, LeaseBusy, root_lease_path
+from verify_runtime import VerificationError
 from backup_policy import decode_backup_policy
 from tests.test_instance_context import backup_document, fixture
 from tests import scratch
@@ -42,7 +45,6 @@ class FakeDeployment:
                          "scripts/instance_context.py", "scripts/instance_lifecycle.py"):
             (root / relative).parent.mkdir(parents=True, exist_ok=True)
             (root / relative).write_text("# tooling fixture\n", encoding="utf-8")
-        (root / "requirements.txt").write_text("PyYAML==6.0.3\n", encoding="utf-8")
         fixture(root, render_native=True)
         # Rebind to the real catalog so policy reload sees identical deployment
         # identity, control topology, backup policy and bases.
@@ -79,13 +81,11 @@ class DirectLaunchTests(unittest.TestCase):
                 cold_disabled = dataclass_replace(context.backup_policy, cold_enabled=False)
                 context = SimpleNamespace(**dict(vars(context), backup_policy=cold_disabled))
                 preflight_mock.return_value = Prepared(context, ("java", "-jar", "paper-server.jar"),
-                                                       "critical", None, None)
+                                                       None)
                 real_loader = __import__("instance_context").load_deployment
                 def loader(*args, **kwargs):
                     return deployment if len(args) == 1 and args[0] == root else real_loader(*args, **kwargs)
                 with patch("instance_context.load_deployment", side_effect=loader), \
-                        patch("instance_backup.capture_context_provenance", return_value=None), \
-                        patch("instance_backup.snapshot_request", return_value=None), \
                         patch("instance_backup.create_snapshot") as snapshot:
                     snapshot.return_value = SimpleNamespace(success=True, failures=[], paths=[])
                     self.assertEqual(7, run_instance(deployment, executor=executor))
@@ -94,6 +94,29 @@ class DirectLaunchTests(unittest.TestCase):
             self.assertEqual((deployment.control_dir / "deployment.lock",
                               root_lease_path(deployment.instances["a"].data_dir)), observed["leases"])
             self.assertEqual((True, True), observed["held"])
+
+    def test_cold_snapshot_verification_failure_warns_and_launches(self):
+        with scratch.directory("cold-failure-") as root:
+            deployment = FakeDeployment(root)
+            output = io.StringIO()
+
+            def executor(argv, cwd, leases):
+                self.assertIn("WARN: pre-start backup failed", output.getvalue())
+                return 3
+
+            with patch("instance_lifecycle.preflight") as preflight_mock, \
+                    redirect_stdout(output):
+                context = deployment.select()
+                cold_enabled = dataclass_replace(context.backup_policy, cold_enabled=True)
+                context = SimpleNamespace(**dict(vars(context), backup_policy=cold_enabled))
+                preflight_mock.return_value = Prepared(context, ("java", "-jar", "paper-server.jar"),
+                                                       None)
+                real_loader = __import__("instance_context").load_deployment
+                def loader(*args, **kwargs):
+                    return deployment if len(args) == 1 and args[0] == root else real_loader(*args, **kwargs)
+                with patch("instance_context.load_deployment", side_effect=loader), \
+                        patch("instance_backup.create_snapshot", side_effect=VerificationError("unsafe source")):
+                    self.assertEqual(3, run_instance(deployment, executor=executor))
 
     def test_disposable_linux_handoff_keeps_leases_until_jvm_exit(self):
         if os.name == "nt":
@@ -131,16 +154,6 @@ class DirectLaunchTests(unittest.TestCase):
                 holder.stdout.close()
                 holder.stderr.close()
 
-
-class PreflightContractsTests(unittest.TestCase):
-    def test_registered_context_required_before_other_checks(self):
-        with scratch.directory("preflight-") as root:
-            fixture(root)
-            from instance_context import load_deployment
-
-            context = load_deployment(root).select(for_start=False)
-            with self.assertRaisesRegex(__import__("verify_runtime").VerificationError, "adopt"):
-                preflight(context)
 
     def test_windows_console_inheritance_contract_is_explicit(self):
         import inspect

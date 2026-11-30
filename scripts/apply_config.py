@@ -439,7 +439,6 @@ def _ordinary_inputs(document, values, environment):
 def build_selected_plan(context, sources, values, environment):
     """Internal no-write builder shared by selected CLI and isolated test setup."""
     from instance_context import validate_profile_runtime
-    from paper_profile import validate_rendered_semantics, validate_template_bindings
 
     _reject_inputs(values, environment)
     recheck_sources(context, sources)
@@ -451,11 +450,9 @@ def build_selected_plan(context, sources, values, environment):
     extra = set(payloads) - set(manifest)
     if extra:
         raise VerificationError(f"{sorted(extra)[0]} is in {context.config_dir} but not in the manifest")
-    validate_template_bindings(manifest, payloads)
     values, settings = _ordinary_inputs(context.settings_document, values, environment)
     results = plan(context.config_dir, context.data_dir, manifest, values, settings,
                    payloads=payloads, environment=environment, generated=project_entry(context.entry))
-    validate_rendered_semantics({relative: payload for _, relative, _, payload in results}, context.entry)
     for _, relative, destination, _ in results:
         if _destination(context, relative) != destination:
             raise VerificationError("configuration destination changed during planning")
@@ -542,15 +539,12 @@ def main(argv=None):
             return _report(args, results)
 
         from instance_context import load_deployment
-        from instance_guard import declared_context, offline_writer, registered_context, validate_selected_paths
+        from instance_guard import declared_context, offline_writer, validate_selected_paths
         if args.instance is not None:
             context = load_deployment(repository).select(args.instance, for_start=False)
-            registered = registered_context(context.data_dir)
-            if registered is not None and registered != context:
-                raise VerificationError("selected instance differs from its registered original checkout")
             args.settings = context.settings_path
         else:
-            context = declared_context(args.server_dir)
+            context = declared_context(args.server_dir, repository)
             validate_selected_paths(context, config_dir=args.config_dir, config_lock=args.lock,
                                     settings=args.settings)
         sources = capture_sources(context)

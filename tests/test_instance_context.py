@@ -24,8 +24,13 @@ def write_json(path, document):
 
 def tooling_fixture(root):
     """Operational inventory fixture, never an executable or accepted runtime."""
-    from tooling_provenance import REQUIRED
-    for relative in REQUIRED:
+    for relative in (
+        "scripts/serverctl.py",
+        "scripts/instance_backup.py",
+        "scripts/instance_context.py",
+        "scripts/instance_lifecycle.py",
+        "requirements.txt",
+    ):
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"# Synthetic operational identity fixture only.\n")

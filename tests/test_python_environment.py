@@ -7,9 +7,9 @@ import shutil
 import subprocess
 import sys
 import time
-from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
+import uuid
 import venv
 
 from tests import scratch
@@ -65,16 +65,18 @@ class EnvironmentSelectionTests(unittest.TestCase):
     def shells(self):
         return ("sh", "cmd") if os.name == "nt" else ("sh",)
 
-    def make_venv(self, path, yaml=False):
+    def assert_system_python(self, observed):
+        executable = Path(observed["executable"])
+        selected = Path(observed["selected"])
+        self.assertTrue(executable.is_absolute())
+        self.assertIn(executable.stem.lower(), ("python", "python3"))
+        self.assertEqual(selected.stem.lower(), executable.stem.lower())
+
+    def make_venv(self, path):
         # Match the POSIX venv CLI default; portable Python copies can lose
         # their origin-relative shared library. Windows keeps its launcher copy.
         venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(path)
         executable = path / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-        if yaml:
-            import yaml as installed
-            site = subprocess.check_output([str(executable), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
-                                           text=True).strip()
-            shutil.copytree(Path(installed.__file__).parent, Path(site) / "yaml")
         return executable
 
     def test_pointer_and_override_precedence_from_unrelated_cwd(self):
@@ -112,25 +114,33 @@ class EnvironmentSelectionTests(unittest.TestCase):
             self.env.pop("ASP_PYTHON")
             self.pointer.unlink()
             result = self.run_entry(shell)
-            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-            self.assertFalse(self.probe.exists())
+            self.assertEqual(17, result.returncode, result.stdout + result.stderr)
+            self.assert_system_python(json.loads(self.probe.read_text()))
 
-    def test_default_real_venv_and_missing_runtime_dependency_control_split(self):
+    def test_path_fallback_and_venv_precedence(self):
         executable = self.make_venv(self.root / ".venv")
         for shell in self.shells():
             result = self.run_entry(shell)
-            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-            self.assertIn("PyYAML", result.stderr)
-            self.assertFalse(self.probe.exists())
-            result = self.run_entry(shell, control=True)
             self.assertEqual(17, result.returncode, result.stdout + result.stderr)
             observed = json.loads(self.probe.read_text())
             self.assertEqual(executable, Path(observed["executable"]))
             self.assertEqual(self.root / ".venv", Path(observed["prefix"]))
+        (self.root / ".venv").rename(self.root / ".venv-unused")
+        for shell in self.shells():
+            result = self.run_entry(shell)
+            self.assertEqual(17, result.returncode, result.stdout + result.stderr)
+            observed = json.loads(self.probe.read_text())
+            self.assert_system_python(observed)
+
+    def test_default_real_venv_and_missing_runtime_dependency_control_split(self):
+        for shell in self.shells():
+            result = self.run_entry(shell, control=True)
+            self.assertEqual(17, result.returncode, result.stdout + result.stderr)
+            self.assert_system_python(json.loads(self.probe.read_text()))
 
     def test_literal_spaces_unicode_and_punctuation_preserve_venv(self):
         # These characters previously crossed CMD CALL/tmux shell expansion.
-        executable = self.make_venv(self.root / "环境 %NAME% ! & (literal) ' $ `", yaml=True)
+        executable = self.make_venv(self.root / "环境 %NAME% ! & (literal) ' $ `")
         self.env["NAME"] = "EXPANSION-WOULD-BE-A-BUG"
         self.env["ASP_PYTHON"] = str(executable)
         for shell in self.shells():
@@ -141,13 +151,6 @@ class EnvironmentSelectionTests(unittest.TestCase):
             self.assertEqual(str(executable), observed["selected"])
             self.assertEqual(["run"], observed["argv"])
 
-    def test_wrong_yaml_pin_is_rejected(self):
-        self.env["ASP_PYTHON"] = sys.executable
-        (self.root / "requirements.txt").write_text("PyYAML==0.0.0\n")
-        result = self.run_entry()
-        self.assertEqual(2, result.returncode, result.stderr)
-        self.assertIn("pin", result.stderr)
-        self.assertFalse(self.probe.exists())
 
 
 @unittest.skipUnless(os.name != "nt" and shutil.which("tmux"), "real POSIX tmux required")
@@ -162,10 +165,6 @@ class RealTmuxEnvironmentTests(unittest.TestCase):
         environment = root / "venv chosen environment"
         venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(environment)
         executable = environment / "bin/python"
-        import yaml
-        site = subprocess.check_output([str(executable), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
-                                       text=True).strip()
-        shutil.copytree(Path(yaml.__file__).parent, Path(site) / "yaml")
         (Path(site) / "asp_tmux_marker.py").write_text("VALUE = 'selected-venv'\n")
         probe = '''import asp_tmux_marker, json, os, sys
 from pathlib import Path

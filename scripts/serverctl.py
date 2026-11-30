@@ -26,7 +26,7 @@ def main(argv=None):
     parser.add_argument("--check", action="store_true")
     commands = parser.add_subparsers(dest="action", required=True)
     commands.add_parser("list")
-    for action in ("run", "adopt", "backup"):
+    for action in ("run", "backup"):
         command = commands.add_parser(action)
         command.add_argument("instance", nargs="?" if action == "run" else None)
         if action == "run":
@@ -54,12 +54,6 @@ def main(argv=None):
                                     for name, context in deployment.instances.items()]}
         elif args.action == "run":
             return run_instance(deployment, instance, world)
-        elif args.action == "adopt":
-            from instance_guard import adopt_context
-
-            context = deployment.select(instance, for_start=False)
-            adopt_context(context)
-            result = {"code": 0, "message": "offline instance identity adopted", "instance": context.instance_id}
         elif args.action == "backup":
             from backup_instance import dispatch_backup
 

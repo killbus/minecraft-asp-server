@@ -8,6 +8,7 @@ import json
 import os
 import threading
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 from scripts import install_runtime
@@ -56,11 +57,15 @@ class InstallRuntimeTests(unittest.TestCase):
         self.server_dir.mkdir()
         self.lock = self.directory / "runtime.lock.json"
         declare(self.directory)
-        from instance_context import load_deployment
-        from instance_guard import bind_identity
-        from instance_process import Lease, root_lease_path
-        with Lease(root_lease_path(self.server_dir)):
-            bind_identity(load_deployment(self.directory).select(for_start=False))
+        self.lock.write_text(
+            json.dumps({
+                "schema_version": 1,
+                "datapack_directories": [],
+                "artifacts": [],
+            }),
+            encoding="utf-8",
+        )
+        self.enterContext(patch("instance_guard.__file__", str(self.directory / "scripts/instance_guard.py")))
 
     def url(self, name="paper.jar"):
         return f"http://127.0.0.1:{self.port}/{name}"

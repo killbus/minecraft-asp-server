@@ -1,6 +1,5 @@
-"""Raw paths cannot bypass the same lease and identity used by lifecycle."""
+"""Raw paths cannot bypass the same declared root lease used by lifecycle."""
 
-from dataclasses import replace
 import os
 import contextlib
 import io
@@ -14,7 +13,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from tests import scratch
 from tests.test_instance_context import fixture
 from instance_context import load_deployment
-from instance_guard import adopt_context, bind_identity, offline_writer, registered_context
+from instance_guard import offline_writer, validate_selected_paths
 from instance_private import private_directory, protect
 from instance_process import Lease, LeaseBusy, ProcessSafetyError, root_lease_path
 from verify_runtime import VerificationError
@@ -32,48 +31,38 @@ class GuardTests(unittest.TestCase):
                 with offline_writer(self.context.data_dir, repository=self.root):
                     self.fail("writer entered a live root")
 
-    def test_marker_resolves_original_checkout_and_rejects_mismatch(self):
-        with Lease(root_lease_path(self.context.data_dir)):
-            bind_identity(self.context)
-        self.assertEqual(self.context.deployment_id, registered_context(self.context.data_dir).deployment_id)
-        with offline_writer(self.context.data_dir, runtime_lock=self.context.runtime_lock_path):
+    def test_declared_context_binds_selected_paths_and_rejects_mismatch(self):
+        with offline_writer(self.context.data_dir, runtime_lock=self.context.runtime_lock_path,
+                            repository=self.root):
             pass
+        validate_selected_paths(self.context, runtime_lock=self.context.runtime_lock_path)
         with self.assertRaisesRegex(VerificationError, "selected runtime lock"):
-            with offline_writer(self.context.data_dir, runtime_lock=self.root / "other.lock.json"):
+            with offline_writer(self.context.data_dir, runtime_lock=self.root / "other.lock.json",
+                                repository=self.root):
                 self.fail("conflicting lock admitted")
 
-    def test_nested_raw_root_cannot_bypass_registered_parent_or_adopt_another_identity(self):
-        with Lease(root_lease_path(self.context.data_dir)):
-            bind_identity(self.context)
+    def test_nested_raw_root_cannot_bypass_declared_parent(self):
         nested = self.context.data_dir / "plugins" / "nested"
         nested.mkdir(parents=True)
-        for action in (lambda: registered_context(nested),
-                       lambda: adopt_context(replace(self.context, data_dir=nested,
-                                                     catalog_path=self.root / "settings/instances.json"))):
-            with self.assertRaisesRegex(VerificationError, "inside a registered instance"):
-                action()
-        with self.assertRaisesRegex(VerificationError, "inside a registered instance"):
-            with offline_writer(nested):
+        with self.assertRaisesRegex(VerificationError, "inside a declared instance"):
+            with offline_writer(nested, repository=self.root):
                 self.fail("nested writer bypassed the parent lease")
         self.assertFalse((nested / ".instance-control").exists())
 
     def test_catalog_apply_requires_explicit_selected_settings(self):
-        from tests.test_instance_context import fixture
         selected = load_deployment(self.root).select(for_start=False)
-        adopt_context(selected)
         with self.assertRaisesRegex(VerificationError, "selected settings"):
             with offline_writer(selected.data_dir, config_dir=selected.config_dir,
-                                config_lock=selected.config_lock_path):
+                                config_lock=selected.config_lock_path, repository=self.root):
                 self.fail("managed config used environment/default settings")
         with offline_writer(selected.data_dir, config_dir=selected.config_dir,
-                            config_lock=selected.config_lock_path, settings=selected.settings_path):
+                            config_lock=selected.config_lock_path, settings=selected.settings_path,
+                            repository=self.root):
             pass
 
     def test_pack_projection_cli_cannot_write_while_instance_is_owned(self):
         import select_resource_pack as selection
-        from tests.test_instance_context import fixture
         selected = load_deployment(self.root).select(for_start=False)
-        adopt_context(selected)
         with patch.object(selection, "REPOSITORY", self.root), \
                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             with Lease(root_lease_path(selected.data_dir)):

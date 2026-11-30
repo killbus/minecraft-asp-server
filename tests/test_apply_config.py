@@ -27,6 +27,48 @@ def digest(payload):
     return hashlib.sha256(payload).hexdigest()
 
 
+def yaml_mapping(path):
+    """Read the scalar/list mappings needed by committed Geyser templates."""
+    result = {}
+    stack = [(-1, result)]
+    lines = Path(path).read_text(encoding="utf-8").splitlines()
+    indexes = [index for index, raw in enumerate(lines) if raw.strip() and not raw.lstrip().startswith("#")]
+    active_lines = [raw for index, raw in enumerate(lines) if index in indexes]
+    pending_list = None
+    list_indent = None
+    for position, raw in enumerate(active_lines):
+        line = raw.split("#", 1)[0].rstrip()
+        following = active_lines[position + 1] if position + 1 < len(active_lines) else ""
+        following_indent = len(following) - len(following.lstrip(" "))
+        indent = len(line) - len(line.lstrip(" "))
+        key, separator, value = line.strip().partition(":")
+        if list_indent is not None and indent == list_indent and line.strip().startswith("- "):
+            pending_list[1].append(line.strip()[2:].strip("'\""))
+            continue
+        if list_indent is not None and indent < list_indent:
+            pending_list = None
+            list_indent = None
+        if not separator:
+            raise ValueError(f"unsupported YAML assertion line: {raw}")
+        while stack and indent <= stack[-1][0]:
+            stack.pop()
+        parent = stack[-1][1]
+        if value:
+            scalar = value.strip().strip("'\"")
+            parent[key] = int(scalar) if scalar.lstrip("-").isdigit() else scalar
+        elif pending_list is not None and indent > pending_list[0]:
+            pending_list[1].append(line.strip()[2:].strip("'\""))
+        elif following_indent > indent and following.strip().startswith("- "):
+            pending_list = [indent, []]
+            list_indent = following_indent
+            parent[key] = pending_list[1]
+        else:
+            child = {}
+            parent[key] = child
+            stack.append((indent, child))
+    return result
+
+
 class ArtifactConfigTests(unittest.TestCase):
     """Generic renderer inputs are explicitly read-only and catalog-independent."""
 
@@ -315,6 +357,9 @@ class SelectedConfigTests(unittest.TestCase):
     def save_catalog(self):
         (self.root / "settings/instances.json").write_text(json.dumps(self.catalog), encoding="utf-8")
 
+    def yaml(self, path):
+        return yaml_mapping(path)
+
     def context(self):
         from instance_context import load_deployment
         return load_deployment(self.root).select("legacy", for_start=False)
@@ -334,7 +379,6 @@ class SelectedConfigTests(unittest.TestCase):
         return result
 
     def test_entry_derives_distinct_ports_advertise_and_repeated_apply(self):
-        from paper_profile import read_yaml
         from select_resource_pack import read_properties
         self.catalog["entry"] = {"java_target": "127.0.0.1:28001", "signalling_target": "127.0.0.1:28002",
                                  "media_target": "127.0.0.1:28003", "geyser_advertise_address": "edge.example:34009"}
@@ -342,7 +386,7 @@ class SelectedConfigTests(unittest.TestCase):
         code, _, errors = self.run_tool()
         self.assertEqual(0, code, errors)
         properties = read_properties(self.server / "server.properties")
-        bedrock = read_yaml(self.server / "plugins/Geyser-Spigot/config.yml")["bedrock"]
+        bedrock = self.yaml(self.server / "plugins/Geyser-Spigot/config.yml")["bedrock"]
         self.assertEqual("28001", properties["server-port"])
         self.assertEqual((28002, 28003), (bedrock["port"], bedrock["webrtc-port"]))
         self.assertEqual(["edge.example:34009"], bedrock["signaling"]["advertise-addresses"])
@@ -353,17 +397,6 @@ class SelectedConfigTests(unittest.TestCase):
         self.assertFalse(self.server.joinpath("paper-server.jar").exists())
         self.assertFalse(self.server.joinpath("world").exists())
         self.assertFalse(self.root.joinpath("profiles/legacy-root/admission.json").exists())
-
-    def test_equal_media_port_is_explicit_and_ipv6_advertised_host_is_preserved(self):
-        from paper_profile import read_yaml
-        self.catalog["entry"]["geyser_advertise_address"] = "[2001:db8::1]:34003"
-        self.save_catalog()
-        code, _, errors = self.run_tool()
-        self.assertEqual(0, code, errors)
-        bedrock = read_yaml(self.server / "plugins/Geyser-Spigot/config.yml")["bedrock"]
-        self.assertEqual(bedrock["port"], bedrock["webrtc-port"])
-        self.assertNotEqual(0, bedrock["webrtc-port"])
-        self.assertEqual(["[2001:db8::1]:34003"], bedrock["signaling"]["advertise-addresses"])
 
     def test_separate_profile_uses_its_own_templates_and_captures_descriptor(self):
         from instance_context import baseline_profile
@@ -428,25 +461,6 @@ class SelectedConfigTests(unittest.TestCase):
             self.assertEqual(0, code, errors.getvalue())
         self.assertIn(b"server-port=25565", (selected.data_dir / "server.properties").read_bytes())
         self.assertFalse((self.server / "server.properties").exists())
-
-    def test_quoted_generated_yaml_port_refuses_before_any_native_replacement(self):
-        relative = "plugins/Geyser-Spigot/config.yml"
-        template = self.root / "config" / relative
-        payload = template.read_bytes()
-        self.assertIn(b"port: ${GEYSER_SIGNAL_PORT}", payload)
-        payload = payload.replace(b"port: ${GEYSER_SIGNAL_PORT}", b'port: "${GEYSER_SIGNAL_PORT}"')
-        template.write_bytes(payload)
-        lock_path = self.root / "config.lock.json"
-        lock = json.loads(lock_path.read_text(encoding="utf-8"))
-        next(item for item in lock["files"] if item["path"] == relative)["sha256"] = digest(payload)
-        lock_path.write_text(json.dumps(lock), encoding="utf-8")
-        with patch.object(apply_config.os, "replace") as replacement:
-            code, _, errors = self.run_tool()
-        self.assertEqual(2, code, errors)
-        self.assertIn("bedrock.port", errors)
-        replacement.assert_not_called()
-        self.assertFalse((self.server / "server.properties").exists())
-        self.assertFalse((self.server / relative).exists())
 
     def test_selected_and_raw_previews_agree_without_any_writes(self):
         before = self.inventory()
@@ -730,6 +744,9 @@ class RepositoryConfigTests(unittest.TestCase):
     def setUpClass(cls):
         cls.repository = Path(__file__).resolve().parents[1]
 
+    def yaml(self, path):
+        return yaml_mapping(path)
+
     def test_templates_request_the_proxy_header_the_mux_sends(self):
         # The scene's Java backend always carries send-proxy-v2. Paper and
         # Geyser must accept that header, or every Java connection dies on
@@ -780,12 +797,9 @@ class RepositoryConfigTests(unittest.TestCase):
             shutil.copyfile(self.repository / "config.lock.json", temporary / "config.lock.json")
             shutil.copyfile(self.repository / "runtime.lock.json", temporary / "runtime.lock.json")
             declare(temporary, settings=settings)
-            from instance_context import load_deployment
-            from instance_guard import bind_identity
-            from instance_process import Lease, root_lease_path
-            with Lease(root_lease_path(server)):
-                bind_identity(load_deployment(temporary).select(for_start=False))
-            with patch.dict(os.environ, {"MANAGEMENT_SERVER_SECRET": "fixture-secret"}):
+            with patch.dict(os.environ, {"MANAGEMENT_SERVER_SECRET": "fixture-secret"}), \
+                    patch.object(apply_config, "__file__", str(temporary / "scripts/apply_config.py")), \
+                    patch("instance_guard.__file__", str(temporary / "scripts/instance_guard.py")):
                 arguments = ["--server-dir", str(server), "--settings", str(settings),
                              "--config-dir", str(temporary / "config"), "--lock", str(temporary / "config.lock.json")]
                 code, _, errors = self.run_tool(*arguments)

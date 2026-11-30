@@ -1,2 +1,1 @@
-# Safe semantic Paper/Geyser YAML decoding; never load arbitrary YAML objects.
-PyYAML==6.0.3
+# Python 3.11+ standard library only; no third-party runtime dependencies.

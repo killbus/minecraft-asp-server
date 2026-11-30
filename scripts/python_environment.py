@@ -4,7 +4,6 @@
 import argparse
 import os
 from pathlib import Path
-import re
 import sys
 
 
@@ -33,16 +32,6 @@ def check(root, mode):
     if os.environ.get("ASP_PYTHON_SOURCE") == "pointer":
         if read_pointer(root / "settings/python.path") != selected:
             raise ValueError("Python pointer changed during selection")
-    if mode == "runtime":
-        pins = re.findall(r"^PyYAML==([^\s#]+)$", (root / "requirements.txt").read_text(encoding="utf-8"), re.M)
-        if len(pins) != 1:
-            raise ValueError("requirements.txt must declare exactly one PyYAML pin")
-        try:
-            import yaml
-        except ImportError as error:
-            raise ValueError("selected Python requires PyYAML; install -r requirements.txt explicitly") from error
-        if getattr(yaml, "__version__", None) != pins[0]:
-            raise ValueError("selected Python does not match the PyYAML pin in requirements.txt")
 
 
 def main(argv=None):
@@ -53,7 +42,7 @@ def main(argv=None):
     try:
         check(args.root, args.mode)
     except (OSError, UnicodeError, ValueError) as error:
-        print(f"[python] ERROR: {error}. Prepare .venv or settings/python.path explicitly.", file=sys.stderr)
+        print(f"[python] ERROR: {error}.", file=sys.stderr)
         return 2
     return 0
 

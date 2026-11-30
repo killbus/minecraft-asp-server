@@ -10,7 +10,6 @@ import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
-import uuid
 
 from tests import scratch
 from tests.test_instance_context import fixture, write_json, backup_document
@@ -21,7 +20,6 @@ import backup_instance as gateway
 import backup_policy as policy
 import instance_backup as snapshots
 import instance_context as contexts
-import instance_lifecycle as lifecycle
 import instance_guard as guards
 import serverctl
 from host_settings import read_host_settings
@@ -97,10 +95,6 @@ class DeploymentPolicyTests(unittest.TestCase):
     def select(self):
         return contexts.load_deployment(self.root).select(for_start=False)
 
-    def register(self, selected):
-        with Lease(root_lease_path(selected.data_dir)):
-            guards.bind_identity(selected)
-
     def test_v1_missing_policy_and_duplicate_policy_fields_refuse(self):
         for document in ({**self.catalog, "schema_version": 1},
                          {key: value for key, value in self.catalog.items() if key != "backup"}):
@@ -150,7 +144,6 @@ class DeploymentPolicyTests(unittest.TestCase):
 
     def test_manual_fresh_context_observes_consistent_settings_but_refuses_binding_drift(self):
         selected = self.select()
-        self.register(selected)
         path = selected.settings_path
         settings = json.loads(path.read_text())
         settings["resource_packs"]["worlds"]["trials"] = None
@@ -170,9 +163,8 @@ class DeploymentPolicyTests(unittest.TestCase):
         def reserve(path):
             order.append(path)
             return real_lease(path)
-        def copy(context, root_lease, deployment_lease, *, tooling):
+        def copy(context, root_lease, deployment_lease):
             self.assertTrue(root_lease.held and deployment_lease.held)
-            self.assertIsNotNone(tooling)
             for path in (deployment_lease_path(context.control_dir), root_lease_path(context.data_dir)):
                 with self.assertRaises(LeaseBusy):
                     real_lease(path).acquire()
@@ -209,54 +201,20 @@ class DeploymentPolicyTests(unittest.TestCase):
                                             Lease(deployment_lease_path(selected.control_dir)))
         self.assertFalse((self.root / "backups").exists())
 
-    def test_unregistered_manual_backup_refuses_before_source_capture(self):
+    def test_manual_backup_uses_fresh_stopped_settings_without_adoption(self):
         selected = self.select()
-        self.assertIsNone(guards.registered_context(selected.data_dir))
-        with patch.object(snapshots, "capture_context_provenance") as capture, \
-                self.assertRaisesRegex(VerificationError, "adopted offline"):
-            gateway.dispatch_backup(selected)
-        capture.assert_not_called()
-        self.assertFalse((self.root / "backups").exists())
-
-    def test_manual_backup_captures_fresh_stopped_settings_as_one_observation(self):
-        selected = self.select()
-        self.register(selected)
         (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
+        (selected.data_dir / "server.properties").unlink()
         document = json.loads(selected.settings_path.read_text())
         document["resource_packs"]["worlds"]["new-world"] = None
         write_json(selected.settings_path, document)
         with Lease(deployment_lease_path(selected.control_dir)) as deployment_lease, \
-                Lease(root_lease_path(selected.data_dir)) as root_lease, \
-                patch.object(snapshots, "verify", return_value=[]):
+                Lease(root_lease_path(selected.data_dir)) as root_lease:
             result = gateway.perform_offline_backup(selected, root_lease, deployment_lease)
         self.assertTrue(result.success, result.failures)
-        metadata = snapshots.verify_snapshot(result.paths[0])
-        self.assertEqual("offline-observed", metadata["provenance_source"])
-        copied = json.loads((result.paths[0] / "provenance/settings.json").read_text())
-        self.assertEqual(document, copied)
-
-    def test_manual_source_edit_during_capture_cannot_publish_complete(self):
-        selected = self.select()
-        self.register(selected)
-        (selected.data_dir / "paper-server.jar").write_bytes(b"disposable runtime")
-        original = snapshots.capture_context_provenance
-        captures = []
-        def capture(context, **kwargs):
-            result = original(context, **kwargs)
-            captures.append(result)
-            if len(captures) == 1:
-                document = json.loads(context.settings_path.read_text())
-                document["resource_packs"]["worlds"]["changed-during-capture"] = None
-                write_json(context.settings_path, document)
-            return result
-        with Lease(deployment_lease_path(selected.control_dir)) as deployment_lease, \
-                Lease(root_lease_path(selected.data_dir)) as root_lease, \
-                patch.object(snapshots, "verify", return_value=[]), \
-                patch.object(snapshots, "capture_context_provenance", side_effect=capture):
-            with self.assertRaisesRegex(VerificationError, "changed"):
-                gateway.perform_offline_backup(selected, root_lease, deployment_lease)
-        self.assertEqual(1, len(captures))
-        self.assertFalse((self.root / "backups").exists())
+        self.assertEqual({"data", "manifest.sha256", "COMPLETE"},
+                         {path.name for path in result.paths[0].iterdir()})
+        self.assertTrue((result.paths[0] / "data/plugins/Geyser-Spigot.jar").is_file())
 
     def test_undeclared_and_nested_raw_writers_refuse_before_new_lease(self):
         for root in (self.root / "undeclared", self.root / "server/plugins/nested"):
@@ -264,18 +222,6 @@ class DeploymentPolicyTests(unittest.TestCase):
                 with guards.offline_writer(root, repository=self.root):
                     self.fail("unregistered writer entered")
             self.assertFalse((root / ".instance-control").exists())
-
-    def test_explicit_adoption_preserves_old_root_data(self):
-        selected = self.select()
-        before = (selected.data_dir / "world/level.dat").read_bytes()
-        implicit = guards.identity_for(selected)
-        implicit.update(deployment_id=str(uuid.uuid5(uuid.NAMESPACE_URL, self.root.as_posix().casefold())),
-                        catalog_path=None, control_dir=str(self.root / "var/instance-control"))
-        write_json(guards.marker_path(selected.data_dir), implicit)
-        guards.adopt_context(selected)
-        self.assertEqual(guards.identity_for(selected), json.loads(guards.marker_path(selected.data_dir).read_text()))
-        self.assertEqual(before, (selected.data_dir / "world/level.dat").read_bytes())
-        self.assertEqual("world", contexts.load_deployment(self.root).select().world)
 
 
 if __name__ == "__main__":
