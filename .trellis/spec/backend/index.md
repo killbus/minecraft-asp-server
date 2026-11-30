@@ -22,7 +22,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [frpc Scenes](./frpc-scenes.md) | Declarative optional frpc process composition | Active |
 | [Single-world Startup](./single-world-start.md) | Native primary-save selection and complete offline snapshots | Active |
 | [Instance Lifecycle](./instance-lifecycle.md) | Isolated instances, ownership, switch transactions and snapshot namespaces | Active |
-| [Deployment Backup](./deployment-backup.md) | Catalog2 policy, layout6 recovery, tooling identity and standalone history | Active |
+| [Deployment Backup](./deployment-backup.md) | Duplicacy-native catalog v2 policy, offline state-only snapshots, mirrors and verification | Active |
 | [Historical Admission Observation](./admission-observation.md) | Frozen layout5 archive semantics, standalone verification only | Historical |
 | [Python Entry Environment](./python-entry-environment.md) | Explicit interpreter propagation and actual detached-owner identity | Active |
 | [Resource Pack Assets](./resource-pack-assets.md) | Deployment publication, immutable ZIPs and selected-instance protection | Active |
