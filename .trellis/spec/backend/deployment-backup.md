@@ -1,12 +1,16 @@
-# Deployment backup policy and history
+# Deployment backup policy and offline snapshots
 
 ## 1. Scope / Trigger
 
-Applies to catalog decoding, lifecycle backup effects, manual entrypoints, raw
-writers, current snapshot inventory and the standalone historical verifier.
-`instance-lifecycle.md` defines process ownership. `single-world-start.md`
-defines native save/pack selection. This replaces per-settings backup policy
-and implicit no-catalog operation. Windows helper tests are authorized; automatic startup checks remain required.
+Applies to catalog v2 backup policy decoding, thin native offline snapshot
+creation and retention (`scripts/instance_backup.py`), manual backup dispatch
+(`scripts/backup_instance.py`, `scripts/backup.sh`, `scripts/backup.cmd`),
+cold-start backup in `scripts/instance_lifecycle.py`, and read-only snapshot
+integrity verification (`scripts/verify_backup.py`).
+[instance-lifecycle.md](instance-lifecycle.md) defines OS `Lease` ownership.
+Heavy layout6 provenance/recovery3/tooling-hashing (`backup_recovery.py`,
+`tooling_provenance.py`, `OWNER.json`, `snapshot.json`, `provenance/`) and the
+standalone historical verifier (`legacy_backup.py`) are retired.
 
 ## 2. Signatures
 
@@ -14,40 +18,30 @@ and implicit no-catalog operation. Windows helper tests are authorized; automati
 python -B scripts/serverctl.py backup INSTANCE
 scripts/backup.sh [SERVER_DIR] [--instance ID]
 scripts/backup.cmd [SERVER_DIR] [--instance ID]
-python -B scripts/legacy_backup.py SNAPSHOT [--json]
-    [--deployment-id UUID] [--instance-id ID]
 python -B scripts/verify_backup.py SNAPSHOT [--json]
 
 decode_backup_policy(document) -> frozen BackupPolicy
 policy_document(policy) -> dict
 policy_fingerprint(policy, bases) -> str
 snapshot_options(policy, operation) -> dict
-validate_recorded_bases(values, policy) -> tuple[str, ...]
 validate_policy_binding(previous, current)
-validate_snapshot_layout(context)
+validate_backup_targets(context) -> None
+create_snapshot(context, *, operation="manual", min_interval=None, keep=None, require_all=None, required=None) -> SnapshotResult
+verify_snapshot(snapshot) -> dict
 dispatch_backup(context) -> dict
-perform_offline_backup(context, root_lease, deployment_lease, *, tooling=None)
-capture_context_provenance(context, *, generation, argv, implementation_revision=None, tooling=None)
-capture_tooling(repository) -> Tooling
-inventory_tooling(repository) -> (files, requirements_bytes)
-validate_tooling(document) -> Tooling
-validate_tooling_current(repository, tooling) -> Tooling
-validate_provenance(files, implementation_revision) -> sanitized summary
-snapshot_request(context, provenance, *, operation="manual", source_check=None)
-create_snapshot(request, *, required=None, min_interval=None, keep=None, require_all=None)
-verify_snapshot(snapshot, *, deployment_id=None, instance_id=None, require_complete=True)
+perform_offline_backup(context, root_lease, deployment_lease) -> SnapshotResult
 ```
 
 Raw directory and instance ID are mutually exclusive. Internal manual copying
-requires both actually held canonical Lease objects; environment flags confer
-no ownership. Both verification CLIs exit 0 for verified evidence, 1 for refusal
-and 2 for bad arguments. Legacy uses only the standard library and never imports
-core. Current verification is read-only and reports selected-instance integrity,
-not external dependency availability or permission to start a recovered instance.
+requires both actually held canonical `Lease` objects. `verify_backup.py` is
+read-only, creates no locks, and exits `0` for valid snapshots, `1` for invalid
+snapshots, and `2` for bad arguments. All modules use Python 3.11+ standard
+library only.
 
 ## 3. Contracts
 
-Catalog2 requires the complete top-level backup member shown here:
+Catalog v2 retains the existing top-level `backup` member for zero-migration
+compatibility:
 
 ```json
 {
@@ -60,211 +54,111 @@ Catalog2 requires the complete top-level backup member shown here:
 }
 ```
 
-All fields and exact nested keys are mandatory. Keep is integer >=1, interval
-integer >=0; booleans are not integers. Targets are nonempty ordered literal
-paths without controls, environment/template references or duplicate aliases.
-Resolve relative targets from repository root once, check lexical ancestors
-before normalization, and reject overlap/nesting with all instance, profile,
-settings, generated/control and protected source paths. Shared path/tree safety
-lives in `safe_paths.py`. Links, junctions, hardlinks and special files cannot
-become snapshot payloads. Do not probe archived paths on the current host.
+All fields and exact nested keys are mandatory. `keep` is integer >=1,
+`min_interval_minutes` is integer >=0 (booleans are not integers). `targets`
+are nonempty ordered literal paths without controls, environment/template
+references or duplicate aliases. Resolve relative targets from repository root
+once and reject overlap/nesting with `data_dir` and all `protected_paths` via
+`safe_paths.py`.
 
-One frozen policy belongs to the deployment and is shared by selected contexts.
-Each base derives `<base>/<instance_id>`; OWNER.json binds UUID and instance ID
-without policy/schema migration. First base is primary. Mirrors are independently
-attempted: failed primary fails the operation; optional mirror failures warn;
-require_all=true makes any mirror failure fatal. Cold start observes enabled/
-interval and keeps copy-failure warning/continue. Unsafe policy/path errors fail
-preflight. Switch/manual use interval zero; switch requires a new successful
-outgoing snapshot. Stop does not back up.
+Nonempty retired environment overrides (`KEEP`, `BACKUP_REQUIRE_ALL`,
+`BACKUP_MIN_INTERVAL`, `ASP_SKIP_BACKUP`, `ALLOW_ONLINE`, `SETTINGS_DIR`,
+`BACKUP_ROOT`, `BACKUP_TARGETS`) refuse mutations, including `0`. Instance
+settings permit `schema_version: 1`, `values`, and optional `resource_packs`
+only; any `backup` member refuses.
 
-Nonempty KEEP, BACKUP_REQUIRE_ALL, BACKUP_MIN_INTERVAL, ASP_SKIP_BACKUP,
-ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS refuse mutations at
-client and owner boundaries, including `0`. Instance settings permit schema1,
-values and optional resource_packs only; any backup member refuses.
+Snapshot layout under `<base>/<instance_id>/<YYYYMMDD-HHMMSS-ffffff>/`:
+- `data/`: regular-file copy of `context.data_dir` (excluding top-level
+  `.instance-control` and `.tmp`, preserving empty subdirectories). Directories
+  are validated via `checked_path` + `S_ISDIR` (never `st_nlink == 1`, because
+  POSIX directories have `st_nlink >= 2`); regular files are validated via
+  `checked_path` + `S_ISREG` + `st_nlink == 1` (rejecting symlinks, junctions,
+  hardlinks, and special files).
+- `manifest.sha256`: sorted `<64-hex-sha256>  data/<posix-relpath>\n` lines
+  computed while streaming file bytes, flushed and `fsync`ed.
+- `COMPLETE`: empty regular file written last and `fsync`ed before atomically
+  renaming `<staging>` into `<base>/<instance_id>/<timestamp>`.
 
-All manual gateways use one pure-offline dispatcher (`dispatch_backup(context)`).
-There is no resident owner or IPC backup forwarding. Offline dispatch acquires
-the deployment lease then the selected root lease through copy/prune, excluding
-any running server or racing start (`LeaseBusy`, exit `3`). Under these leases
-manual backup selects one fresh context, checks declaration/registration/policy
-binding, captures current sources, and rechecks bytes before publication.
+Target semantics and retention:
+- First target (`bases[0]`) is primary; remaining targets (`bases[1:]`) are
+  mirrors. Staging errors (`OSError`, `ValueError`, `VerificationError`) clean
+  up only the current operation's partial staging directory and are recorded as
+  per-target `SnapshotFailure(target, message)` inside `SnapshotResult`.
+- Primary failure fails `SnapshotResult.success`; optional mirror failures warn
+  unless `require_all=True`.
+- Cold-start freshness (`min_interval > 0`) scans only `<YYYYMMDD-HHMMSS-ffffff>`
+  directories under `<primary>/<instance_id>/` containing regular file
+  `COMPLETE`; if the newest is within `min_interval` minutes, returns
+  `SnapshotResult(paths=(), failures=(), skipped=True)`.
+- Pruning deletes only oldest `<YYYYMMDD-HHMMSS-ffffff>` directories containing
+  regular file `COMPLETE` beyond `keep`; unknown, historical, or incomplete
+  directories stay untouched.
 
-Core creates/verifies layout6 only, under `<base>/<instance_id>/<timestamp>`:
-snapshot.json, data/, assets/, provenance/, manifest.sha256 and completion-last COMPLETE.
-Hashed selected catalog provenance is schema2 with identity, declaration, entry,
-actual policy and resolved bases. Request options/operation/policy/provenance
-must agree. Verification enforces exact envelope, hashes, safe native payload,
-identities, timestamp binding and empty COMPLETE. Archived Windows/POSIX paths
-are validated as pure syntax independent of current OS/catalog/mounted media.
-Source settings keep unresolved secrets; native rendered data may be sensitive.
-Never pass archived settings through the current operational settings decoder;
-layout6 semantics stay fixed. New capture enforces source integrity and includes
-only recovery inputs. Stop and back up with prior valid sources before upgrading.
-Private permissions must succeed before publication.
+Manual dispatch (`backup_instance.dispatch_backup(context)`):
+- Acquires deployment lease (`deployment.lock`) then selected root lease
+  (`lease.lock`). If a running server holds either lease, raises `LeaseBusy`
+  (CLI exit `3`).
+- Reloads `load_deployment`, validates policy binding, selects
+  `fresh.select(context.instance_id, for_start=False)` directly (without
+  requiring `server.properties` or `identity.json`), and delegates to
+  `instance_backup.create_snapshot(current, operation="manual")`.
 
-Operational profiles are ignored deployment-local inputs. Provenance captures
-exact descriptor/locks/templates and selected settings bytes without Git tracking.
-There is no admission path, report capture or observation status. Retired files
-outside required source/data files are not consulted. Verification checks source
-hashes, template coverage and exact provenance membership.
-
-`provenance/deployment.json` holds the exact full catalog from the same observation;
-`catalog.json` remains the resolved selected mapping. Other declarations do not
-imply additional backed-up instances. `recovery.json` has exact schema3 keys
-`schema_version, scope, binding, inputs, external_assets, packs`, scope
-`selected-instance`. Packs references packs.json, provenance-relative.
-Its binding records path flavor and canonical repository/catalog/profile/descriptor/
-settings/data/control paths, root-adapter flag and pack_root. pack_root
-must equal repository/public/packs under the recorded path flavor. Root adapter descriptor
-is null. Decode archived
-paths lexically with recorded Windows/POSIX flavor, including supported external
-`../` declarations; never probe those paths. POSIX binding equality is case-sensitive;
-safety overlap is conservative casefold. Windows roots are drive-letter paths.
-
-Inputs are sorted exact `{name, kind, environment, defaults_complete}` objects.
-Kinds: literal, environment-reference, ambient-required, ambient-with-default.
-Defaults are complete only if every occurrence has a non-null default. Exclude
-catalog-owned entry and policy-managed PACK_URL. Eager explicit env references
-remain listed even if a later CLI override could mask them. Do not read environment
-values or record values/defaults/secret hashes. Fixed external references identify
-implementation/Python (tooling.json), Java (profile.json), runtime (runtime.lock.json),
-external pack slots (packs.json), and uncaptured entry services. Resource-packs
-has exact status/reference/slots fields: status is external iff slots is nonempty,
-reference is packs.json, and slots is the sorted external {kind,name} list. Local
-coverage derives from the exact pack inventory, never from URL guesses. Exact native and
-settings bytes may contain literals and remain private.
-
-`tooling.json` schema1 records sorted exact `scripts/**/*.{py,sh,cmd}` plus
-requirements.txt, manifest SHA256, Git revision/match, exact requirements_text and
-Python/PyYAML observations. Require serverctl, instance_backup, instance_context,
-instance_lifecycle and requirements. Traverse fail-closed; reject linked directories
-and matching hardlinked/special files. Skip bytecode/temp trees. Hash sorted compact
-ensure_ascii JSON of the map with no newline. Git equality compares the relevant
-complete tree, not whole-worktree dirtiness; a nested export must not borrow a
-parent Git repository's HEAD. Modified/export trees remain valid captures with an
-explicit external-source requirement. Archive validation proves internal consistency;
-recovery must compare exact external inventory membership and every hash.
-
-Tooling freezes at owner initialization. Fresh prepare/manual operations compare
-current bytes against that observation, including stopped-B backup through live A.
-Outgoing generation snapshots preserve frozen identity after source changes; status/
-stop stay usable. No checkout, environment secret source, runtime JAR or host
-frpc/HAProxy/TLS asset is embedded. Explicitly referenced local packs are streamed
-into assets/packs and hash-bound by provenance/packs.json; see
-[resource-pack-assets.md](resource-pack-assets.md). Offline backup requires valid selected sources, installed runtime byte integrity
-and proven ownership/exit. It is not damaged-source salvage.
-
-Recovery preserves deployment.json as evidence; when other instances are unavailable,
-derive a separate selected-only working catalog. Never restore PID/lease/IPC state
-or automatically rebind a lost/moved root identity.
-
-Inventory counts/freshness/prunes only verified owned complete layout6. Flat,
-layout2/layout3/layout4/layout5, unknown and foreign histories stay untouched, grant no freshness credit,
-and may make total history exceed keep. Corrupt owned current evidence refuses;
-core imports no historical parser. Removed targets are never cleaned. Only a
-partial created by the current operation is eligible for safe cleanup.
-
-The standalone legacy tool verifies one explicit historical flat MANIFEST.txt
-or layout2/layout3/layout4/layout5 snapshot using frozen historical rules. Layout4 retains
-its exact source/admission2/report/template/catalog/tooling/recovery semantics,
-including the old URL/SHA1-only settings grammar. Layout5 retains its frozen recovery2, admission-observation/report and local-pack
-semantics. It rejects layout6, links,
-junctions, hardlinks, special files and unsafe paths. It never writes,
-creates locks, restores, migrates, prunes or scans target lists. Historical metadata need not satisfy current operational schemas.
-
-`load_control_reference` is removed along with the retired IPC `status`/`stop`
-commands; `load_deployment` remains v2-only and preserves full catalog v2
-compatibility for existing `settings/instances.json` files (including
-`control_dir` and `timeouts`). Missing/v1 is unsupported: stop/backup using the
-prior release before upgrading. Migration preserves data and
-identities/namespaces, reconciles policy, removes old settings backup/env and
-uses bounded offline adoption for exact implicit-root identity. Rollback after
-adoption must account for identity; never delete markers to regain implicit
-startup.
-
-Candidate/source both require v2 before scratch effects. Candidate uses shared
-policy decoding/freezing/mirror results but separate evidence, always fresh copies
-(even cold disabled), and no pruning. Label keep/cold as declared but unapplied.
-Captured old destinations must remain isolated from current source/candidate
-topology. Candidate catalog provenance includes entry, alongside its policy and
-selected instance. Candidate status/stop keeps its private immutable binding.
+Read-only verification (`verify_snapshot(snapshot)` / `verify_backup.py`):
+- Requires safe directory `snapshot`, regular empty `COMPLETE`, regular
+  `manifest.sha256`, and safe `data/` tree with no symlinks/junctions/special
+  files or hardlinked regular files.
+- Parses strict `<64-hex>  data/<relpath>` manifest entries (no duplicates or
+  unsafe path components), requires manifest file set == actual `data/` file
+  set, and verifies every file's streaming SHA-256 matches.
 
 ## 4. Validation & Error Matrix
 
-| Input/event | Result |
+| Input / event | Result |
 | --- | --- |
-| Missing/v1 catalog | Migration refusal before operational effects |
+| Missing/v1 catalog | Refuse before backup effects |
 | Missing/unknown/duplicate policy keys or wrong native types | Refuse |
-| Settings backup or retired nonempty env | Migration refusal |
-| Safe policy edit under live owner | New mutations refuse until restart; outgoing copy retains captured policy |
-| Topology/protected path drift during copy/cleanup | Refuse effect; retain uncertain partial |
-| Manual B backup while A runs | Owner coordinates stopped B under deployment lease |
-| Failed IPC, live orphan or conflicting evidence | Refuse, no direct-copy fallback |
-| Offline copy racing start | Deployment lease excludes start through prune |
-| Broken policy/settings with valid v2 control fields | Authenticated status/stop remain usable |
-| Old/unknown/foreign snapshot | Preserve, no keep/freshness credit |
-| Corrupt owned current snapshot | Refuse current inventory/pruning |
-| Unavailable archived destination disk | Pure evidence verification still works |
-| Legacy tool receives layout6 | Refuse; use current verifier |
-| Any retired live admission file/report | Not read, resolved or captured |
-| Extra admission/observation/report member in a new archive | Refuse exact provenance membership |
-| Missing/corrupt required local pack | Refuse complete snapshot |
-| Hash-consistent incomplete full catalog/recovery metadata | Refuse semantic verification |
-| Tooling changed after owner initialization | Fresh operations refuse; frozen outgoing snapshot and stop remain available |
-| CLI verifies sensitive archive | Output identities/counts/digests/input names only; no paths/URLs/settings/argv/report contents |
+| Settings `backup` member or retired nonempty backup env var | Refuse |
+| Running server or concurrent writer holds lease | `LeaseBusy`, CLI exit `3` |
+| Backup target overlaps `data_dir` or protected paths | Refuse preflight |
+| Symlink, junction, hardlinked regular file, or special file under `data_dir` | Recorded as `SnapshotFailure` for that target; staging cleaned up |
+| Primary target fails | `SnapshotResult.success == False`, CLI exit `1` |
+| Mirror fails with `require_all=False` | Warning; `SnapshotResult.success == True` if primary succeeded |
+| Mirror fails with `require_all=True` | `SnapshotResult.success == False`, CLI exit `1` |
+| Unknown/historical/incomplete dir under `<base>/<instance_id>/` | Preserved untouched during freshness check and pruning |
+| Declared instance has `data_dir` without `server.properties` | Manual offline backup still succeeds |
+| `verify_backup.py` sees missing `COMPLETE`, tampered/missing/extra file, or symlink | Return exit `1` (`{"verified": false, ...}` with `--json`) |
 
 ## 5. Good / Base / Bad Cases
 
-- Base: one declared legacy root, one base, five verified current copies.
-- Good: mutually exclusive instances share bases with separate namespaces.
-- Good: historical flat/layout2/layout3/layout4/layout5 remain alongside five retained layout6 copies.
-- Bad: settings backup overrides catalog, or KEEP=0 bypasses policy.
-- Bad: failed IPC triggers uncoordinated raw copying.
-- Bad: metadata records edited settings but provenance uses stale bytes.
-- Bad: valid policy edit permits old backup paths inside a newly declared instance.
+- Base: catalog v2 declares `main`, one backup target, `keep: 5`, `cold_start`
+  60 min.
+- Good: `serverctl.py backup main` produces
+  `<base>/main/<timestamp>/{data/,manifest.sha256,COMPLETE}` and
+  `verify_backup.py` exits `0`; historical directories next to it remain
+  untouched.
+- Bad: checking `st_nlink != 1` on directories (breaks every POSIX directory).
+- Bad: reading `server.properties` inside manual offline backup when
+  `create_snapshot` does not consume `world`.
 
 ## 6. Tests Required
 
-- test_deployment_backup_policy: strict schema/env, frozen sharing, real Services
-  drift/same-selection, narrow CLI control, live/offline dispatch, lease order,
-  coherent source capture and exact adoption.
-- test_instance_backup: layout6 envelope/options/provenance, cross-host paths,
-  corruption, mirrors, mixed inventory/freshness/retention and safe cleanup.
-- Context/guard/apply/install/pack: required v2, exact raw declaration, preparation
-  before runtime installation, no unmarked/nested escape.
-- test_legacy_backup: valid flat/layout2/layout3/layout4/layout5, frozen semantic checks and exact coverage, corruption/unsafe trees,
-  no writes/locks and no core dependency.
-- Lifecycle/switch/background: helper ownership/IPC, recovery/frozen policy;
-  candidate: fresh/no-prune, mirrors, isolation and truthful labels.
-- test_backup_recovery: source-loss reconstruction, selected-only catalog, external
-  tooling membership, Windows/POSIX bindings, secret-safe CLI and semantic tampering.
-- Historical layout5 tests preserve observation/report/local-pack validation and
-  reject coherent tampering independently of live core. Current tooling tests
-  retain exact Git inventory, safe file reads and owner drift.
-- Windows and disposable Linux checks are authorized. Helpers do not establish
-  native Java/Bedrock gameplay. File identity checks on Windows use
-  real Path.lstat identity and birthtime when comparing with fstat (CPython 3.14
-  DirEntry metadata and ctime are not equivalent). Windows filename-based stat
-  infers executable bits for .cmd while fstat cannot: compare full modes within
-  each API, mask only inferred execute bits across APIs, and retain identity,
-  attributes, type, hardlink count, size and timestamp checks. POSIX retains ctime
-  and full-mode checks.
+- `tests/test_instance_backup.py`: thin snapshot structure (`data/`,
+  `manifest.sha256`, `COMPLETE`), `.instance-control`/`.tmp` exclusion,
+  `verify_backup.py` valid/tampered/missing-`COMPLETE`/extra-file/symlink
+  checks, `SnapshotFailure` on unsafe source (not escaping exception), primary
+  vs mirror/`require_all`, `keep` pruning preserving unknown/historical dirs,
+  and `cold_start.min_interval_minutes` skip.
+- `tests/test_deployment_backup_policy.py`: strict policy schema/env refusal,
+  `dispatch_backup` lease ordering, `LeaseBusy` exit `3`, and manual backup of
+  a declared instance with `server.properties` absent (no `adopt` required).
 
 ## 7. Wrong vs Correct
 
-Wrong: catch failed live IPC and copy the server directly.
-Correct: refuse uncertainty; offline dispatch needs both canonical leases and
-live dispatch needs authenticated owner/generation/deployment.
+Wrong: apply `metadata.st_nlink != 1` to walked directories.
+Correct: check `checked_path` + `stat.S_ISDIR` for directories, and reserve
+`stat.S_ISREG` + `st_nlink == 1` for regular files only.
 
-Wrong: delete all but keep directories in a base.
-Correct: prune only verified owned layout6 under the instance namespace; preserve
-historical/unknown/foreign evidence and removed targets.
-
-Wrong: import legacy verification into core as a format fallback.
-Correct: operator invokes the standalone read-only script on an explicit path.
-
-Wrong: report integrity success as a self-contained, ready-to-start recovery.
-Correct: reconstruct captured selected inputs, verify external tooling/artifacts,
-supply secret sources and repeat automated host/runtime preflight before service;
-verify gameplay claims separately.
+Wrong: let staging `VerificationError` escape `create_snapshot` and abort
+remaining mirrors.
+Correct: clean up only the current staging directory and record
+`SnapshotFailure(target, str(error))` inside `SnapshotResult`.

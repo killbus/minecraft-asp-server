@@ -1,18 +1,20 @@
 # Configuration Bundle
 
 See [instance-lifecycle.md](instance-lifecycle.md) for selected per-instance
-settings and canonical-root leases. Actual apply now takes an offline lease;
-selected/raw check/dry-run retain no-write behavior and require a declaration.
-Generic read-only comparison requires explicit `--artifact`. Every mutating raw root must match a v2 declaration and its selected
-bundle/settings, even before registration. Missing/v1 catalogs refuse writers.
-Offline preparation does not require installed runtime; startup requires automatic
-runtime/semantic checks. Backup and launch provenance preserve valid selected
-sources/runtime and recovery inputs. Rendering grammar follows.
+settings and canonical-root leases. Actual apply takes an offline root lease;
+selected/raw check/dry-run retain no-write behavior and require a v2
+declaration. Generic read-only comparison requires explicit `--artifact`. Every
+mutating raw root must match a v2 declaration and its selected bundle/settings
+(no `identity.json` adoption step is required). Missing/v1 catalogs refuse
+writers. Offline preparation does not require installed runtime; startup checks
+`runtime.lock.json`, Java major, resource-pack selection, and backup target
+safety. Paper and Geyser own their native YAML semantics (`paper_profile.py` is
+retired). Rendering grammar follows.
 Root `config/` and its locks are the public baseline. Complete operational
 bundles under `profiles/<id>/` are ignored deployment-local source inputs; only
 the profiles guide is public. Template hashes describe exact selected bytes,
 independent of Git tracking. Updating baseline source does not synchronize an
-existing local profile. Snapshot capture follows the selected local paths.
+existing local profile.
 
 > Executable contract for tracking `server/` configuration as source and
 > applying it to a host.
@@ -96,8 +98,8 @@ Instance settings shape (required by catalog instances; optional for generic rea
 Each instance declares its settings path. `--instance ID` obtains all paths
 from the selected catalog and refuses explicit raw `--server-dir`, `--config-dir`,
 `--lock` or `--settings`. Raw apply/check/dry-run requires the exact declared
-settings path explicitly and resolves original-checkout registration. No invalid
-catalog/declaration falls back to artifact comparison.
+settings path explicitly via `declared_context` (no `identity.json` registration
+is required). No invalid catalog/declaration falls back to artifact comparison.
 
 `host_settings.py` owns strict raw settings decoding without resolving secrets.
 Values names are template placeholders, not implicit environment variables;
@@ -111,13 +113,12 @@ is the sole source of these reserved generated values:
 | media_target.port | GEYSER_MEDIA_PORT | Geyser bedrock.webrtc-port |
 | geyser_advertise_address | GEYSER_ADVERTISE_ADDRESS | Geyser bedrock.signaling.advertise-addresses singleton |
 
-Each token must occur once across the bundle and be declared only in its owning
-file, with no default (omitted/null only). Parse raw templates with shared strict
-readers and require exact effective slots; a comment, shadowed/literal port or
-concatenated token is not mapping. Four native files are mandatory: properties,
-Paper global, Geyser and Spigot. Before replacement, parse their rendered bytes
-and validate the full coupled semantic contract through `paper_profile`'s pure
-evaluator. Listener binds, authentication and relay trust remain profile-owned.
+`apply_config.py` validates template SHA-256 checksums against `config.lock.json`,
+injects catalog `project_entry(context.entry)` values into the reserved entry
+placeholders, rejects duplicate entry overrides in settings/CLI/environment,
+and renders into `context.data_dir` without running a secondary PyYAML semantic
+whitelist (`paper_profile.py` is retired). Listener binds, authentication and
+relay trust remain profile-owned.
 Generate explicit media port; installed zero shorthand remains semantically
 valid when its effective port matches entry. This does not test a new game version or external IPv6 route. External scene/frpc/HAProxy/relay inputs remain separately configured.
 

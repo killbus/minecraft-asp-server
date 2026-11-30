@@ -3,18 +3,17 @@
 ## 1. Scope and trigger
 
 Applies to `serverctl.py`, instance context/process/lifecycle/backup modules,
-Paper semantic checks, launch/backup wrappers, offline writers and server-owning
-scenes. Every operational deployment requires catalog v2, including one server.
-Backup policy/evidence: [deployment-backup.md](deployment-backup.md).
-Velocity has additional performance cost and remains deferred; Geyser-Spigot
-runs inside the selected Paper JVM. No proxy/lobby JVM is provisioned.
+launch/backup wrappers, offline writers and server-owning scenes. Every
+operational deployment requires catalog v2, including one server. Backup
+policy/snapshot format: [deployment-backup.md](deployment-backup.md). Velocity
+has additional performance cost and remains deferred; Geyser-Spigot runs inside
+the selected Paper JVM. No proxy/lobby JVM is provisioned.
 
 ## 2. Signatures
 
 ```text
 python -B scripts/serverctl.py list
 python -B scripts/serverctl.py run [INSTANCE] [--world NAME] [--check]
-python -B scripts/serverctl.py adopt INSTANCE
 python -B scripts/serverctl.py backup INSTANCE
 scripts/start.sh [--instance ID] [--world NAME]
 scripts/start.cmd [--instance ID] [--world NAME] [-pause]
@@ -22,10 +21,10 @@ scripts/backup.sh [SERVER_DIR] [--instance ID]
 scripts/backup.cmd [SERVER_DIR] [--instance ID]
 ```
 
-Retired lifecycle verbs (`start`, `switch`, `status`, `stop`, `_owner`) are
-rejected with usage exit code `2`. Backup chooses a raw directory OR an
-instance ID, never both. Python 3.11+ and Linux or Windows are required.
-Catalog semantic checks use pinned `PyYAML==6.0.3` from `requirements.txt`.
+Retired lifecycle verbs (`adopt`, `start`, `switch`, `status`, `stop`,
+`_owner`) are rejected with usage exit code `2`. Backup chooses a raw directory
+OR an instance ID, never both. All operational scripts require Python 3.11+
+standard library only (zero third-party pip packages; `PyYAML` is retired).
 
 ## 3. Contracts
 
@@ -36,14 +35,8 @@ files (including `control_dir` and optional `timeouts`) load without migration.
 The exact root-profile adapter is only `legacy`, `profile: "."`,
 `directory: "server"`. Other profiles contain complete locks/templates; no YAML
 inheritance exists. Operational `profiles/<id>/` bundles are deployment-local
-ignored inputs, not public version directories.
-
-`paper_profile.py` owns semantic Paper/Geyser checks with the shared Java
-Properties parser and safe YAML reader. Duplicate keys, aliases, merges, custom
-tags and incorrect native types refuse. Entry owns the three native ports and
-advertised address; settings/CLI/render-environment duplicates refuse. Normal
-operation has no admission model, report paths, publication command or
-acceptance status.
+ignored inputs, not public version directories. Paper and Geyser own their
+native YAML configuration files (`paper_profile.py` is retired).
 
 `instance_process.py` owns nonblocking OS file leases (`deployment.lock` under
 `control_dir` and `.instance-control/lease.lock` under each instance root) and
@@ -53,27 +46,27 @@ same-directory `atomic_json`. Never unlink lock files. Linux uses nonblocking
 Java process itself holds both locks until kernel process exit. Windows uses
 `instance_process_windows.py`, which provides only `lock(fd)` (`LockFileEx`)
 and `durable_replace(source, destination)` (`MoveFileExW` `REPLACE_EXISTING |
-WRITE_THROUGH` with a 1-second monotonic bounded retry on WinError 5/32). There
-is no `SuspendedProcess`, JobObject launcher, `launch.json`, `state.json`,
-`ipc.json`, `instance_readiness.py`, or `instance_inspect.py`.
+WRITE_THROUGH` with a 1-second monotonic bounded retry on WinError 5/32).
 
-`instance_guard.py` resolves registered raw paths back to their catalog and
-unmarked paths to an exact declared v2 root. Undeclared/nested paths refuse.
-Install/apply, adoption, and mutating standalone pack selection coordinate
-solely through OS `Lease` locks. Declared adoption is explicit and offline; it
-does not move data or render templates.
+`instance_guard.py` resolves raw paths strictly against declared catalog v2
+roots (`declared_context`, rejecting undeclared or nested descendant paths),
+validates selected source paths (`validate_selected_paths`), and coordinates
+offline mutators (`apply_config`, `install_runtime`, `select_resource_pack`)
+through root `Lease` locks (`offline_writer`). There is no `adopt` command or
+`.instance-control/identity.json` marker: any declared catalog v2 instance can
+be started, backed up, or configured directly.
 
 `instance_lifecycle.py` owns the stateless preflight and direct launch
 pipeline:
-- `preflight(context, *, tooling=None)` runs read-only validation of backup
-  environment, tooling inventory, instance adoption, runtime lock, Java major,
-  Paper/Geyser semantics, resource-pack selection, and backup request safety.
+- `preflight(context)` runs read-only validation of backup environment,
+  `runtime.lock.json` SHA-256 integrity, Java major version, resource-pack
+  selection, and backup target path safety.
 - `run_instance(deployment, instance=None, world=None, *, executor=None)`
   acquires the deployment lease then instance root lease, reloads and runs
-  `preflight`, performs an optional cold-start offline layout6 snapshot if
-  enabled (warning and continuing on copy failure), writes any world
-  resource-pack properties projection, binds instance identity, and then hands
-  off directly to the Paper JVM:
+  `preflight`, performs an optional cold-start offline snapshot via
+  `instance_backup.create_snapshot(..., operation="cold")` if enabled (warning
+  and continuing on copy/safety failure), writes any world resource-pack
+  properties projection, and then hands off directly to the Paper JVM:
   - **Linux**: sets both lease FDs inheritable, flushes stdio, changes cwd to
     `context.data_dir`, and calls `os.execv(argv[0], list(argv))`. No resident
     Python process remains; Paper owns the native TTY directly.
@@ -82,15 +75,16 @@ pipeline:
     leases in `finally`, and propagates Java's exit code.
 
 There is no resident Python supervisor, loopback IPC server, background daemon,
-startup readiness probe, or automated online switch. Operators stop Paper
-directly in its console (`stop`) or via `scripts/scenes/frpc.sh down` (`tmux
-send-keys stop` + bounded `pane_dead` wait). Switching instances or worlds is
-an explicit stop followed by starting the target `--instance` / `--world` while
-leaving independent frp/HAProxy/packs windows intact.
+startup readiness probe, `paper_profile` YAML gate, or automated online switch.
+Operators stop Paper directly in its console (`stop`) or via
+`scripts/scenes/frpc.sh down` (`tmux send-keys stop` + bounded `pane_dead`
+wait). Switching instances or worlds is an explicit stop followed by starting
+the target `--instance` / `--world` while leaving independent frp/HAProxy/packs
+windows intact.
 
 All manual backup routes share `backup_instance.dispatch_backup(context)`,
-which acquires deployment and root OS `Lease` locks and runs offline layout6
-backup directly. If the server is running and holds its leases, backup fails
+which acquires deployment and root OS `Lease` locks and runs thin offline
+snapshots directly. If the server is running and holds its leases, backup fails
 with `LeaseBusy` (exit `3`).
 
 Scenes preflight via `check_scene.py` (`instance_lifecycle.preflight`) before
@@ -103,10 +97,10 @@ Interpreter selection follows [python-entry-environment.md](python-entry-environ
 
 | Condition | Outcome |
 | --- | --- |
-| Invalid profile/settings/save/runtime/Java | Refuse preflight (exit 2) before launching JVM |
+| Invalid profile/settings/save/runtime/Java/backup target | Refuse preflight (exit 2) before launching JVM |
 | Held deployment or instance lease | `LeaseBusy` (exit 3); no concurrent JVM or offline mutation |
-| Retired CLI verb (`start`, `switch`, `status`, `stop`, `_owner`) | Usage refusal (exit 2) |
-| Cold-start backup copy failure | Print warning and continue JVM launch |
+| Retired CLI verb (`adopt`, `start`, `switch`, `status`, `stop`, `_owner`) | Usage refusal (exit 2) |
+| Cold-start backup copy or safety failure (`OSError`, `RuntimeFailure`, `ValueError`, `VerificationError`) | Print warning and continue JVM launch |
 | Missing/v1 catalog | Refuse with migration guidance (exit 2) |
 | Retired admission file/reference malformed, missing, linked or unreadable | Not consulted by normal operation |
 | Required source/runtime/native/pack file unsafe or changed | Refuse with safety checks (exit 2) |
@@ -118,40 +112,42 @@ failure, `2` invalid/unsafe preflight or usage error, `3` lease busy.
 
 - Base: catalog v2 declares `main` (or `legacy` at `server/`), one shared
   backup policy, and explicit host settings.
-- Good: `start.sh --instance main --world trials` runs stateless preflight,
-  acquires `flock` leases, and `os.execv`s Paper directly with native TTY;
-  concurrent `serverctl.py backup main` returns exit `3` until Paper exits.
+- Good: `start.sh --instance main --world trials` runs stdlib-only stateless
+  preflight, acquires `flock` leases, and `os.execv`s Paper directly with
+  native TTY without prior `adopt` or `PyYAML`; concurrent `serverctl.py backup
+  main` returns exit `3` until Paper exits.
 - Bad: point two instances at one writable save/plugin database.
-- Bad: reintroduce console stdout regexes as a hard startup readiness gate or
-  spawn a resident Python pipe wrapper around Paper's TTY.
+- Bad: reintroduce `PyYAML` startup whitelists, `identity.json` adoption gates,
+  stdout regex readiness probes, or resident Python pipe wrappers.
 
 ## 6. Required tests
 
 - `test_instance_process.py`: nonblocking `Lease` exclusion, `LeaseBusy`,
-  `set_inheritable()` POSIX handoff to a disposable child process (busy while
-  running, released immediately on exit), and `atomic_json`.
+  `set_inheritable()` POSIX handoff to a disposable child process, and
+  `atomic_json`.
 - `test_instance_windows_publication.py`: `durable_replace` WinError 5/32
   bounded retry against a real destination read handle.
 - `test_instance_lifecycle.py`: stateless `preflight`, `run_instance` lease
-  ordering, optional cold-start backup, direct `execv` / Windows foreground
-  invocation, and exit-code propagation.
+  ordering, cold-start `VerificationError`/`OSError` warn-and-continue, direct
+  `execv` / Windows foreground invocation, and exit-code propagation.
 - `test_instance_entrypoints.py`, `test_removed_admission.py`,
-  `test_deployment_backup_policy.py`, `test_frpc_scene_manifest.py`,
-  `test_python_environment.py`, `test_instance_guard.py`,
-  `test_apply_config.py`, `test_resource_pack_assets.py`,
-  `test_recovery_tooling.py`: CLI surface (`list`/`run`/`adopt`/`backup` only,
-  retired verbs exit `2`), pure offline backup `LeaseBusy` exit `3`, lease-only
-  offline writers, and Python-free `frpc.sh down` bounded `tmux send-keys stop`.
+  `test_deployment_backup_policy.py`, `test_instance_backup.py`,
+  `test_frpc_scene_manifest.py`, `test_python_environment.py`,
+  `test_instance_guard.py`, `test_apply_config.py`, `test_entry_config.py`,
+  `test_install_runtime.py`: CLI surface (`list`/`run`/`backup` only, retired
+  `adopt` and lifecycle verbs exit `2`), stdlib-only execution with no `PyYAML`
+  installed, pure offline backup `LeaseBusy` exit `3`, no-`identity.json`
+  declared-instance operation, and Python-free `frpc.sh down`.
 
 ## 7. Wrong versus correct
 
-Wrong: wrap Paper in a resident Python owner reading stdout pipes and killing
-the JVM when a console log regex times out.
-Correct: run stateless preflight, acquire OS file `Lease` locks, and hand off
-directly to Paper via `os.execv` (Linux with inheritable FDs) or native
-console `subprocess.run` (Windows).
+Wrong: require `PyYAML`, 30-key YAML startup assertions, and `serverctl adopt`
+before launching or backing up a declared instance.
+Correct: verify `runtime.lock.json`, Java major, resource-pack selection, and
+backup target safety using Python stdlib only, hold OS `Lease` locks, and hand
+off directly to Paper.
 
-Wrong: scan OS process or port tables (`NtQueryInformationProcess`, `/proc/net`,
-`iphlpapi`) to infer whether an instance is running.
-Correct: rely on nonblocking OS `Lease` locks (`flock` / `LockFileEx`) held by
-the active launch and all offline mutators.
+Wrong: catch only `OSError` around cold-start backup while `create_snapshot`
+can emit `VerificationError`.
+Correct: degrade all cold-start backup copy/safety failures to a warning and
+continue launching the JVM.
