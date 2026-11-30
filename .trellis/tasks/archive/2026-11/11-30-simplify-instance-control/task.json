@@ -1,0 +1,29 @@
+{
+  "id": "simplify-instance-control",
+  "name": "simplify-instance-control",
+  "title": "Simplify instance lifecycle control plane",
+  "description": "Remove resident Python lifecycle owner, IPC, and brittle readiness checks in favor of stateless scripts and direct JVM execution",
+  "status": "completed",
+  "dev_type": null,
+  "scope": null,
+  "package": null,
+  "priority": "P2",
+  "creator": "killbus",
+  "assignee": "killbus",
+  "createdAt": "2026-11-30",
+  "completedAt": "2026-11-30",
+  "branch": null,
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "11-30-native-direct-jvm-launcher",
+    "11-30-simplify-config-and-backup"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}
