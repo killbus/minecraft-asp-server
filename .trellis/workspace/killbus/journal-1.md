@@ -781,3 +781,26 @@ Removed resident Python Owner, loopback IPC, instance_readiness.py, instance_ins
 ### Status
 
 [OK] **Completed**
+
+
+## Session 26: Remove paper_profile, adopt ceremony, and heavy backup layers
+<!-- trellis-session: v=2 fp=7eea826d7d6b6753 -->
+
+**Date**: 2026-11-30
+**Task**: Remove paper_profile, adopt ceremony, and heavy backup layers
+**Branch**: `main`
+
+### Summary
+
+Completed Child 2 and Parent simplification via Paseo design and review loops: deleted legacy_backup.py, backup_recovery.py, paper_profile.py, and tooling_provenance.py (-6973 net lines); eliminated PyYAML dependency and enabled system Python 3.11+ PATH fallback; removed adopt/identity.json ceremony; replaced layout6 provenance with thin native offline snapshots (data/, manifest.sha256, COMPLETE) and stdlib verify_backup.py; synced backend specs.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `77fb1f9` | refactor: drop paper_profile, adopt ceremony, and legacy backup layers |
+| `bc2027a` | docs: sync backend specs for stdlib launcher and thin offline backup |
+
+### Status
+
+[OK] **Completed**
