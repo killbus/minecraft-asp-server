@@ -1,0 +1,28 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 2,
+  "criteria": {
+    "D1": "met",
+    "D2": "met",
+    "D3": "met",
+    "D4": "met",
+    "D5": "met",
+    "D6": "met",
+    "D7": "met",
+    "D8": "met"
+  },
+  "blocking_findings": [],
+  "assumptions_for_human_review": [
+    "Round 2 verification of G1 (resolved): (1) tests/test_removed_admission.py confirmed at baseline e99f184 to call lifecycle.preflight (L60, L170), lifecycle.Services().revalidate (L146), and loop for action in (\"run\", \"start\", \"switch\") asserting exit 0 (L81-L86), contradicting AC2; design.md section 8 now lists it as updated with the stateless preflight and exit-2 start/switch contracts. (2) tests/test_apply_config.py confirmed to patch instance_inspect.assert_no_foreign_game (L302), instance_guard.owned_deployment_child (L417), and test_incomplete_child_launch_refuses_mutation writing a lone launch.json (L446-L449); section 8 now lists it as updated to the section 5.4 lease-only contracts. (3) tests/fixtures/instance_process_helper.py confirmed to define owner and lifecycle_owner modes depending on windows.SuspendedProcess, process.launch, instance_lifecycle.Owner, and serverctl.run_owner, with a self-contained disposable child mode; section 8 now explicitly deletes the two owner modes and constrains consumers (tests/test_instance_process.py, tests/test_instance_lifecycle.py) to the disposable child mode. All test files referencing deleted symbols at baseline are now in section 8 deleted or modified lists; no new violations were introduced by the revision.",
+    "design.md section 2 [ASSUMPTION]: removing load_control_reference/ControlReference from scripts/instance_context.py is safe because only serverctl.py status/stop called it. Re-verified round 2 at baseline e99f184: sole production callers are scripts/serverctl.py L16/L195/L240 (status/stop subcommands, removed per prd.md R2); residual test references live in tests/test_deployment_backup_policy.py L199/L217/L234 (in section 8 modified list) and tests/test_instance_background.py L129 (deleted per section 8).",
+    "design.md section 2 [ASSUMPTION]: retain the --mode control alias in scripts/python_environment.py / scripts/python-env.sh so only frpc.sh down stops calling it, minimizing blast radius outside R4. Re-verified: flag exists at scripts/python_environment.py L51; scripts/scenes/frpc.sh sources python-env.sh at L858 (server-start path, retained) and L1122 (cmd_down, removed per section 5.5).",
+    "design.md section 5.2 [ASSUMPTION]: optional keyword-only executor=None hook on run_instance so unit tests can verify argv construction and lease-held execution without spawning a real JVM or patching os.execv globally; default path unchanged.",
+    "Unmarked but sourced: section 5.2 drops the generation field from Prepared and passes generation=None to capture_context_provenance. Sourced: scripts/instance_backup.py accepts generation=None (offline-observed label), and baseline cold/manual paths already pass generation=None (instance_lifecycle.py L197, backup_instance.py L53).",
+    "Unmarked but sourced: section 5.3 exit codes (0 success/Java code, 1 RuntimeFailure/backup failure, 2 VerificationError/ProcessSafetyError/OSError/argparse, 3 LeaseBusy) match .trellis/spec/backend/instance-lifecycle.md section 4 (0/1/2/3) and prd.md R3.",
+    "Unmarked minor spec deviation not itemized in section 6: section 5.4 removes the owned=None keyword from perform_offline_backup, whose signature appears in .trellis/spec/backend/deployment-backup.md. Justified by the removal of live-owner IPC (covered by section 6 row 3), but the signature change itself is not called out in section 6 - worth confirming for the Phase 3.3 spec sync.",
+    "Note: scripts/instance_process.py also defines OwnedChild (L238) and _validate_identity (L151), used only by the removed launch()/process_identity path. section 5.1 exports ONLY excludes them; implementation should delete them so no stale code remains.",
+    "Note for AC1 verification: the design scopes its rg check to scripts/, which is correct. tests/ contains fixture string literals (tests/test_instance_backup.py L119 .instance-control/state.json; tests/test_instance_windows_publication.py L24 state.json target) that a repository-wide substring scan would false-positive on - keep the check scoped to scripts/ as written."
+  ],
+  "escalation_reason": ""
+}

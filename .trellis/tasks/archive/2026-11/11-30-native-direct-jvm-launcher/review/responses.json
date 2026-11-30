@@ -1,0 +1,24 @@
+{
+  "round": 2,
+  "scope_summary": "本轮仅针对 F1 做最小修复：恢复 scripts/scenes/frpc.sh cmd_down 的 2 秒有界轮询和超时告警，并让延迟退出后的 teardown 走正常 kill-session；未改 design.md non-goals 范围或除测试桩、down 用例之外的模块。",
+  "changes": [
+    {
+      "file": "scripts/scenes/frpc.sh",
+      "intent": "将 cmd_down 的固定 2 秒等待与计时恢复在 pane_dead 轮询循环内，pane 未退出才等待；把循环内读取失败由 out-of-loop break 改为保留 session 返回 1，维持不强制 kill",
+      "spec_clause": "design.md §5.5"
+    },
+    {
+      "file": "tests/test_frpc_scene_manifest.py",
+      "intent": "扩展 tmux 桩支持延迟 pane 退出，新增 FRPC_STOP_TIMEOUT=5 的有界超时与延迟退出后正常 kill-session 行为覆盖",
+      "spec_clause": "design.md §5.5 / AC4"
+    }
+  ],
+  "test_notes": "使用 .venv\\Scripts\\python.exe -m unittest tests.test_frpc_scene_manifest tests.test_instance_entrypoints -v 运行，51 项全部通过；新增超时用例观察到返回 1、发出 WARNING、未调用 kill-session，延迟退出用例观察到 send-keys stop 后轮询到 pane_dead=1 并调用 kill-session。这些断言只记录被观察行为，不作为架构合规证据。",
+  "finding_responses": [
+    {
+      "id": "F1",
+      "response": "ACCEPTED",
+      "action_or_evidence": "已做最小修复：scripts/scenes/frpc.sh 中 pane_dead 读取后的 2 秒等待和 _elapsed 累加移入轮询循环，pane 仍存活才等待；循环内 tmux 读取失败由原 out-of-loop break 改为 return 1，保留 session 且不强制 kill。tests/test_frpc_scene_manifest.py 新增 FRPC_STOP_TIMEOUT=5 超时用例与延迟退出用例，指定两个测试模块共 51 项 unittest 全部通过。"
+    }
+  ]
+}

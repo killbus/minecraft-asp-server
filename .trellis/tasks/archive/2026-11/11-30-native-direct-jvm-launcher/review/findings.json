@@ -1,0 +1,60 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 2,
+  "system_context": {
+    "production_entries": [
+      "scripts/start.sh:38 — Linux launcher ends with `exec \"$ASP_PYTHON\" -B \"$SCRIPT_DIR/serverctl.py\" run ...`",
+      "scripts/start.cmd:48 — Windows launcher runs `\"%ASP_PYTHON%\" -B \"%SCRIPT_DIR%serverctl.py\" run ...`",
+      "scripts/scenes/frpc-shared-tcp.sh:1883-1884 — production scene `down` verb dispatches cmd_down",
+      "scripts/scenes/frpc-shared-tcp.sh:1783 — cmd_down delegates teardown to `\"$FRPC_SH\" down`",
+      "scripts/scenes/frpc.sh:1228-1229 — frpc.sh `down)` verb dispatches cmd_down",
+      "scripts/backup.sh:7 and scripts/backup.cmd:10 — offline backup entrypoints into backup_instance.py",
+      "scripts/publish_pack.py:124 — offline pack publication CLI"
+    ],
+    "upstream_callers": [
+      "scripts/scenes/frpc.sh:861 — cmd_up composes `ASP_PYTHON=... bash scripts/start.sh` for the server tmux pane",
+      "scripts/scenes/frpc-shared-tcp.sh:1526 — shared scene builds the server pane command `bash scripts/start.sh`",
+      "scripts/scenes/frpc-shared-tcp.sh:1470 — pre-sidecar preflight calls check_scene.py",
+      "scripts/check_scene.py:48-49 — delegates read-only preflight to instance_lifecycle.preflight",
+      "scripts/serverctl.py:55-56 — dispatches run_instance; scripts/serverctl.py:63-66 — dispatches backup_instance.dispatch_backup",
+      "scripts/backup_instance.py:64 — dispatch_backup; scripts/backup_instance.py:68-69 acquires deployment then root lease"
+    ],
+    "downstream_dependencies": [
+      "scripts/instance_lifecycle.py:106-107 — acquires deployment lease then instance root lease",
+      "scripts/instance_lifecycle.py:86-95 — POSIX set_inheritable + chdir + os.execv; Windows foreground subprocess.run",
+      "scripts/instance_process.py:83-104 — LockFileEx path on Windows / flock nonblocking on POSIX; scripts/instance_process.py:107-111 set_inheritable",
+      "scripts/instance_process_windows.py:26-29 lock(); scripts/instance_process_windows.py:32-42 durable_replace()",
+      "scripts/instance_lifecycle.py:112-123 — cold-start create_snapshot; scripts/instance_lifecycle.py:130 — instance_guard.bind_identity",
+      "scripts/instance_guard.py:106 — adopt_context holds deployment + root leases; scripts/instance_guard.py:133 — offline_writer holds root lease",
+      "scripts/publish_pack.py:68-70 — deployment lease plus every declared instance root lease",
+      "scripts/scenes/frpc.sh:1127 — tmux send-keys stop; scripts/scenes/frpc.sh:1137-1155 — bounded pane_dead poll, WARNING/return 1, kill-session"
+    ],
+    "module_and_spec_responsibility": "design.md §2/§3 assign one responsibility per module: scripts/serverctl.py is the stateless CLI (list/run/adopt/backup, §5.3); scripts/instance_lifecycle.py is the stateless launch pipeline (preflight + run_instance, §5.2); scripts/instance_process.py and instance_process_windows.py are the OS Lease primitives and may not import higher layers (§3 rule 1, §5.1); scripts/backup_instance.py is pure offline dispatch with lease-only exclusion (§5.4); scripts/scenes/frpc.sh cmd_down is the native tmux teardown with no Python dependency (§3 rule 4, §5.5). scripts/check_scene.py, instance_guard.py and publish_pack.py sit at their documented entry/guard layers."
+  },
+  "spec_conformance_summary": "Round-2 delta is confined to scripts/scenes/frpc.sh cmd_down and its scene test. cmd_down now polls pane_dead in a bounded 2s loop with _elapsed advanced inside the loop, reaches the WARNING/return 1 branch without kill-session on timeout, and keeps the already-dead and no-server/deferred branches intact; it still has zero Python dependency and gained no new module edge.",
+  "test_assertion_review": "Round-2 diff touches only tests/test_frpc_scene_manifest.py, and every change is additive (no assertion deleted or loosened). test_down_times_out_after_bounded_polling_without_force_kill (:513-528) pins design §5.5 timeout semantics: exit 1, the \"server did not exit within 5s\" WARNING, and no kill-session; with a stub that never reports pane_dead=1 it genuinely exercises the bounded poll loop. test_down_skips_send_keys_for_already_dead_server_pane (:498-511) pins the skip-stop + kill-session branch and, by passing under the script's `set -eu`, shows the unset-_elapsed short-circuit path is safe. test_down_polls_until_delayed_pane_exit_then_kills_session (:530-546) pins stop-then-kill but resolves on the immediate post-send-keys read at scripts/scenes/frpc.sh:1132 (the stub sleeps 3s on its first list-panes after send-keys), so it does not independently exercise loop iteration; this does not solidify a non-conforming design because the timeout test covers the loop itself. The rest of the ticket's test changes were reviewed in round 1 and their deletions target only mechanisms §6 explicitly retires. I re-ran tests.test_frpc_scene_manifest and tests.test_instance_entrypoints (51 tests, OK); this is used only to confirm observed behavior, not as architecture evidence.",
+  "blocking_findings": [],
+  "resolved_previous": [
+    "F1 — scripts/scenes/frpc.sh cmd_down: the 2s sleep and _elapsed increment now live inside the pane_dead poll loop (scripts/scenes/frpc.sh:1137-1146), the loop is bounded by STOP_TIMEOUT, the timeout path prints the WARNING and returns 1 without kill-session (:1148-1151), and the former out-of-loop `break` is replaced by return 1 (:1138-1141). Timeout behavior is now covered by tests/test_frpc_scene_manifest.py:513-528, which passes and returns within the bounded budget."
+  ],
+  "withdrawn": [],
+  "follow_ups": [
+    {
+      "location": "docs/INSTANCE-SOP.md:241-258",
+      "issue": "The operator SOP still documents `serverctl.py status`, `start`, `switch` and `stop` (and the background-owner/console handoff semantics). Those verbs were removed by this ticket and now exit 2, so following the SOP fails at the first command.",
+      "why_out_of_scope": "Documentation sync is outside this ticket's architecture clauses (design §4 does not include docs; spec sync is Phase 3.3), but the affected procedure is on the production operator path."
+    },
+    {
+      "location": "scripts/publish_pack.py:35-59",
+      "issue": "A second Win32/POSIX rename FFI (MoveFileExW / renameat2) lives here while design §2 designates instance_process_windows.py as the single Win32 adapter; the no-clobber pivot could be expressed through that adapter boundary instead of a parallel ctypes block.",
+      "why_out_of_scope": "Baseline code that this diff only touched to remove owner/foreign-process guards; changing it would exceed the ticket's file inventory."
+    }
+  ],
+  "discarded_count": {
+    "unreachable": 0,
+    "out_of_scope": 0,
+    "no_clause": 0
+  },
+  "escalation_reason": ""
+}

@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Verify lifecycle contract alignment with design.md §6"}
+{"file": ".trellis/spec/backend/frpc-scenes.md", "reason": "Verify frpc.sh down POSIX and tmux teardown behavior"}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Verify offline backup and LeaseBusy exclusion"}
