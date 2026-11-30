@@ -165,6 +165,10 @@ class RealTmuxEnvironmentTests(unittest.TestCase):
         environment = root / "venv chosen environment"
         venv.EnvBuilder(with_pip=False, symlinks=os.name != "nt").create(environment)
         executable = environment / "bin/python"
+        site = subprocess.check_output(
+            [str(executable), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+            text=True,
+        ).strip()
         (Path(site) / "asp_tmux_marker.py").write_text("VALUE = 'selected-venv'\n")
         probe = '''import asp_tmux_marker, json, os, sys
 from pathlib import Path

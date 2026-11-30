@@ -121,33 +121,34 @@ class DirectLaunchTests(unittest.TestCase):
     def test_disposable_linux_handoff_keeps_leases_until_jvm_exit(self):
         if os.name == "nt":
             self.skipTest("os.execv lease inheritance is POSIX-specific")
+        from instance_process import deployment_lease_path
+        import time
+
         with scratch.strict_directory("lease-handoff-") as root:
-            deployment = FakeDeployment(root)
             holder = subprocess.Popen(
-                [PYTHON, "-B", str(HELPER), "holder", str(root), "1"],
+                [PYTHON, "-B", str(HELPER), "holder", str(root), "15"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             )
+            deployment_lock = deployment_lease_path(root / "control")
+            instance_lock = root_lease_path(root / "data")
             try:
-                deadline = 8
-                import time
-                while not (root / "ready").exists():
+                deadline = time.monotonic() + 8
+                while not (root / "helper-started.json").exists():
                     if holder.poll() is not None:
                         self.fail(holder.stderr.read().decode())
                     if time.monotonic() > deadline:
                         self.fail("lease holder did not become ready")
                     time.sleep(0.02)
-                for lease in (deployment.control_dir / "deployment.lock",
-                              root_lease_path(deployment.instances["a"].data_dir)):
+                for lease in (deployment_lock, instance_lock):
                     with self.assertRaises(LeaseBusy):
                         Lease(lease).acquire()
-                (deployment.instances["a"].data_dir / "helper-exit").touch()
+                (root / "helper-exit").touch()
                 self.assertEqual(0, holder.wait(8))
-                for lease in (deployment.control_dir / "deployment.lock",
-                              root_lease_path(deployment.instances["a"].data_dir)):
+                for lease in (deployment_lock, instance_lock):
                     with Lease(lease):
                         pass
             finally:
-                (deployment.instances["a"].data_dir / "helper-exit").touch()
+                (root / "helper-exit").touch()
                 if holder.poll() is None:
                     holder.kill()
                     holder.wait(8)

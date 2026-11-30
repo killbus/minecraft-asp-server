@@ -81,6 +81,7 @@ class InstanceProcessTests(unittest.TestCase):
             with self.assertRaises(process.LeaseBusy):
                 process.Lease(alias).acquire()
 
+    @unittest.skipUnless(os.name == "nt", "Windows adapter imports msvcrt")
     def test_windows_only_exports_lock_and_durable_replace(self):
         import instance_process_windows as windows
 
