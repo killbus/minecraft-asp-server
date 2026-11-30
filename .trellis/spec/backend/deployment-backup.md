@@ -23,11 +23,10 @@ policy_document(policy) -> dict
 policy_fingerprint(policy, bases) -> str
 snapshot_options(policy, operation) -> dict
 validate_recorded_bases(values, policy) -> tuple[str, ...]
-load_control_reference(root, catalog_path=None) -> ControlReference
 validate_policy_binding(previous, current)
 validate_snapshot_layout(context)
 dispatch_backup(context) -> dict
-perform_offline_backup(context, root_lease, deployment_lease, *, owned=None, tooling=None)
+perform_offline_backup(context, root_lease, deployment_lease, *, tooling=None)
 capture_context_provenance(context, *, generation, argv, implementation_revision=None, tooling=None)
 capture_tooling(repository) -> Tooling
 inventory_tooling(repository) -> (files, requirements_bytes)
@@ -84,21 +83,12 @@ ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS refuse mutations at
 client and owner boundaries, including `0`. Instance settings permit schema1,
 values and optional resource_packs only; any backup member refuses.
 
-Owner policy/bases are fixed until stop/edit/start. New switch/manual preflight,
-same-selection, revalidation and recovery compare against that binding. After
-safe policy-only edits, an outgoing captured generation may still snapshot using
-its old policy and bytes. catalog_layout freezes the entire non-backup catalog,
-so other-instance/control/profile changes cannot redirect protection. Copy,
-publication, prune and own-partial cleanup recheck current topology and captured
-base safety. Unsafe/uncertain cleanup leaves the partial intact.
-
-All manual gateways use one dispatcher. A live owner gets authenticated IPC
-before any target root lease; contradictory/incomplete evidence or failed IPC
-refuses without offline fallback. Offline dispatch holds deployment then root
-leases through copy/prune, excluding a racing start. Under these leases manual
-backup selects one fresh context, checks declaration/registration/policy binding,
-captures current sources, and rechecks bytes before publication. Generation
-snapshots instead preserve launch-captured bytes.
+All manual gateways use one pure-offline dispatcher (`dispatch_backup(context)`).
+There is no resident owner or IPC backup forwarding. Offline dispatch acquires
+the deployment lease then the selected root lease through copy/prune, excluding
+any running server or racing start (`LeaseBusy`, exit `3`). Under these leases
+manual backup selects one fresh context, checks declaration/registration/policy
+binding, captures current sources, and rechecks bytes before publication.
 
 Core creates/verifies layout6 only, under `<base>/<instance_id>/<timestamp>`:
 snapshot.json, data/, assets/, provenance/, manifest.sha256 and completion-last COMPLETE.
@@ -183,13 +173,15 @@ semantics. It rejects layout6, links,
 junctions, hardlinks, special files and unsafe paths. It never writes,
 creates locks, restores, migrates, prunes or scans target lists. Historical metadata need not satisfy current operational schemas.
 
-load_control_reference accepts only duplicate-free valid catalog2 JSON and valid
-UUID/control/timeouts. It intentionally ignores broken policy/settings/media and
-retired env for status/stop. Missing/v1 is unsupported: stop/backup using the prior
-release before upgrading. Migration preserves data and identities/namespaces,
-reconciles policy, removes old settings backup/env and uses bounded offline
-adoption for exact implicit-root identity. Rollback after
-adoption must account for identity; never delete markers to regain implicit startup.
+`load_control_reference` is removed along with the retired IPC `status`/`stop`
+commands; `load_deployment` remains v2-only and preserves full catalog v2
+compatibility for existing `settings/instances.json` files (including
+`control_dir` and `timeouts`). Missing/v1 is unsupported: stop/backup using the
+prior release before upgrading. Migration preserves data and
+identities/namespaces, reconciles policy, removes old settings backup/env and
+uses bounded offline adoption for exact implicit-root identity. Rollback after
+adoption must account for identity; never delete markers to regain implicit
+startup.
 
 Candidate/source both require v2 before scratch effects. Candidate uses shared
 policy decoding/freezing/mirror results but separate evidence, always fresh copies

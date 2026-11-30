@@ -1,9 +1,12 @@
 # frpc Scenes
 
-Instance selection and Python-owner teardown extend this contract; see
+Instance selection and stateless preflight extend this contract; see
 [instance-lifecycle.md](instance-lifecycle.md). Scenes preflight the selected
-instance and authenticate lifecycle stop before waiting for owner completion.
-A failed stop must leave the scene intact. Switch does not restart sidecars.
+instance before starting sidecars. Scene `down` requires no Python: when a live
+non-deferred `server` tmux pane exists (`pane_dead != 1`), it sends `stop` +
+Enter via `tmux send-keys` and polls `pane_dead == 1` in bounded 2s steps up to
+`FRPC_STOP_TIMEOUT`, leaving the session intact (exit `1`) on timeout or error;
+when `pane_dead == 1` already, it skips `send-keys` and kills the session.
 Server-owning scenes require catalog2; missing/v1 refuses before sidecars.
 Serverless/deferred composition and the --config scene syntax remain supported.
 Server-owning catalog scenes reject custom --haproxy-config; generic custom
@@ -12,8 +15,7 @@ Native entry generation affects only Paper/Geyser configuration; scene target
 arguments and frpc/HAProxy/media relay inputs remain separately configured and
 validated. Startup never applies or repairs native entry drift.
 Selected settings contain ordinary values/resource_packs only; deployment backup policy
-is shared through the catalog. Stop uses the narrow v2 control reference even
-when backup/settings are damaged. Owned pack assets use deployment public/packs
+is shared through the catalog. Owned pack assets use deployment public/packs
 and fixed /packs/; server/packs is not a shared publication store. Local asset
 references and before-sidecar checks follow resource-pack-assets.md.
 Interpreter resolution and literal propagation into each tmux pane follow
