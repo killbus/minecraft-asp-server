@@ -274,8 +274,10 @@ Manifest mode uses each section's `binary`, never the global `FRPC`.
    placeholder.
 
 `--defer-server` is an internal composition switch: it reserves the server
-placeholder even when the manifest says `server = false`. This is what
-`frpc-shared-tcp.sh` uses before it starts HAProxy and then the server.
+placeholder even when the manifest says `server = false`, and leaves server
+preflight and launch ownership to the outer composer (`frpc-shared-tcp.sh`) so
+`check_scene.py` runs once before sidecars rather than repeating inside the
+deferred `frpc.sh` call.
 
 `frpc-shared-tcp.sh` ordering is always:
 

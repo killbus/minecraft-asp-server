@@ -854,7 +854,7 @@ cmd_up() {
         echo "[frpc] ERROR: selection requires a scene that starts a server" >&2
         exit 2
     fi
-    if [ "$_want_server" -eq 1 ]; then
+    if [ "$_want_server" -eq 1 ] && [ "$_defer_server" -eq 0 ]; then
         . "$ROOT/scripts/python-env.sh"
         asp_python "$ROOT" runtime || return 2
         quote_sh "$ASP_PYTHON"
@@ -863,14 +863,14 @@ cmd_up() {
         if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
         if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
         "$ASP_PYTHON" -B "$ROOT/scripts/check_scene.py" "$@" || return 2
-    fi
-    if [ -n "$_instance_name" ]; then
-        quote_sh "$_instance_name"
-        _server_command="$_server_command --instance $_q_result"
-    fi
-    if [ -n "$_world_name" ]; then
-        quote_sh "$_world_name"
-        _server_command="$_server_command --world $_q_result"
+        if [ -n "$_instance_name" ]; then
+            quote_sh "$_instance_name"
+            _server_command="$_server_command --instance $_q_result"
+        fi
+        if [ -n "$_world_name" ]; then
+            quote_sh "$_world_name"
+            _server_command="$_server_command --world $_q_result"
+        fi
     fi
 
     if [ "$_dry_run" -eq 1 ]; then

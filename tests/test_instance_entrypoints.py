@@ -134,6 +134,21 @@ esac
         self.assertIn("trials", records[1])
 
     @unittest.skipIf(SHELL is None, "POSIX shell unavailable")
+    def test_shared_scene_runs_preflight_once_when_deferring_frpc_server(self):
+        scenes, config = self.scene_fixture()
+        self.environment["CONTROL_EXIT"] = "0"
+        result = subprocess.run(
+            [SHELL, (scenes / "frpc-shared-tcp.sh").as_posix(), "up", "--config", config.as_posix(),
+             "--instance", "trials", "--world", "trial", "--dry-run"],
+            env=self.environment, capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        records = [json.loads(line) for line in self.log.read_text().splitlines()]
+        self.assertEqual(1, len(records), records)
+        self.assertIn("--java-target", records[0])
+        self.assertIn("--instance", records[0])
+
+    @unittest.skipIf(SHELL is None, "POSIX shell unavailable")
     def test_scene_down_sends_native_stop_and_waits_without_python(self):
         scenes, _ = self.scene_fixture()
         for pane_dead, expected in (("0", 0), ("1", 0)):
