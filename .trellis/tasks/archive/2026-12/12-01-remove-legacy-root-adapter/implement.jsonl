@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Catalog v2, profile layout, and lifecycle validation contracts"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Declarative config bundle, manifest checksum, and apply_config CLI contracts"}
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "runtime.lock.json, verify_runtime, and install_runtime contracts"}
+{"file": ".trellis/spec/guides/commit-discipline.md", "reason": "Commit boundaries and message format rules"}

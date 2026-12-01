@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Verify lifecycle spec and implementation stay aligned after removing legacy root adapter"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Verify config-bundle spec and apply_config CLI checks stay aligned"}
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "Verify runtime-inventory spec and lock validation stay aligned"}
+{"file": ".trellis/spec/guides/commit-discipline.md", "reason": "Verify clean commit boundaries before wrapping up"}
