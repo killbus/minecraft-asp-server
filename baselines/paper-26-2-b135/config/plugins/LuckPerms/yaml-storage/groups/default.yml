@@ -6,5 +6,15 @@ permissions:
     value: false
 - bukkit.command.version:
     value: false
+- coreprotect.co:
+    value: false
+- floodgate.command.floodgate:
+    value: false
+- floodgate.command.linkaccount:
+    value: false
+- floodgate.command.unlinkaccount:
+    value: false
+- geyser.command.version:
+    value: false
 - minecraft.command.help:
     value: false
