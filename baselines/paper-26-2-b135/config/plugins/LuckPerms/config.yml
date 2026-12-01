@@ -759,4 +759,4 @@ commands-read-only-mode:
 # Note: This does not affect interactions with LuckPerms via the API.
 disable-luckperms-commands:
   players: true
-  console: true
+  console: false

@@ -44,6 +44,12 @@
       ]
     },
     {
+      "path": "plugins/CommandWhitelist/config.yml",
+      "class": "source",
+      "sha256": "aab356482c24a092ddf7fa8c74ded665b5120d93d0d98458e8d769e68bb0f64d",
+      "placeholders": []
+    },
+    {
       "path": "plugins/CoreProtect/config.yml",
       "class": "source",
       "sha256": "8a1a59ca1f1dec45f0f23c96030536ddff3bfcebdcf2358072a7ed28fd9633dc",
@@ -148,7 +154,7 @@
     {
       "path": "plugins/LuckPerms/config.yml",
       "class": "source",
-      "sha256": "72bd929149b6b399403bd4549ef2449c30aad78da1e0e84dd086e1fb7abf48de",
+      "sha256": "55d43e2fb993e5c82bca8b67381dc6c97031ffb1d9bd4800f7596fffefca2af4",
       "placeholders": []
     },
     {

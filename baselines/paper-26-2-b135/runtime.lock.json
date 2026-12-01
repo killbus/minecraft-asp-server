@@ -16,6 +16,16 @@
       "sha256": "ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1"
     },
     {
+      "id": "commandwhitelist",
+      "kind": "plugin",
+      "path": "plugins/CommandWhitelist-Bukkit-2.13.1.jar",
+      "version": "2.13.1",
+      "source": "https://modrinth.com/plugin/commandwhitelist",
+      "download_url": "https://cdn.modrinth.com/data/NnzdhiPb/versions/mPWa8xK1/CommandWhitelist-Bukkit-2.13.1.jar",
+      "notes": "Modrinth 2.13.1 release verified against Modrinth SHA-512.",
+      "sha256": "2dd0cf4387ba451540261257d2bc8d55bca38974488b403a3ffea24f4ecff67f"
+    },
+    {
       "id": "coreprotect",
       "kind": "plugin",
       "path": "plugins/CoreProtect-CE-24.1.jar",
