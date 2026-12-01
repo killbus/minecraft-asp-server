@@ -6,22 +6,21 @@ the generated configuration, the endpoint and bind handling, the marker
 judgement, and the two failure modes worth naming before anything starts.
 """
 
-from contextlib import redirect_stderr, redirect_stdout
 import argparse
 import importlib.util
 import io
 import os
-from pathlib import Path
 import socket
 import subprocess
 import sys
 import threading
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "plain_website_check.py"
 SPEC = importlib.util.spec_from_file_location("plain_website_check", SCRIPT)

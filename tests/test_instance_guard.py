@@ -1,22 +1,23 @@
 """Raw paths cannot bypass the same declared root lease used by lifecycle."""
 
-import os
 import contextlib
 import io
-from pathlib import Path
+import os
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).absolute().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from tests import scratch
-from tests.test_instance_context import fixture
 from instance_context import load_deployment
 from instance_guard import offline_writer, validate_selected_paths
 from instance_private import private_directory, protect
-from instance_process import Lease, LeaseBusy, ProcessSafetyError, root_lease_path
+from instance_process import Lease, LeaseBusy, root_lease_path
 from verify_runtime import VerificationError
+
+from tests import scratch
+from tests.test_instance_context import fixture
 
 
 class GuardTests(unittest.TestCase):

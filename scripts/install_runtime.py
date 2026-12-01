@@ -9,13 +9,13 @@ check; this is the command that turns a missing file into a present one.
 
 from __future__ import annotations
 
-from contextlib import ExitStack
 import hashlib
 import os
-from pathlib import Path
 import sys
 import urllib.error
 import urllib.request
+from contextlib import ExitStack
+from pathlib import Path
 
 try:
     from scripts import verify_runtime as verifier

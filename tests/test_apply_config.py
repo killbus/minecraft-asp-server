@@ -1,20 +1,24 @@
 """Applying the tracked configuration bundle, using isolated fixture directories only."""
 
-from contextlib import contextmanager, redirect_stderr, redirect_stdout
 import hashlib
 import importlib.util
 import io
 import json
 import os
 import shutil
-from pathlib import Path
 import sys
 import unittest
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch
-from tests.test_instance_context import BASELINE, BASELINE_PROFILE_REL, baseline_profile, declare
-
+from tests.test_instance_context import (
+    BASELINE,
+    BASELINE_PROFILE_REL,
+    baseline_profile,
+    declare,
+)
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
@@ -141,7 +145,7 @@ class ArtifactConfigTests(unittest.TestCase):
                 ({}, {"KEY": "env:SOURCE"}, {"SOURCE": "credential"}, "credential")):
             with self.subTest(expected=expected), patch.dict(os.environ, environment, clear=True):
                 self.settings(settings)
-                (self.server / "server.properties").write_bytes(f"key={expected}\n".encode("utf-8"))
+                (self.server / "server.properties").write_bytes(f"key={expected}\n".encode())
                 arguments = [item for name, value in overrides.items() for item in ("--set", f"{name}={value}")]
                 code, output, errors = self.run_tool("--check", *arguments)
                 self.assertEqual(0, code, errors)

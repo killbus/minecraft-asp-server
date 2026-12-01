@@ -7,18 +7,17 @@ because a self-signed certificate needs an issuer (`openssl`) that the
 development machine is not required to have.
 """
 
-from contextlib import redirect_stderr, redirect_stdout
 import importlib.util
 import io
-from pathlib import Path
 import socket
 import socketserver
 import subprocess
 import sys
 import threading
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from http.server import BaseHTTPRequestHandler
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "probe_public_entry.py"
 SPEC = importlib.util.spec_from_file_location("probe_public_entry", SCRIPT)

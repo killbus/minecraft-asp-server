@@ -2,21 +2,32 @@
 """Publish an immutable ZIP offline; emit a descriptor template without editing settings."""
 
 import argparse
-from contextlib import ExitStack
 import ctypes
 import errno
 import json
 import os
-from pathlib import Path
 import sys
 import uuid
+from contextlib import ExitStack
+from pathlib import Path
 
 from instance_context import load_deployment
-from instance_process import (Lease, LeaseBusy, ProcessSafetyError, deployment_lease_path,
-                              root_lease_path)
 from instance_private import protect
-from resource_pack_assets import (asset_name, open_regular, stream_hash, validate_store,
-                                  _check_case, _signature)
+from instance_process import (
+    Lease,
+    LeaseBusy,
+    ProcessSafetyError,
+    deployment_lease_path,
+    root_lease_path,
+)
+from resource_pack_assets import (
+    _check_case,
+    _signature,
+    asset_name,
+    open_regular,
+    stream_hash,
+    validate_store,
+)
 from safe_paths import checked_path
 from verify_runtime import VerificationError
 

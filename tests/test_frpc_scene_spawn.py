@@ -11,17 +11,16 @@ was started in, so every sidecar has to start where its own
 configuration file lives.
 """
 
-from pathlib import Path
 import os
-import sys
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from tests import scratch
 from tests.test_frpc_scene_manifest import install_scene_fixture
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "scripts" / "scenes" / "frpc.sh"

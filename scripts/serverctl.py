@@ -3,15 +3,14 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
-from instance_context import load_deployment
 from backup_policy import policy_document, policy_fingerprint, reject_backup_environment
+from instance_context import load_deployment
 from instance_lifecycle import preflight, run_instance
 from instance_process import LeaseBusy, ProcessSafetyError
 from verify_runtime import VerificationError
-
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 

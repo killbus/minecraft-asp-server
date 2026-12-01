@@ -2,21 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import subprocess
 import tempfile
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from backup_policy import is_remote_target, reject_backup_environment, snapshot_options
 from safe_paths import checked_path
 from verify_runtime import VerificationError
-
 
 DEFAULT_FILTERS = (
     "e:^\\.instance-control/",
@@ -215,7 +214,7 @@ def _latest_revision_time(binary, context, environment, min_interval):
             raise ValueError("end_time is not an integer")
     except (StopIteration, ValueError, TypeError, KeyError) as error:
         raise VerificationError(f"cannot read Duplicacy snapshot metadata: {error}") from error
-    return revision, datetime.fromtimestamp(end_time, tz=timezone.utc)
+    return revision, datetime.fromtimestamp(end_time, tz=UTC)
 
 
 def _prune(binary, context, storage, environment):
@@ -285,7 +284,7 @@ def create_snapshot(context, *, operation="manual", min_interval=None, retention
         environment = _duplicacy_env(context.backup_policy, tuple(f"mirror_{index}" for index in range(1, len(context.backup_bases))))
         _ensure_primary_storage(context, pref_root, binary, environment)
         freshness = _latest_revision_time(binary, context, environment, expected["min_interval"])
-        if freshness is not None and datetime.now(timezone.utc) - freshness[1] < timedelta(minutes=expected["min_interval"]):
+        if freshness is not None and datetime.now(UTC) - freshness[1] < timedelta(minutes=expected["min_interval"]):
             return SnapshotResult((), (), expected["require_all"], skipped=True, revision=freshness[0])
     except (OSError, ValueError, VerificationError) as error:
         return SnapshotResult((), (SnapshotFailure(context.backup_bases[0], str(error)),), expected["require_all"])

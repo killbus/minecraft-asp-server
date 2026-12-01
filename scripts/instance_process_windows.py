@@ -1,10 +1,9 @@
 """Minimal native Windows adapter: nonblocking leases and durable publication."""
 
 import ctypes as C
-from ctypes import wintypes as W
 import msvcrt
 import time
-
+from ctypes import wintypes as W
 
 K = C.WinDLL("kernel32", use_last_error=True)
 ULONG_PTR = C.c_size_t

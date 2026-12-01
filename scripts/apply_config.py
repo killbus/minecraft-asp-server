@@ -2,18 +2,17 @@
 """Render the tracked configuration tree into a server directory, and nothing else."""
 
 import argparse
-from dataclasses import dataclass
 import hashlib
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import sys
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
 from types import MappingProxyType
 
 from entry_config import RESERVED_ENTRY_NAMES, project_entry, reject_reserved_inputs
 from host_settings import ENV_REFERENCE, read_host_settings, validate_pack_url
-
 from verify_runtime import (
     VerificationError,
     relative_path,
@@ -545,7 +544,11 @@ def main(argv=None):
             return _report(args, results)
 
         from instance_context import load_deployment
-        from instance_guard import declared_context, offline_writer, validate_selected_paths
+        from instance_guard import (
+            declared_context,
+            offline_writer,
+            validate_selected_paths,
+        )
         if args.instance is not None:
             context = load_deployment(repository).select(args.instance, for_start=False)
             args.settings = context.settings_path

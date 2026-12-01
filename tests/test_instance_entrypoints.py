@@ -1,14 +1,12 @@
 """Entrypoint routing and pre-sidecar refusal without launching a game JVM."""
 
-import contextlib
-import io
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch
@@ -181,7 +179,6 @@ class EntryContractTests(unittest.TestCase):
                 check_scene.validate_entry(self.context, *arguments)
 
     def test_catalog_render_environment_still_rejects_reserved_entry_names(self):
-        import serverctl
         from entry_config import RESERVED_ENTRY_NAMES
         path = self.root / "settings/minecraft-server.json"
         settings = json.loads(path.read_text(encoding="utf-8"))

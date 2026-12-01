@@ -3,9 +3,9 @@
 import hashlib
 import json
 import os
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch
@@ -13,10 +13,10 @@ from tests.test_instance_context import declare, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import resource_pack_assets as packs
 import publish_pack
+import resource_pack_assets as packs
 from host_settings import read_host_settings
-from instance_context import load_deployment, freeze
+from instance_context import freeze, load_deployment
 from instance_process import Lease, LeaseBusy, deployment_lease_path
 from verify_runtime import VerificationError
 

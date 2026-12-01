@@ -7,15 +7,14 @@ port, and check that a client which resets mid-read is passed over in silence
 while every other exception still reaches socketserver's default traceback.
 """
 
-from contextlib import redirect_stderr
 import importlib.util
 import io
-from pathlib import Path
 import socket
 import struct
 import threading
 import unittest
-
+from contextlib import redirect_stderr
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tests" / "smoke_frpc_shared_tcp_tls.py"
 SPEC = importlib.util.spec_from_file_location("smoke_frpc_shared_tcp_tls", SCRIPT)
@@ -95,24 +94,22 @@ class HarnessNoiseTests(unittest.TestCase):
     def test_only_connection_errors_are_swallowed(self):
         """A ValueError is the control: it must still print its traceback."""
         noise = io.StringIO()
-        with redirect_stderr(noise):
-            with socket.socket() as request:
-                try:
-                    raise ValueError("not a connection reset")
-                except ValueError:
-                    self.server.handle_error(request, ("127.0.0.1", 0))
+        with redirect_stderr(noise), socket.socket() as request:
+            try:
+                raise ValueError("not a connection reset")
+            except ValueError:
+                self.server.handle_error(request, ("127.0.0.1", 0))
         message = noise.getvalue()
         self.assertIn("Exception occurred", message)
         self.assertIn("ValueError: not a connection reset", message)
 
     def test_a_broken_pipe_is_swallowed_too(self):
         noise = io.StringIO()
-        with redirect_stderr(noise):
-            with socket.socket() as request:
-                try:
-                    raise BrokenPipeError("the peer went away")
-                except BrokenPipeError:
-                    self.server.handle_error(request, ("127.0.0.1", 0))
+        with redirect_stderr(noise), socket.socket() as request:
+            try:
+                raise BrokenPipeError("the peer went away")
+            except BrokenPipeError:
+                self.server.handle_error(request, ("127.0.0.1", 0))
         self.assertEqual("", noise.getvalue())
 
 

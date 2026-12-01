@@ -1,13 +1,12 @@
 """Scratch trees for tests, under the repository's gitignored ``.tmp/``."""
 
-from contextlib import contextmanager
 import os
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import time
-
+from contextlib import contextmanager
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRATCH = ROOT / ".tmp"

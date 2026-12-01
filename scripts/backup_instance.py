@@ -1,16 +1,20 @@
 """One manual backup dispatcher for CLI, wrappers and declared raw roots."""
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from backup_policy import reject_backup_environment
-from instance_context import load_deployment, checked_path, validate_policy_binding
+from instance_context import checked_path, load_deployment, validate_policy_binding
 from instance_guard import declared_context
-from instance_process import (Lease, LeaseBusy, ProcessSafetyError, root_lease_path,
-                              deployment_lease_path)
+from instance_process import (
+    Lease,
+    LeaseBusy,
+    ProcessSafetyError,
+    deployment_lease_path,
+    root_lease_path,
+)
 from verify_runtime import VerificationError
-
 
 REPOSITORY = Path(__file__).absolute().parents[1]
 

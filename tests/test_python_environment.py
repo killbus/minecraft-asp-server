@@ -2,24 +2,20 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import time
 import unittest
-from unittest.mock import Mock, patch
 import uuid
 import venv
+from pathlib import Path
 
 from tests import scratch
 from tests.test_instance_entrypoints import SHELL
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-import instance_lifecycle
-import python_environment
-import serverctl
 
 
 PROBE = '''import json, os, sys

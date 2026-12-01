@@ -1,24 +1,24 @@
 """Duplicacy snapshot orchestration and read-only storage verification contracts."""
 
-from dataclasses import replace
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-from types import SimpleNamespace
 import unittest
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from tests import scratch
-from tests.test_instance_context import backup_document, fixture, fixture_plan
 import backup_policy
 import instance_backup as backup
 import instance_context as contexts
 from verify_runtime import VerificationError
+
+from tests import scratch
+from tests.test_instance_context import backup_document, fixture, fixture_plan
 
 
 class InstanceBackupTests(unittest.TestCase):

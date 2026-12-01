@@ -4,11 +4,12 @@ import contextlib
 import io
 import json
 import os
-from pathlib import Path
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
+
 from tests.test_instance_context import declare
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -206,7 +207,7 @@ class ResourcePackSelectionTests(unittest.TestCase):
             "escaped=slash\\\\\ncontinued = alpha\\\n \t#beta\n"
             "unicode=\\ud83c\\udf0d\nunknown=\\z\n"
             "no-value\n=empty-key\ntrailing=tail\\"
-        ).encode("utf-8"))
+        ).encode())
         expected = {
             "level-name": "world", "motd": "雨 world\nnext\\path",
             "space key:part=end": " first\tlast ", "escaped": "slash\\",
@@ -236,9 +237,9 @@ class ResourcePackSelectionTests(unittest.TestCase):
                 self.assertEqual(expected, selection.read_properties(self.properties))
 
     def test_literal_and_escaped_unicode_keys_share_last_definition(self):
-        self.properties.write_bytes("🌍=first\n\\ud83c\\udf0d=second\n".encode("utf-8"))
+        self.properties.write_bytes("🌍=first\n\\ud83c\\udf0d=second\n".encode())
         self.assertEqual({"🌍": "second"}, selection.read_properties(self.properties))
-        self.properties.write_bytes("\\ud83c\\udf0d=first\n🌍=second\n".encode("utf-8"))
+        self.properties.write_bytes("\\ud83c\\udf0d=first\n🌍=second\n".encode())
         self.assertEqual({"🌍": "second"}, selection.read_properties(self.properties))
 
     def test_invalid_utf8_falls_back_to_latin1_like_paper(self):

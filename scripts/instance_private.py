@@ -1,7 +1,6 @@
 """Restrict lifecycle tokens and captured settings to the current operator."""
 
 import os
-from pathlib import Path
 
 from instance_process import ProcessSafetyError, _checked_path
 

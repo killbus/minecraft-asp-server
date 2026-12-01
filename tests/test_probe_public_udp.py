@@ -5,7 +5,6 @@ tests cover the header decoder and a real loopback UDP exchange.
 """
 
 import importlib.util
-from pathlib import Path
 import socket
 import struct
 import subprocess
@@ -13,7 +12,7 @@ import sys
 import threading
 import time
 import unittest
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "probe_public_udp.py"
 SPEC = importlib.util.spec_from_file_location("probe_public_udp", SCRIPT)

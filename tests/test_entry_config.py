@@ -1,19 +1,19 @@
 """Entry generation contracts using captured configuration, never a game JVM."""
 
-import json
 import hashlib
-from pathlib import Path
+import json
 import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+import instance_context
 from entry_config import RESERVED_ENTRY_NAMES, project_entry, reject_reserved_inputs
 from host_settings import read_host_settings
-import instance_context
 from instance_context import Endpoint, EntryContract, parse_endpoint
 from select_resource_pack import parse_properties, read_properties
 from verify_runtime import VerificationError

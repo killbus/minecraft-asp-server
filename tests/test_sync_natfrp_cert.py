@@ -11,23 +11,22 @@ Certificates are made with openssl, so the pair checks run for real; the
 tests that need one are skipped on a machine without openssl.
 """
 
-from contextlib import redirect_stderr, redirect_stdout
 import http.server
 import importlib.util
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import threading
 import time
 import unittest
-from unittest.mock import patch
 import urllib.parse
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 from tests import scratch
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "sync_natfrp_cert.py"
 SPEC = importlib.util.spec_from_file_location("sync_natfrp_cert", SCRIPT)

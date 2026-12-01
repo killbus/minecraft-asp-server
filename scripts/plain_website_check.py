@@ -22,7 +22,6 @@ usage.
 
 import argparse
 import http.client
-from pathlib import Path
 import shutil
 import signal
 import socket
@@ -31,11 +30,10 @@ import sys
 import tempfile
 import time
 import uuid
-
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import probe_public_entry as probe  # noqa: E402  (same directory, by design)
-
+import probe_public_entry as probe
 
 HTTP_REQUEST = "GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
 

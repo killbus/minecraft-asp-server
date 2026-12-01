@@ -6,15 +6,14 @@ that aborts the start. `--dry-run` needs neither tmux nor frpc, which is
 what makes the selection testable here.
 """
 
-from pathlib import Path
 import re
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 from tests import scratch
 from tests.test_frpc_scene_manifest import install_scene_fixture
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "scripts" / "scenes" / "frpc.sh"

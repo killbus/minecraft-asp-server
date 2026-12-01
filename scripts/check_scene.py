@@ -1,8 +1,8 @@
 """Read-only server and entry-contract preflight before any scene sidecar starts."""
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from instance_context import parse_endpoint, resolve_context
 from instance_process import ProcessSafetyError

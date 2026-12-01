@@ -8,8 +8,15 @@ import os
 import shutil
 import socket
 import unittest
-from unittest.mock import patch
 from types import SimpleNamespace
+from unittest.mock import patch
+
+import check_scene
+import instance_backup as backup
+import instance_context as contexts
+import instance_lifecycle as lifecycle
+import serverctl
+from verify_runtime import VerificationError
 
 from tests import scratch
 from tests.test_instance_context import (
@@ -20,12 +27,6 @@ from tests.test_instance_context import (
     fixture_plan,
     write_json,
 )
-import check_scene
-import instance_backup as backup
-import instance_context as contexts
-import instance_lifecycle as lifecycle
-import serverctl
-from verify_runtime import VerificationError
 
 
 class RemovedAdmissionTests(unittest.TestCase):

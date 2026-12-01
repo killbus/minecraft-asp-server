@@ -1,9 +1,10 @@
 """Neutral filesystem guards remain independent of historical backup formats."""
 
 import os
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
+
 from tests import scratch
 
 ROOT = Path(__file__).resolve().parents[1]

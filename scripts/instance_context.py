@@ -4,23 +4,28 @@ Listing a deployment checks its declarations. Selecting it for startup additiona
 requires a prepared save and intact profile sources.
 """
 
-from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
-from pathlib import Path, PureWindowsPath
 import re
-from types import MappingProxyType
-from typing import Mapping
 import uuid
+from collections.abc import Mapping
+from dataclasses import dataclass, replace
+from pathlib import Path, PureWindowsPath
+from types import MappingProxyType
 
-from host_settings import read_host_settings, require_world
 from backup_policy import BackupPolicy, decode_backup_policy, is_remote_target
-from verify_runtime import VerificationError, fingerprint, read_lock, require_text, unique_json_object
-
+from host_settings import read_host_settings, require_world
+from verify_runtime import (
+    VerificationError,
+    fingerprint,
+    read_lock,
+    require_text,
+    unique_json_object,
+)
 
 ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
-DEVICE = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])", re.I)
+DEVICE = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])", re.IGNORECASE)
 SHA256 = re.compile(r"[0-9a-f]{64}")
 
 

@@ -1,15 +1,14 @@
 """Native save selection through isolated frpc and shared-TCP scene fixtures."""
 
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 
 from tests import scratch
 from tests.test_frpc_scene_manifest import STUB_TMUX, install_scene_fixture
 from tests.test_frpc_shared_tcp_scene import FAKE_PEM
-
 
 ROOT = Path(__file__).resolve().parents[1]
 GIT_BASH = Path("D:/Applications/Scoop/apps/git/current/bin/bash.exe")

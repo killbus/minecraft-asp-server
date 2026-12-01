@@ -2,15 +2,15 @@
 
 import json
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from tests import scratch
-from tests.test_instance_entrypoints import RECORDER, SHELL
 from tests.test_instance_context import declare
+from tests.test_instance_entrypoints import RECORDER, SHELL
 
 ROOT = Path(__file__).resolve().parents[1]
 

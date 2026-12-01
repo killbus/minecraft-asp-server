@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from pathlib import Path
 import re
 import subprocess
 import sys
+from dataclasses import dataclass
+from pathlib import Path
 
 from backup_policy import reject_backup_environment
 from instance_context import load_deployment, validate_policy_binding
-from instance_process import (Lease, deployment_lease_path, root_lease_path)
+from instance_process import Lease, deployment_lease_path, root_lease_path
 from verify_runtime import VerificationError, read_lock, verify
 
 

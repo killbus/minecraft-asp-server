@@ -8,13 +8,12 @@ import json
 import os
 import threading
 import unittest
-from unittest.mock import patch
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import install_runtime
 from tests import scratch
 from tests.test_instance_context import BASELINE_PROFILE_REL, declare
-
 
 PAYLOAD = b"runtime-bytes"
 

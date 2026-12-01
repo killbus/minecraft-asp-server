@@ -37,7 +37,6 @@ import struct
 import sys
 import time
 
-
 JAVA_PING = b"\xfe\x01"
 HTTP_REQUEST = "GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
 # ASCII markers of the datacenter page that answers unlisted hosts on some
@@ -105,7 +104,7 @@ def request_over(connection, payload, read=4096):
             if not chunk:
                 break
             chunks.append(chunk)
-    except (socket.timeout, ConnectionResetError):
+    except (TimeoutError, ConnectionResetError):
         pass
     return b"".join(chunks)
 

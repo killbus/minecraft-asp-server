@@ -1,14 +1,13 @@
 """Pure deployment backup policy decoding; no filesystem or credential reads."""
 
-from dataclasses import dataclass
 import hashlib
 import json
 import os
 import re
+from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from verify_runtime import VerificationError, require_text
-
 
 RETENTION = re.compile(r"^(0|[1-9][0-9]*):(0|[1-9][0-9]*)$")
 PASSWORD = re.compile(r"^env:[A-Za-z_][A-Za-z0-9_]*$")

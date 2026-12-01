@@ -27,10 +27,8 @@ Exit codes: 0 every check passed, 1 a check failed or a tool is missing,
 """
 
 import argparse
-from http.server import BaseHTTPRequestHandler
-from pathlib import Path
-import signal
 import shutil
+import signal
 import socket
 import socketserver
 import ssl
@@ -40,7 +38,8 @@ import sys
 import tempfile
 import threading
 import time
-
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))

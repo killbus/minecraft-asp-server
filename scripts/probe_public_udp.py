@@ -40,7 +40,6 @@ import socket
 import struct
 import sys
 
-
 PROXY_V2_SIGNATURE = b"\r\n\r\n\x00\r\nQUIT\n"
 DEFAULT_PAYLOAD = b"asp-udp-probe"
 
@@ -177,7 +176,7 @@ def capture_datagram(sock, timeout):
     if parsed["kind"] == "header" and not parsed["payload"]:
         try:
             payload, payload_peer = sock.recvfrom(65535)
-        except socket.timeout:
+        except TimeoutError:
             parsed["payload_timeout"] = True
         else:
             parsed["payload"] = payload
@@ -251,7 +250,7 @@ def listen(bind, timeout, count):
         for index in range(count):
             try:
                 parsed, peer = capture_datagram(sock, timeout)
-            except socket.timeout:
+            except TimeoutError:
                 print(
                     f"timeout  no UDP datagram arrived within {timeout:g}s",
                     file=sys.stderr,

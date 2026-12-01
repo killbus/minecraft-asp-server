@@ -11,17 +11,16 @@ The scene parser only reads its input - nothing in a manifest is sourced or
 evaluated - and every rejection has to happen before tmux is touched.
 """
 
-from pathlib import Path
 import os
-import sys
 import re
 import shutil
 import subprocess
+import sys
 import unittest
+from pathlib import Path
 
 from tests import scratch
 from tests.test_instance_context import declare
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "scripts" / "scenes" / "frpc.sh"

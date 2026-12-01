@@ -1,12 +1,12 @@
 """Selection and fail-closed contracts, using disposable non-runtime fixtures."""
 
-from dataclasses import FrozenInstanceError
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
 import unittest
+from dataclasses import FrozenInstanceError
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch

@@ -1,9 +1,8 @@
 """Boundary gate for commit subjects."""
 
 import importlib.util
-from pathlib import Path
 import unittest
-
+from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_commit_message.py"
 SPEC = importlib.util.spec_from_file_location("check_commit_message", SCRIPT)

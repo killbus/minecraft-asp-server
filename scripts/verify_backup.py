@@ -3,11 +3,11 @@
 
 import argparse
 import json
-from pathlib import Path
 import sys
+from pathlib import Path
 
-from verify_runtime import VerificationError
 from instance_backup import verify_storage
+from verify_runtime import VerificationError
 
 
 def _catalog_target(context, index):

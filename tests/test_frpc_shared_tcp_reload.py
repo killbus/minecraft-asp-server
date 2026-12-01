@@ -14,15 +14,14 @@ skipped there, and the ones that only read a pidfile run everywhere.
 """
 
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from pathlib import Path
 
 from tests import scratch
 from tests.test_frpc_scene_manifest import install_scene_fixture
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "scripts" / "scenes" / "frpc-shared-tcp.sh"

@@ -1,24 +1,24 @@
 """Stateless preflight and direct-JVM handoff contracts."""
 
-import json
 import io
 import os
+import subprocess
+import sys
+import unittest
 from contextlib import redirect_stdout
 from dataclasses import replace as dataclass_replace
 from pathlib import Path
-import subprocess
-import sys
 from types import SimpleNamespace
-import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from instance_lifecycle import Prepared, preflight, run_instance
+from backup_policy import decode_backup_policy
+from instance_lifecycle import Prepared, run_instance
 from instance_process import Lease, LeaseBusy, root_lease_path
 from verify_runtime import VerificationError
-from backup_policy import decode_backup_policy
-from tests.test_instance_context import backup_document, fixture
+
 from tests import scratch
+from tests.test_instance_context import backup_document, fixture
 
 HELPER = Path(__file__).parent / "fixtures" / "instance_process_helper.py"
 PYTHON = sys._base_executable
@@ -121,8 +121,9 @@ class DirectLaunchTests(unittest.TestCase):
     def test_disposable_linux_handoff_keeps_leases_until_jvm_exit(self):
         if os.name == "nt":
             self.skipTest("os.execv lease inheritance is POSIX-specific")
-        from instance_process import deployment_lease_path
         import time
+
+        from instance_process import deployment_lease_path
 
         with scratch.strict_directory("lease-handoff-") as root:
             holder = subprocess.Popen(
@@ -158,6 +159,7 @@ class DirectLaunchTests(unittest.TestCase):
 
     def test_windows_console_inheritance_contract_is_explicit(self):
         import inspect
+
         import instance_lifecycle
 
         source = inspect.getsource(instance_lifecycle._exec_or_run)

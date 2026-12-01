@@ -1,7 +1,7 @@
 """The pack server has to answer under /packs/, not at the root."""
 
-import http.client
 import functools
+import http.client
 import os
 import shutil
 import subprocess
@@ -12,7 +12,6 @@ from pathlib import Path
 
 from scripts import serve_packs
 from tests import scratch
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SH = shutil.which("sh")

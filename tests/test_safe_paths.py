@@ -1,14 +1,14 @@
 """Bounded unaliased source reading preserves file identity before consuming bytes."""
 
 import os
-from pathlib import Path
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from tests import scratch
-from tests.test_instance_context import ROOT
 import safe_paths
 from verify_runtime import VerificationError
+
+from tests import scratch
 
 
 class SafeReadTests(unittest.TestCase):

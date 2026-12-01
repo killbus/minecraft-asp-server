@@ -2,10 +2,9 @@
 """Reject commit subjects that mix a contract boundary with an instance."""
 
 import argparse
-from pathlib import Path
 import re
 import sys
-
+from pathlib import Path
 
 TYPES = frozenset(
     {

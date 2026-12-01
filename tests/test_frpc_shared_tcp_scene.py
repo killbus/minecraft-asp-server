@@ -5,17 +5,16 @@ tmux commands without needing tmux, frpc or haproxy, which makes the routing
 decision testable on a development machine.
 """
 
-from pathlib import Path
 import os
-import shutil
 import shlex
+import shutil
 import socket
 import subprocess
 import unittest
+from pathlib import Path
 
 from tests import scratch
 from tests.test_frpc_scene_manifest import install_scene_fixture
-
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "scripts" / "scenes" / "frpc-shared-tcp.sh"

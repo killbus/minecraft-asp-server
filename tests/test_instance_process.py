@@ -1,13 +1,12 @@
 """Real OS process/lock proof using isolated disposable helpers on both OSes."""
 
-import json
 import os
-from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import instance_process as process

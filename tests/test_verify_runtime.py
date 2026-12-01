@@ -1,20 +1,19 @@
 """Read-only runtime verification, using isolated fixture directories only."""
 
-from contextlib import redirect_stderr, redirect_stdout
 import copy
 import hashlib
 import importlib.util
 import io
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
 from unittest.mock import patch
 
 from tests import scratch
-
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "verify_runtime.py"
 SPEC = importlib.util.spec_from_file_location("verify_runtime", SCRIPT)

@@ -46,7 +46,6 @@ failed, 2 usage.
 import argparse
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import ssl
@@ -57,7 +56,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-
+from pathlib import Path
 
 API = "https://api.natfrp.com/v4"
 TOKEN_ENV = "NATFRP_TOKEN"

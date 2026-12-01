@@ -3,15 +3,16 @@
 import ctypes
 import json
 import os
-from pathlib import Path
 import sys
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from instance_process import atomic_json
+
 from tests import scratch
 
 
@@ -91,9 +92,8 @@ class WindowsPublicationTests(unittest.TestCase):
         source = self.root / "staged.json"
         replacement = b'{"generation":"replacement"}'
         source.write_bytes(replacement)
-        with self.target.open("rb"):
-            with self.assertRaises(OSError) as failure:
-                self.windows.durable_replace(source, self.target)
+        with self.target.open("rb"), self.assertRaises(OSError) as failure:
+            self.windows.durable_replace(source, self.target)
         self.assertIn(failure.exception.winerror, (5, 32))
         self.assertEqual(replacement, source.read_bytes())
         self.assertEqual(self.original, self.target.read_bytes())

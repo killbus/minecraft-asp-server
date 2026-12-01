@@ -13,5 +13,6 @@
 # Debian/Ubuntu: variables keep a trailing CR, so `[ "$x" = "1" ]` is
 # false and every path gets a stray \r. Batch files stay CRLF.
 *.sh  text eol=lf
+*.py  text eol=lf
 *.cmd text eol=crlf
 *.bat text eol=crlf

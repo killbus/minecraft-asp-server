@@ -3,11 +3,11 @@
 
 import argparse
 import os
-from pathlib import Path
 import re
 import stat
 import sys
 import tempfile
+from pathlib import Path
 
 from host_settings import read_host_settings, require_world
 from verify_runtime import VerificationError
@@ -218,6 +218,7 @@ class ArgumentParser(argparse.ArgumentParser):
 
 def main(argv=None):
     from contextlib import ExitStack
+
     from instance_context import load_deployment
     from instance_guard import offline_writer
     from instance_process import LeaseBusy, ProcessSafetyError

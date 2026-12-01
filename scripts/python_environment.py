@@ -3,8 +3,8 @@
 
 import argparse
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 
 def validate_path(value):

@@ -1,29 +1,38 @@
 """Deployment policy, dispatch and capture boundaries with disposable fixtures."""
 
-from contextlib import redirect_stderr, redirect_stdout
-from dataclasses import FrozenInstanceError, replace
 import io
 import json
 import os
-from pathlib import Path
 import sys
-from types import SimpleNamespace
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import FrozenInstanceError
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tests import scratch
-from tests.test_instance_context import fixture, write_json, backup_document, baseline_profile
+from tests.test_instance_context import (
+    backup_document,
+    baseline_profile,
+    fixture,
+    write_json,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import backup_instance as gateway
 import backup_policy as policy
-import instance_backup as snapshots
 import instance_context as contexts
 import instance_guard as guards
 import serverctl
 from host_settings import read_host_settings
-from instance_process import Lease, LeaseBusy, ProcessSafetyError, deployment_lease_path, root_lease_path
+from instance_process import (
+    Lease,
+    LeaseBusy,
+    deployment_lease_path,
+    root_lease_path,
+)
 from verify_runtime import VerificationError
 
 RETIRED = ("KEEP", "BACKUP_REQUIRE_ALL", "BACKUP_MIN_INTERVAL", "ASP_SKIP_BACKUP",

@@ -1,8 +1,8 @@
 """Decode host settings without resolving credentials or applying configuration."""
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from entry_config import reject_reserved_inputs
