@@ -170,7 +170,7 @@ stats:
 commands:
   log: true
   tab-complete: 0
-  send-namespaced: true
+  send-namespaced: false
   silent-commandblock-console: false
   spam-exclusions:
   - /skill

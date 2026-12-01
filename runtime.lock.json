@@ -57,6 +57,16 @@
       "sha256": "080e01c5545695b7e755f705d73da49c5eae9b86d67f1425f88f2c7b414f8da9"
     },
     {
+      "id": "luckperms",
+      "kind": "plugin",
+      "path": "plugins/LuckPerms-Bukkit-5.5.71.jar",
+      "version": "5.5.71",
+      "source": "https://luckperms.net/",
+      "download_url": "https://cdn.modrinth.com/data/Vebnzrzj/versions/b0mk8uS6/LuckPerms-Bukkit-5.5.71.jar",
+      "notes": "Modrinth v5.5.71-bukkit release verified against Modrinth SHA-512.",
+      "sha256": "49cecb66fa1fd22a133039a490e9c1e5095a238e7cd66eb9d2a16fe6c897550d"
+    },
+    {
       "id": "skinsrestorer",
       "kind": "plugin",
       "path": "plugins/SkinsRestorer.jar",

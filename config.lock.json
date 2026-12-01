@@ -11,7 +11,7 @@
     {
       "path": "commands.yml",
       "class": "source",
-      "sha256": "44afdf9b41eea9f2d8b9ae41d3c07443ec78a4962c6b7ae33fb3097d6c94e3b9",
+      "sha256": "1f0e153569f7862cec22460e8945e13869665f26ea9ba7a00284f55d7a924669",
       "placeholders": []
     },
     {
@@ -146,6 +146,18 @@
       "placeholders": []
     },
     {
+      "path": "plugins/LuckPerms/config.yml",
+      "class": "source",
+      "sha256": "55d43e2fb993e5c82bca8b67381dc6c97031ffb1d9bd4800f7596fffefca2af4",
+      "placeholders": []
+    },
+    {
+      "path": "plugins/LuckPerms/yaml-storage/groups/default.yml",
+      "class": "source",
+      "sha256": "43dd1ed8908ee4016f85689cacb506d9ac9e700895124c52f71e4e891bd900dc",
+      "placeholders": []
+    },
+    {
       "path": "plugins/SkinsRestorer/config.yml",
       "class": "source",
       "sha256": "c3173621ab41b020e639ad4a5be2d9680a31ded99e984e141c7fbb7aeef7f725",
@@ -191,7 +203,7 @@
     {
       "path": "spigot.yml",
       "class": "source",
-      "sha256": "aeb07a43690f91bcdd37b068494c5f32c3a2c5736f58664ce0235d4bdce01a78",
+      "sha256": "b5c3a927c16a2c234c73a4a6de6ae880e8c4f37612997ada9a9dc5f14762f6ea",
       "placeholders": []
     }
   ]

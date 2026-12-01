@@ -1,0 +1,10 @@
+name: default
+permissions:
+- bukkit.command.help:
+    value: false
+- bukkit.command.plugins:
+    value: false
+- bukkit.command.version:
+    value: false
+- minecraft.command.help:
+    value: false
