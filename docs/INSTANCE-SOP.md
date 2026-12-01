@@ -9,8 +9,9 @@ after the next instance becomes ready.
 Prepare and adopt the instance, run normal preflight, then start through the usual
 launcher. Startup checks configuration, installed runtime, Java, prepared saves,
 process ownership and ports; RUNNING requires actual Paper/Geyser readiness.
-Every server requires catalog v2, including the existing `server/` root adapter.
-There is no admission file, approval step or acceptance report to maintain.
+Every server requires catalog v2 and an explicit `profiles/<profile-id>` bundle
+(the historical `server/` root adapter is retired). There is no admission file,
+approval step or acceptance report to maintain.
 
 ## Requirements and files
 
@@ -56,16 +57,19 @@ operations remain independent of Python. If a live owner needs stopping and Pyth
 is unavailable, scene teardown refuses before removing its sidecars.
 
 Process ownership supports Linux and Windows; macOS refuses safely. Java is
-selected per instance and must match its declared major. The root baseline is
-Paper 26.2 build 135 and Java 25.
+selected per instance and must match its declared major. The public reference
+baseline is `baselines/paper-26-2-b135/` (Paper 26.2 build 135 and Java 25).
 
 The layout separates reviewed profile inputs from mutable state. Actual
 `profiles/<profile>/` bundles, like host settings, are deployment-local and
-ignored by Git. Only `profiles/README.md` is public under that directory. Root
-templates and locks remain the public baseline; operators explicitly provision
-and update complete local profiles. A Git pull never synchronizes their contents.
+ignored by Git. Only `profiles/README.md` is public under that directory.
+Git-tracked reference bundles live under `baselines/<profile>/`; operators
+explicitly provision and update complete local profiles (for example
+`cp -r baselines/paper-26-2-b135 profiles/paper-26-2-b135`). A Git pull never
+synchronizes existing local profiles.
 
 ```text
+baselines/<profile>/                    Git-tracked reference profile bundle (4-piece template)
 profiles/<profile>/profile.json         local engine/release/Java/JVM declaration
 profiles/<profile>/runtime.lock.json    exact artifacts/builds/checksums
 profiles/<profile>/config.lock.json     template checksums and placeholders
@@ -76,16 +80,14 @@ settings/python.path                    optional ignored external Python pointer
 .venv/                                  optional ignored deployment Python environment
 public/packs/                           ignored immutable shared resource-pack ZIPs
 instances/<instance>/                   ignored complete runtime and mutable state
-server/                                existing legacy data, adopted in place
 var/instance-control/                   private owner state and local IPC credentials
 .tmp/startup/<instance>/                disposable native properties projection
 ```
 
-The exact root adapter is `legacy` with `profile: "."` and `directory: "server"`.
-It reads root `runtime.lock.json`, `config.lock.json` and `config/`; the synthesized
-descriptor is documented in [profiles/README.md](../profiles/README.md).
-Other profiles require complete independent bundles. No 26.3 or 1.21.x profile,
-unverified build, compatibility claim or automatic data conversion is supplied.
+Every instance requires a complete `profiles/<profile>/` bundle with an on-disk
+`profile.json` (the historical `legacy` / `profile: "."` root adapter is
+retired). No 26.3 or 1.21.x profile, unverified build, compatibility claim or
+automatic data conversion is supplied.
 
 ## Prepare and adopt a catalog
 

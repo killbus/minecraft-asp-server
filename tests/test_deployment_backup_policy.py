@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import scratch
-from tests.test_instance_context import fixture, write_json, backup_document
+from tests.test_instance_context import fixture, write_json, backup_document, baseline_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -130,7 +130,7 @@ class DeploymentPolicyTests(unittest.TestCase):
 
     def test_instances_share_one_frozen_policy_and_distinct_namespaces(self):
         profile = self.root / "profiles/other"
-        write_json(profile / "profile.json", contexts.baseline_profile())
+        write_json(profile / "profile.json", baseline_profile())
         write_json(self.root / "settings/other.json", {"schema_version": 1, "values": {}})
         self.catalog["instances"]["other"] = {"profile": "profiles/other", "directory": "instances/other",
             "settings": "settings/other.json", "java": "java"}

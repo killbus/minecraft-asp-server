@@ -1,7 +1,7 @@
 {
   "schema_version": 2,
   "deployment_id": "48d4bd9e-bb81-4904-865b-1c255cb26a28",
-  "default_instance": "legacy",
+  "default_instance": "main",
   "control_dir": "var/instance-control",
   "entry": {
     "java_target": "127.0.0.1:25565",
@@ -10,10 +10,10 @@
     "geyser_advertise_address": "bedrock.example.com:34003"
   },
   "instances": {
-    "legacy": {
-      "profile": ".",
-      "directory": "server",
-      "settings": "settings/minecraft-server.json",
+    "main": {
+      "profile": "profiles/paper-26-2-b135",
+      "directory": "instances/main",
+      "settings": "settings/main.json",
       "java": "/path/to/jdk-25/bin/java"
     }
   },

@@ -22,8 +22,6 @@ from verify_runtime import VerificationError, fingerprint, read_lock, require_te
 ID = re.compile(r"[a-z0-9][a-z0-9_-]*")
 DEVICE = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])", re.I)
 SHA256 = re.compile(r"[0-9a-f]{64}")
-BASELINE_SHA256 = "ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1"
-BASELINE_JVM_ARGS = ("-Xms2G", "-Xmx4G", "-XX:+UseG1GC", "-Dpaper.disableStartupVersionCheck=true")
 
 
 def freeze(value):
@@ -32,16 +30,6 @@ def freeze(value):
     if isinstance(value, list):
         return tuple(freeze(item) for item in value)
     return value
-
-
-def canonical_json(document):
-    """Canonical bytes for a synthesized root profile descriptor."""
-    return json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode("utf-8")
-
-
-def baseline_profile():
-    return {"schema_version": 1, "engine": "paper", "minecraft_version": "26.2",
-            "java_major": 25, "jvm_args": list(BASELINE_JVM_ARGS)}
 
 
 def checked_path(path, directory=True):
@@ -215,7 +203,7 @@ class InstanceContext:
     instance_id: str
     catalog_path: Path
     profile_dir: Path
-    profile_path: Path | None
+    profile_path: Path
     profile_document: Mapping
     profile_bytes: bytes
     profile_sha256: str
@@ -322,27 +310,19 @@ def _validate_instance_tree(root):
                 raise VerificationError(f"instance files must not share hard links: {path}")
 
 
-def _profile(root, value, name, raw_directory):
-    if value == ".":
-        if name != "legacy" or raw_directory != "server":
-            raise VerificationError('profile "." is reserved for instance legacy at directory "server"')
-        directory, path = root, None
-        document = baseline_profile()
-        payload = canonical_json(document)
-    else:
-        require_text(value, "profile")
-        parts = value.split("/")
-        if len(parts) != 2 or parts[0] != "profiles":
-            raise VerificationError("profile must be profiles/<profile-id> or the reserved root adapter")
-        _id(parts[1], "profile ID")
-        directory = _path(root, value, "profile")
-        path = checked_path(directory / "profile.json", directory=False)
-        try:
-            payload = path.read_bytes()
-        except OSError as error:
-            raise VerificationError(f"cannot decode JSON {path}: {error}") from error
-        document = _descriptor(_parse_json(payload, path))
-    _descriptor(document)
+def _profile(root, value):
+    require_text(value, "profile")
+    parts = value.split("/")
+    if len(parts) != 2 or parts[0] != "profiles":
+        raise VerificationError("profile must be profiles/<profile-id>")
+    _id(parts[1], "profile ID")
+    directory = _path(root, value, "profile")
+    path = checked_path(directory / "profile.json", directory=False)
+    try:
+        payload = path.read_bytes()
+    except OSError as error:
+        raise VerificationError(f"cannot decode JSON {path}: {error}") from error
+    document = _descriptor(_parse_json(payload, path))
     return directory, path, document, payload
 
 
@@ -399,7 +379,7 @@ def load_deployment(root, catalog_path=None):
         data = _path(root, declaration["directory"], "instance directory")
         settings_path = _path(root, declaration["settings"], "instance settings", directory=False)
         settings = read_host_settings(settings_path)
-        profile_dir, profile_path, profile, payload = _profile(root, declaration["profile"], name, declaration["directory"])
+        profile_dir, profile_path, profile, payload = _profile(root, declaration["profile"])
         java = str(_path(root, declaration["java"], "java executable", directory=False))
         output = checked_path(root / ".tmp/startup" / name / "server.properties", directory=False)
         context = InstanceContext(root, identity, name, catalog, profile_dir, profile_path, freeze(profile), payload,
@@ -412,9 +392,9 @@ def load_deployment(root, catalog_path=None):
         instances[name] = context
     if default not in instances:
         raise VerificationError("default_instance does not name a declared instance")
-    _validate_layout(root, catalog, control, instances)
-    protected = tuple(dict.fromkeys([catalog, root / "settings", control, root / "profiles", root / "config",
-                                     root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup", root / "public/packs",
+    source_roots = _source_roots(root, catalog)
+    _validate_layout(root, control, source_roots, instances)
+    protected = tuple(dict.fromkeys([*source_roots, control, root / "public/packs",
                                      *[context.data_dir for context in instances.values()],
                                      *[context.settings_path for context in instances.values()],
                                      *[context.config_dir for context in instances.values()]]))
@@ -424,13 +404,16 @@ def load_deployment(root, catalog_path=None):
     return DeploymentContext(root, identity, catalog, default, control, entry, timeouts, freeze(instances), policy, bases)
 
 
-def _validate_layout(root, catalog, control, instances):
-    source_paths = [catalog, root / "settings", root / "profiles", root / "config",
-                    root / "runtime.lock.json", root / "config.lock.json", root / ".tmp/startup"]
+def _source_roots(root, catalog):
+    return (catalog, root / "settings", root / "profiles", root / "baselines", root / ".tmp/startup")
+
+
+def _validate_layout(root, control, source_roots, instances):
+    source_paths = list(source_roots)
     settings_paths = [context.settings_path for context in instances.values()]
     public_root = root / "public/packs"
     for path in [control, *source_paths, *settings_paths,
-                 *(context.profile_dir for context in instances.values() if context.profile_path is not None),
+                 *(context.profile_dir for context in instances.values()),
                  *(context.data_dir for context in instances.values())]:
         if overlaps(public_root, path):
             raise VerificationError("public/packs overlaps a declared source/settings/data/control path")
@@ -473,8 +456,6 @@ def validate_profile_runtime(context, lock):
     server = next(artifact for artifact in lock["artifacts"] if artifact["kind"] == "server")
     if server["version"] != context.minecraft_version or not server.get("build"):
         raise VerificationError("profile release/build does not match its exact runtime lock")
-    if context.profile_path is None and (server["version"], server.get("build"), server["sha256"].lower()) != ("26.2", "135", BASELINE_SHA256):
-        raise VerificationError("root profile must remain the exact Paper 26.2 build 135 baseline")
 
 
 def validate_profile_bundle(context):
@@ -508,10 +489,9 @@ def validate_profile_bundle(context):
 
 def validate_sources(context):
     """A selected immutable context cannot silently accept edited source inputs."""
-    if context.profile_path is not None:
-        actual = fingerprint(checked_path(context.profile_path, directory=False))
-        if actual != context.profile_sha256:
-            raise VerificationError("profile descriptor changed after instance selection")
+    actual = fingerprint(checked_path(context.profile_path, directory=False))
+    if actual != context.profile_sha256:
+        raise VerificationError("profile descriptor changed after instance selection")
     if context.settings_path.exists():
         actual_settings = freeze(read_host_settings(checked_path(context.settings_path, directory=False)))
         if actual_settings != context.settings_document:

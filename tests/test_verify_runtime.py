@@ -364,18 +364,12 @@ class RuntimeVerificationTests(unittest.TestCase):
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(3, result.stdout.count("OK"))
 
-    def test_defaults_are_anchored_to_script_not_working_directory(self):
-        scripts = self.directory / "scripts"
-        scripts.mkdir()
-        copied_script = scripts / SCRIPT.name
-        shutil.copyfile(SCRIPT, copied_script)
-        elsewhere = self.directory / "elsewhere"
-        elsewhere.mkdir()
+    def test_missing_required_flags_exits_two(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(copied_script)], cwd=elsewhere, capture_output=True, text=True,
+            [sys.executable, "-B", str(SCRIPT)], cwd=self.directory, capture_output=True, text=True,
         )
-        self.assertEqual(0, result.returncode, result.stderr)
-        self.assertEqual(3, result.stdout.count("OK"))
+        self.assertEqual(2, result.returncode, result.stderr)
+        self.assertIn("ERROR:", result.stderr)
 
     def test_cli_invalid_arguments_exit_two(self):
         result = subprocess.run(

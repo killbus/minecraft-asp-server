@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from tests import scratch
-from tests.test_instance_context import declare
+from tests.test_instance_context import BASELINE, BASELINE_PROFILE_REL, baseline_profile, declare
 
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -327,12 +327,9 @@ class SelectedConfigTests(unittest.TestCase):
 
     def setUp(self):
         self.root = self.enterContext(scratch.directory("selected-config-"))
-        source = SCRIPTS.parent
-        shutil.copytree(source / "config", self.root / "config")
-        for name in ("config.lock.json", "runtime.lock.json"):
-            shutil.copyfile(source / name, self.root / name)
         self.settings = self.root / "settings/minecraft-server.json"
         self.catalog = declare(self.root, settings=self.settings)
+        self.profile = self.root / BASELINE_PROFILE_REL
         self.settings.write_text(json.dumps({
             "schema_version": 1, "values": {"MANAGEMENT_SERVER_SECRET": "env:SECRET"},
             "resource_packs": {"default": None, "worlds": {}},
@@ -344,8 +341,8 @@ class SelectedConfigTests(unittest.TestCase):
 
     def run_tool(self, *args, raw=False):
         output, errors = io.StringIO(), io.StringIO()
-        selector = (["--server-dir", str(self.server), "--config-dir", str(self.root / "config"),
-                     "--lock", str(self.root / "config.lock.json"), "--settings", str(self.settings)]
+        selector = (["--server-dir", str(self.server), "--config-dir", str(self.profile / "config"),
+                     "--lock", str(self.profile / "config.lock.json"), "--settings", str(self.settings)]
                     if raw else ["--instance", "legacy"])
         with redirect_stdout(output), redirect_stderr(errors):
             try:
@@ -399,16 +396,15 @@ class SelectedConfigTests(unittest.TestCase):
         self.assertFalse(self.root.joinpath("profiles/legacy-root/admission.json").exists())
 
     def test_separate_profile_uses_its_own_templates_and_captures_descriptor(self):
-        from instance_context import baseline_profile
         profile = self.root / "profiles/alternate"
-        shutil.copytree(self.root / "config", profile / "config")
+        shutil.copytree(self.profile / "config", profile / "config")
         for name in ("config.lock.json", "runtime.lock.json"):
-            shutil.copyfile(self.root / name, profile / name)
+            shutil.copyfile(self.profile / name, profile / name)
         (profile / "profile.json").write_text(json.dumps(baseline_profile()), encoding="utf-8")
         self.catalog["instances"]["legacy"]["profile"] = "profiles/alternate"
         self.save_catalog()
-        # The root profile is deliberately damaged; selection must ignore it.
-        (self.root / "config/server.properties").write_bytes(b"not the selected source")
+        # The unselected profile is deliberately damaged; selection must ignore it.
+        (self.profile / "config/server.properties").write_bytes(b"not the selected source")
         code, _, errors = self.run_tool()
         self.assertEqual(0, code, errors)
         self.assertIn(b"server-port=25565", (self.server / "server.properties").read_bytes())
@@ -439,12 +435,12 @@ class SelectedConfigTests(unittest.TestCase):
             self.assertEqual(before, self.inventory(held_lease=lease_path))
 
     def test_stopped_b_applies_while_a_owns_deployment_and_its_root(self):
-        from instance_context import baseline_profile, load_deployment
+        from instance_context import load_deployment
         from instance_process import Lease, deployment_lease_path, root_lease_path
         profile = self.root / "profiles/secondary"
-        shutil.copytree(self.root / "config", profile / "config")
+        shutil.copytree(self.profile / "config", profile / "config")
         for name in ("config.lock.json", "runtime.lock.json"):
-            shutil.copyfile(self.root / name, profile / name)
+            shutil.copyfile(self.profile / name, profile / name)
         (profile / "profile.json").write_text(json.dumps(baseline_profile()), encoding="utf-8")
         settings_b = self.root / "settings/secondary.json"
         settings_b.write_bytes(self.settings.read_bytes())
@@ -474,8 +470,8 @@ class SelectedConfigTests(unittest.TestCase):
 
     def test_selectors_and_preview_flags_are_exclusive(self):
         for arguments in (("--settings", str(self.settings)), ("--server-dir", str(self.server)),
-                          ("--lock", str(self.root / "config.lock.json")),
-                          ("--config-dir", str(self.root / "config")), ("--artifact",),
+                          ("--lock", str(self.profile / "config.lock.json")),
+                          ("--config-dir", str(self.profile / "config")), ("--artifact",),
                           ("--check", "--dry-run")):
             self.assertEqual(2, self.run_tool(*arguments)[0])
         with redirect_stderr(io.StringIO()):
@@ -542,7 +538,7 @@ class SelectedConfigTests(unittest.TestCase):
     def test_render_consumes_captured_template_bytes_without_rereading(self):
         selected = self.context()
         sources = apply_config.capture_sources(selected)
-        changed = self.root / "config/server.properties"
+        changed = self.profile / "config/server.properties"
         changed.write_bytes(b"changed after capture")
         # Isolate the pure byte-plan seam; selected build separately rechecks and
         # refuses this drift. Rendering itself must consume the captured bytes.
@@ -558,8 +554,11 @@ class SelectedConfigTests(unittest.TestCase):
 
     def test_source_changes_while_waiting_for_lease_refuse_before_native_replacement(self):
         from instance_guard import offline_writer
-        for relative in ("settings/instances.json", "settings/minecraft-server.json", "runtime.lock.json",
-                         "config.lock.json", "config/server.properties", "config/new.yml"):
+        for relative in ("settings/instances.json", "settings/minecraft-server.json",
+                         f"{BASELINE_PROFILE_REL}/runtime.lock.json",
+                         f"{BASELINE_PROFILE_REL}/config.lock.json",
+                         f"{BASELINE_PROFILE_REL}/config/server.properties",
+                         f"{BASELINE_PROFILE_REL}/config/new.yml"):
             path = self.root / relative
             old = path.read_bytes() if path.exists() else None
 
@@ -596,12 +595,12 @@ class SelectedConfigTests(unittest.TestCase):
 
     def test_capture_rechecks_sources_already_observed(self):
         original = Path.read_bytes
-        template = self.root / "config/server.properties"
+        template = self.profile / "config/server.properties"
 
         def read(path):
             payload = original(path)
             if path == template:
-                lock = self.root / "config.lock.json"
+                lock = self.profile / "config.lock.json"
                 lock.write_bytes(original(lock) + b"\n")
             return payload
 
@@ -634,7 +633,7 @@ class SelectedConfigTests(unittest.TestCase):
             result = render(*args, **kwargs)
             if not changed:
                 changed = True
-                path = self.root / "config/server.properties"
+                path = self.profile / "config/server.properties"
                 path.write_bytes(path.read_bytes() + b"\n")
             return result
 
@@ -664,7 +663,7 @@ class SelectedConfigTests(unittest.TestCase):
                                  if path.is_file() and ".instance-control" not in path.parts]))
 
     def test_existing_temporary_file_is_not_overwritten_or_removed(self):
-        first = next(iter(apply_config.read_manifest(self.root / "config.lock.json")))
+        first = next(iter(apply_config.read_manifest(self.profile / "config.lock.json")))
         destination = self.server / first
         destination.parent.mkdir(parents=True, exist_ok=True)
         temporary = destination.with_name(f"{destination.name}.tmp.{os.getpid()}")
@@ -684,7 +683,7 @@ class SelectedConfigTests(unittest.TestCase):
             result = replace(source, target)
             if not changed:
                 changed = True
-                path = self.root / "config.lock.json"
+                path = self.profile / "config.lock.json"
                 path.write_bytes(path.read_bytes() + b"\n")
             return result
 
@@ -751,11 +750,11 @@ class RepositoryConfigTests(unittest.TestCase):
         # The scene's Java backend always carries send-proxy-v2. Paper and
         # Geyser must accept that header, or every Java connection dies on
         # the first bytes. Both sides move together, so pin them here.
-        paper = (self.repository / "config/config/paper-global.yml").read_text(
+        paper = (BASELINE / "config/config/paper-global.yml").read_text(
             encoding="utf-8"
         )
         geyser = (
-            self.repository / "config/plugins/Geyser-Spigot/config.yml"
+            BASELINE / "config/plugins/Geyser-Spigot/config.yml"
         ).read_text(encoding="utf-8")
         self.assertIn("  proxy-protocol: true", paper)
         self.assertIn("    use-haproxy-protocol: true", geyser)
@@ -793,15 +792,13 @@ class RepositoryConfigTests(unittest.TestCase):
                 encoding="utf-8",
             )
             original_settings = settings.read_bytes()
-            shutil.copytree(self.repository / "config", temporary / "config")
-            shutil.copyfile(self.repository / "config.lock.json", temporary / "config.lock.json")
-            shutil.copyfile(self.repository / "runtime.lock.json", temporary / "runtime.lock.json")
             declare(temporary, settings=settings)
             with patch.dict(os.environ, {"MANAGEMENT_SERVER_SECRET": "fixture-secret"}), \
                     patch.object(apply_config, "__file__", str(temporary / "scripts/apply_config.py")), \
                     patch("instance_guard.__file__", str(temporary / "scripts/instance_guard.py")):
+                profile = temporary / BASELINE_PROFILE_REL
                 arguments = ["--server-dir", str(server), "--settings", str(settings),
-                             "--config-dir", str(temporary / "config"), "--lock", str(temporary / "config.lock.json")]
+                             "--config-dir", str(profile / "config"), "--lock", str(profile / "config.lock.json")]
                 code, _, errors = self.run_tool(*arguments)
                 self.assertEqual(0, code, errors)
                 code, output, errors = self.run_tool(
@@ -810,7 +807,7 @@ class RepositoryConfigTests(unittest.TestCase):
             self.assertEqual(0, code, errors)
             self.assertNotIn("CREATE", output)
             self.assertNotIn("UPDATE", output)
-            manifest = apply_config.read_manifest(self.repository / "config.lock.json")
+            manifest = apply_config.read_manifest(BASELINE / "config.lock.json")
             self.assertEqual(len(manifest), output.count("UNCHANGED"))
             self.assertIn(b"resource-pack=", (server / "server.properties").read_bytes().splitlines())
             self.assertEqual(original_settings, settings.read_bytes())

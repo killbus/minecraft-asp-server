@@ -245,10 +245,9 @@ class ArgumentParser(argparse.ArgumentParser):
 
 
 def main(argv=None):
-    repository = Path(__file__).resolve().parent.parent
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--lock", type=Path, default=repository / "runtime.lock.json")
-    parser.add_argument("--server-dir", type=Path, default=repository / "server")
+    parser.add_argument("--lock", type=Path, required=True)
+    parser.add_argument("--server-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     try:
         results = verify(read_lock(args.lock), args.server_dir)

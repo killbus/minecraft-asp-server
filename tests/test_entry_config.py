@@ -84,14 +84,14 @@ class EntryConfigTests(unittest.TestCase):
             parse_properties(b"key=\\uXX00")
 
     def test_profile_descriptor_fields_and_digest_use_one_captured_read(self):
-        from tests.test_instance_context import declare, write_json
+        from tests.test_instance_context import baseline_profile, declare, write_json
 
         root = self.enterContext(scratch.directory("entry-profile-capture-"))
         catalog = declare(root)
         catalog["instances"]["legacy"]["profile"] = "profiles/captured"
         write_json(root / "settings/instances.json", catalog)
         path = root / "profiles/captured/profile.json"
-        original = instance_context.baseline_profile()
+        original = baseline_profile()
         replacement = {**original, "java_major": 26, "jvm_args": ["-Xms3G", "-Xmx5G"]}
         write_json(path, original)
         original_bytes = path.read_bytes()

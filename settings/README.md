@@ -70,9 +70,9 @@ external scene/frpc/HAProxy/media relay inputs.
 For a declared stopped instance, explicit application is:
 
 ```sh
-python -B scripts/apply_config.py --instance legacy --dry-run
-python -B scripts/apply_config.py --instance legacy
-python -B scripts/apply_config.py --instance legacy --check
+python -B scripts/apply_config.py --instance main --dry-run
+python -B scripts/apply_config.py --instance main
+python -B scripts/apply_config.py --instance main --check
 ```
 
 Selected mode obtains settings/profile/destination paths from catalog2; do not

@@ -2,35 +2,31 @@
 
 Profiles declare immutable configuration and exact runtime artifacts. Actual
 `profiles/<profile-id>/` bundles are deployment-local and ignored by Git;
-`profiles/README.md` is the public guide. The public root `config/`,
-`config.lock.json` and `runtime.lock.json` remain a finite baseline from which
-an operator can prepare a complete local bundle. A repository update does not
-copy baseline changes into existing local profiles. Review and update the
+`profiles/README.md` is the public guide. The Git-tracked reference bundles live
+under `baselines/<profile-id>/` (each containing `profile.json`,
+`runtime.lock.json`, `config.lock.json`, and `config/`). A repository update does
+not copy baseline changes into existing local profiles. Review and update the
 selected bundle explicitly; a separate private repository is optional.
 
 Instance directories hold saves, player state, plugin databases and generated identity.
 Only one managed Paper process may run in a deployment. Geyser-Spigot runs in
 that Paper JVM. Velocity has additional performance cost and remains deferred.
 
-The existing root bundle is the Paper 26.2 build 135 / Java 25 baseline. Catalog
-instance `legacy`, with exactly `profile: "."` and `directory: "server"`, selects
-this bundle in place. It synthesizes the descriptor below; no data is moved:
+Every instance must declare an explicit `profiles/<profile-id>` bundle with its
+own on-disk `profile.json`, `runtime.lock.json`, `config.lock.json`, and
+`config/` templates (the historical `profile: "."` root adapter is retired).
 
-```json
-{"schema_version":1,"engine":"paper","minecraft_version":"26.2","java_major":25,"jvm_args":["-Xms2G","-Xmx4G","-XX:+UseG1GC","-Dpaper.disableStartupVersionCheck=true"]}
+For example, provision a local `profiles/paper-26-2-b135/` directly from the
+Paper 26.2 build 135 / Java 25 baseline:
+
+```sh
+cp -r baselines/paper-26-2-b135 profiles/paper-26-2-b135
 ```
 
-The synthesized descriptor uses UTF-8 JSON with sorted keys, compact separators
-and ASCII escaping. Ordinary profiles retain exact local `profile.json` bytes.
-A complete bundle contains `profile.json`, `runtime.lock.json`, `config.lock.json`
-and all `config/` templates.
-
-For example, prepare a local `profiles/paper-26-2-b135/` from the descriptor and
-complete baseline locks/templates, then select `instances/main/` and
+Then select `profiles/paper-26-2-b135`, `instances/main/` and
 `settings/main.json` in the catalog. This is explicit local provisioning. Normal
-startup uses automatic preflight and readiness; there is no admission publication
-or manual acceptance workflow. Install the pinned `requirements.txt` dependency
-for safe YAML semantic checks.
+startup uses automatic preflight; there is no admission publication or manual
+acceptance workflow.
 
 `settings/instances.example.json` illustrates the catalog, not a deployable host
 configuration. Choose a new stable deployment UUID for an unrelated deployment,
@@ -42,7 +38,7 @@ Catalog profiles share public entry targets and use the supported direct-Paper/
 NetherNet forwarding/authentication contract. Missing, malformed and v1 catalogs
 refuse with migration guidance; there is no implicit operating fallback.
 
-Every server requires an explicit v2 catalog, including the root adapter.
+Every server requires an explicit v2 catalog and an explicit `profiles/<profile-id>` bundle.
 Offline preparation/adoption can precede runtime installation. Startup and backup
 require valid sources and matching installed runtime bytes. Stop and back up with
 the previous release before migrating. An explicit `--world` requires an existing

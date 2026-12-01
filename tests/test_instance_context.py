@@ -12,9 +12,23 @@ from unittest.mock import patch
 from tests import scratch
 
 ROOT = Path(__file__).resolve().parents[1]
+BASELINE_ID = "paper-26-2-b135"
+BASELINE = ROOT / "baselines" / BASELINE_ID
+BASELINE_PROFILE_REL = f"profiles/{BASELINE_ID}"
 sys.path.insert(0, str(ROOT / "scripts"))
 import instance_context as context
 from verify_runtime import VerificationError
+
+
+def baseline_profile():
+    return json.loads((BASELINE / "profile.json").read_text(encoding="utf-8"))
+
+
+def copy_baseline_profile(root, profile_id=BASELINE_ID):
+    destination = root / "profiles" / profile_id
+    if not destination.exists():
+        shutil.copytree(BASELINE, destination)
+    return destination
 
 
 def write_json(path, document):
@@ -39,9 +53,7 @@ def tooling_fixture(root):
 def fixture(root, *, render_native=True):
     """Build a source/schema fixture; runtime bytes remain synthetic."""
     tooling_fixture(root)
-    shutil.copytree(ROOT / "config", root / "config")
-    for name in ("runtime.lock.json", "config.lock.json"):
-        shutil.copyfile(ROOT / name, root / name)
+    copy_baseline_profile(root)
     (root / "server/world").mkdir(parents=True)
     (root / "server/world/level.dat").write_bytes(b"fixture marker, not a real save")
     (root / "server/plugins").mkdir(parents=True)
@@ -53,7 +65,15 @@ def fixture(root, *, render_native=True):
     catalog = json.loads((ROOT / "settings/instances.example.json").read_text(encoding="utf-8"))
     catalog["schema_version"] = 2
     catalog["backup"] = backup_document()
-    catalog["instances"]["legacy"]["java"] = str(root / "jdk/bin/java")
+    catalog["default_instance"] = "legacy"
+    catalog["instances"] = {
+        "legacy": {
+            "profile": BASELINE_PROFILE_REL,
+            "directory": "server",
+            "settings": "settings/minecraft-server.json",
+            "java": str(root / "jdk/bin/java"),
+        }
+    }
     write_json(root / "settings/instances.json", catalog)
     if render_native:
         selected = context.load_deployment(root).select(for_start=False)
@@ -77,12 +97,20 @@ def backup_document(**changes):
 
 def declare(root, *, settings=None):
     """Declare a non-started root for isolated writer/renderer fixtures."""
+    copy_baseline_profile(root)
     path = settings or root / "settings/minecraft-server.json"
     if not path.exists():
         write_json(path, {"schema_version": 1, "values": {}})
     catalog = json.loads((ROOT / "settings/instances.example.json").read_text(encoding="utf-8"))
-    catalog.update(schema_version=2, backup=backup_document())
-    catalog["instances"]["legacy"].update(settings=str(path), java=str(root / "java"))
+    catalog.update(schema_version=2, backup=backup_document(), default_instance="legacy")
+    catalog["instances"] = {
+        "legacy": {
+            "profile": BASELINE_PROFILE_REL,
+            "directory": "server",
+            "settings": str(path),
+            "java": str(root / "java"),
+        }
+    }
     write_json(root / "settings/instances.json", catalog)
     return catalog
 
@@ -102,7 +130,7 @@ class InstanceContextTests(unittest.TestCase):
             context.resolve_context(self.root)
         self.assertEqual([], list(self.root.iterdir()))
 
-    def test_explicit_legacy_world_requires_real_regular_marker(self):
+    def test_explicit_world_requires_real_regular_marker(self):
         fixture(self.root)
         with self.assertRaisesRegex(VerificationError, "marker"):
             context.resolve_context(self.root, world="trials")
@@ -131,17 +159,17 @@ class InstanceContextTests(unittest.TestCase):
                 with self.assertRaises(VerificationError):
                     context.load_deployment(self.root)
 
-    def test_ids_reserved_root_profile_and_version_are_exact(self):
+    def test_ids_and_profile_path_rules_reject_root_adapter(self):
         catalog = fixture(self.root)
         for name in ("Legacy", "con", "com1", "_legacy", "legacy.extra"):
             changed = {**catalog, "instances": {name: catalog["instances"]["legacy"]}, "default_instance": name}
             self.catalog(changed)
             with self.assertRaises(VerificationError):
                 context.load_deployment(self.root)
-        for raw in ("server/", "./server", str(self.root / "server")):
-            catalog["instances"]["legacy"]["directory"] = raw
+        for raw in (".", f"./{BASELINE_PROFILE_REL}", f"baselines/{BASELINE_ID}"):
+            catalog["instances"]["legacy"]["profile"] = raw
             self.catalog(catalog)
-            with self.assertRaisesRegex(VerificationError, "reserved"):
+            with self.assertRaisesRegex(VerificationError, "profiles/<profile-id>"):
                 context.load_deployment(self.root)
 
     def test_context_is_immutable_and_does_not_resolve_secret(self):
@@ -168,19 +196,20 @@ class InstanceContextTests(unittest.TestCase):
         with self.assertRaisesRegex(VerificationError, "marker"):
             context.resolve_context(self.root)
 
-    def test_template_or_root_runtime_drift_refused_without_rendering(self):
+    def test_template_or_profile_runtime_drift_refused_without_rendering(self):
         fixture(self.root)
-        path = self.root / "config/server.properties"
+        profile = self.root / BASELINE_PROFILE_REL
+        path = profile / "config/server.properties"
         before = (self.root / "server/server.properties").read_bytes()
         path.write_bytes(path.read_bytes() + b"\nchanged=true\n")
         with self.assertRaisesRegex(VerificationError, "drifted"):
             context.resolve_context(self.root)
         self.assertEqual(before, (self.root / "server/server.properties").read_bytes())
-        shutil.copyfile(ROOT / "config/server.properties", path)
-        lock = json.loads((self.root / "runtime.lock.json").read_text(encoding="utf-8"))
-        lock["artifacts"][0]["build"] = "136"
-        write_json(self.root / "runtime.lock.json", lock)
-        with self.assertRaisesRegex(VerificationError, "baseline"):
+        shutil.copyfile(BASELINE / "config/server.properties", path)
+        lock = json.loads((profile / "runtime.lock.json").read_text(encoding="utf-8"))
+        lock["artifacts"][0]["version"] = "26.3"
+        write_json(profile / "runtime.lock.json", lock)
+        with self.assertRaisesRegex(VerificationError, "release/build"):
             context.resolve_context(self.root)
 
     def test_selected_sources_cannot_change_before_use(self):
@@ -215,7 +244,7 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_backup_cannot_overlap_any_instance_or_settings_control_source(self):
         catalog = fixture(self.root)
-        for target in ("server/nested", "settings/sub", "var", "config", "profiles/x", ".", "backups/../server"):
+        for target in ("server/nested", "settings/sub", "var", "baselines", "profiles/x", ".", "backups/../server"):
             catalog["backup"]["targets"] = [target]
             self.catalog(catalog)
             with self.subTest(target=target), self.assertRaisesRegex(VerificationError, "overlap"):
@@ -229,12 +258,12 @@ class InstanceContextTests(unittest.TestCase):
         catalog = fixture(self.root)
         profile_dir = self.root / "profiles/baseline"
         profile_dir.mkdir(parents=True)
-        write_json(profile_dir / "profile.json", context.baseline_profile())
+        write_json(profile_dir / "profile.json", baseline_profile())
         other = {"profile": "profiles/baseline", "directory": "server/nested",
                  "settings": "settings/other.json", "java": str(self.root / "java")}
         shutil.copyfile(self.root / "settings/minecraft-server.json", self.root / "settings/other.json")
         catalog["instances"]["other"] = other
-        for directory in ("server/nested", "SERVER", "config/data", "settings/data"):
+        for directory in ("server/nested", "SERVER", "baselines/data", "settings/data"):
             other["directory"] = directory
             self.catalog(catalog)
             with self.assertRaisesRegex(VerificationError, "overlap"):
@@ -254,7 +283,7 @@ class InstanceContextTests(unittest.TestCase):
         for args in (["-jar"], ["-javaagent:agent.jar"], ["@args"], ["-cp", "other"],
                      ["-Duser.dir=elsewhere"], ["-Xmx4G;echo bad"], ["-Xmx4G", "-Xmx2G"], "-Xmx4G"):
             with self.subTest(args=args), self.assertRaises(VerificationError):
-                context._descriptor({**context.baseline_profile(), "jvm_args": args})
+                context._descriptor({**baseline_profile(), "jvm_args": args})
 
     def test_linked_descendants_and_lexical_link_dotdot_are_refused(self):
         fixture(self.root)

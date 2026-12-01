@@ -9,7 +9,6 @@ check; this is the command that turns a missing file into a present one.
 
 from __future__ import annotations
 
-import argparse
 from contextlib import ExitStack
 import hashlib
 import os
@@ -24,7 +23,6 @@ except ImportError:  # Running as `python scripts/install_runtime.py`.
     import verify_runtime as verifier
 
 
-REPOSITORY = Path(__file__).resolve().parent.parent
 CHUNK = 1024 * 1024
 # PaperMC rejects a User-Agent without a contact URL (its downloads service
 # documents this); every other vendor accepts the same shape.
@@ -100,9 +98,9 @@ def _select(lock, only):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--lock", type=Path, default=REPOSITORY / "runtime.lock.json")
-    parser.add_argument("--server-dir", type=Path, default=REPOSITORY / "server")
+    parser = verifier.ArgumentParser(description=__doc__)
+    parser.add_argument("--lock", type=Path, required=True)
+    parser.add_argument("--server-dir", type=Path, required=True)
     parser.add_argument("--only", action="append", default=[], metavar="ID")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--replace", action="store_true")

@@ -12,7 +12,14 @@ from unittest.mock import patch
 from types import SimpleNamespace
 
 from tests import scratch
-from tests.test_instance_context import backup_document, fixture, fixture_plan, write_json
+from tests.test_instance_context import (
+    BASELINE_PROFILE_REL,
+    backup_document,
+    baseline_profile,
+    fixture,
+    fixture_plan,
+    write_json,
+)
 import check_scene
 import instance_backup as backup
 import instance_context as contexts
@@ -25,12 +32,13 @@ class RemovedAdmissionTests(unittest.TestCase):
     def setUp(self):
         self.root = self.enterContext(scratch.directory("removed-admission-"))
         catalog = fixture(self.root, render_native=False)
+        source_profile = self.root / BASELINE_PROFILE_REL
         profile = self.root / "profiles/test"
         profile.mkdir(parents=True)
-        shutil.copytree(self.root / "config", profile / "config")
-        shutil.copyfile(self.root / "config.lock.json", profile / "config.lock.json")
-        write_json(profile / "profile.json", contexts.baseline_profile())
-        lock = json.loads((self.root / "runtime.lock.json").read_bytes())
+        shutil.copytree(source_profile / "config", profile / "config")
+        shutil.copyfile(source_profile / "config.lock.json", profile / "config.lock.json")
+        write_json(profile / "profile.json", baseline_profile())
+        lock = json.loads((source_profile / "runtime.lock.json").read_bytes())
         for artifact in lock["artifacts"]:
             path = self.root / "server" / artifact["path"]
             path.parent.mkdir(parents=True, exist_ok=True)

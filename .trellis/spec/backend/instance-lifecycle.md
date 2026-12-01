@@ -32,11 +32,13 @@ standard library only (zero third-party pip packages; `PyYAML` is retired).
 paths. Missing/v1 catalog requires offline migration. Malformed, unreadable,
 linked or incomplete catalog refuses without fallback. Existing catalog v2
 files (including `control_dir` and optional `timeouts`) load without migration.
-The exact root-profile adapter is only `legacy`, `profile: "."`,
-`directory: "server"`. Other profiles contain complete locks/templates; no YAML
-inheritance exists. Operational `profiles/<id>/` bundles are deployment-local
-ignored inputs, not public version directories. Paper and Geyser own their
-native YAML configuration files (`paper_profile.py` is retired).
+Every instance must declare an explicit `profiles/<profile-id>` bundle with
+complete locks, templates, and an on-disk `profile.json` (the historical
+`profile: "."` root adapter is retired). No YAML inheritance exists.
+Git-tracked public reference bundles live under `baselines/<profile-id>/`, while
+operational `profiles/<id>/` bundles are deployment-local ignored inputs. Paper
+and Geyser own their native YAML configuration files (`paper_profile.py` is
+retired).
 
 `instance_process.py` owns nonblocking OS file leases (`deployment.lock` under
 `control_dir` and `.instance-control/lease.lock` under each instance root) and
@@ -110,8 +112,8 @@ failure, `2` invalid/unsafe preflight or usage error, `3` lease busy.
 
 ## 5. Good/base/bad cases
 
-- Base: catalog v2 declares `main` (or `legacy` at `server/`), one shared
-  backup policy, and explicit host settings.
+- Base: catalog v2 declares `main` (`profiles/paper-26-2-b135` at
+  `instances/main`), one shared backup policy, and explicit host settings.
 - Good: `start.sh --instance main --world trials` runs stdlib-only stateless
   preflight, acquires `flock` leases, and `os.execv`s Paper directly with
   native TTY without prior `adopt` or `PyYAML`; concurrent `serverctl.py backup

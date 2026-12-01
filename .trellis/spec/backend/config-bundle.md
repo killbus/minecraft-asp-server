@@ -10,11 +10,12 @@ writers. Offline preparation does not require installed runtime; startup checks
 `runtime.lock.json`, Java major, resource-pack selection, and backup target
 safety. Paper and Geyser own their native YAML semantics (`paper_profile.py` is
 retired). Rendering grammar follows.
-Root `config/` and its locks are the public baseline. Complete operational
-bundles under `profiles/<id>/` are ignored deployment-local source inputs; only
-the profiles guide is public. Template hashes describe exact selected bytes,
-independent of Git tracking. Updating baseline source does not synchronize an
-existing local profile.
+Git-tracked public reference bundles live under `baselines/<profile-id>/` (each
+containing `profile.json`, `runtime.lock.json`, `config.lock.json`, and
+`config/`). Complete operational bundles under `profiles/<id>/` are ignored
+deployment-local source inputs; only the profiles guide is public. Template
+hashes describe exact selected bytes, independent of Git tracking. Updating a
+baseline under `baselines/` does not synchronize an existing local profile.
 
 > Executable contract for tracking `server/` configuration as source and
 > applying it to a host.
@@ -27,8 +28,8 @@ existing local profile.
 
 This spec applies when changing:
 
-- `config/`
-- `config.lock.json`
+- `baselines/<profile-id>/config/`
+- `baselines/<profile-id>/config.lock.json`
 - `settings/`
 - `scripts/apply_config.py`
 - `scripts/host_settings.py`
@@ -47,8 +48,8 @@ it is never a commit target.
 
 ```sh
 python -B scripts/apply_config.py \
-    [--config-dir config] [--lock config.lock.json] [--server-dir server] \
-    [--settings settings/<host>.json] [--set NAME=VALUE]... \
+    --config-dir profiles/<id>/config --lock profiles/<id>/config.lock.json \
+    --server-dir instances/<id> --settings settings/<host>.json [--set NAME=VALUE]... \
     [--dry-run | --check]
 python -B scripts/apply_config.py --instance ID [--dry-run | --check]
 python -B scripts/apply_config.py --artifact (--check | --dry-run) [raw paths]

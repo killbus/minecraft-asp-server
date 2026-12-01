@@ -13,7 +13,7 @@ from pathlib import Path
 
 from scripts import install_runtime
 from tests import scratch
-from tests.test_instance_context import declare
+from tests.test_instance_context import BASELINE_PROFILE_REL, declare
 
 
 PAYLOAD = b"runtime-bytes"
@@ -55,8 +55,8 @@ class InstallRuntimeTests(unittest.TestCase):
         self.directory = self.enterContext(scratch.directory("install-runtime-"))
         self.server_dir = self.directory / "server"
         self.server_dir.mkdir()
-        self.lock = self.directory / "runtime.lock.json"
         declare(self.directory)
+        self.lock = self.directory / BASELINE_PROFILE_REL / "runtime.lock.json"
         self.lock.write_text(
             json.dumps({
                 "schema_version": 1,
@@ -227,6 +227,14 @@ class InstallRuntimeTests(unittest.TestCase):
         code, output = self.run_installer("--only", "nope")
 
         self.assertEqual(2, code, output)
+
+    def test_missing_required_flags_exits_two(self):
+        errors = io.StringIO()
+        with contextlib.redirect_stderr(errors):
+            with self.assertRaises(SystemExit) as exited:
+                install_runtime.main([])
+        self.assertEqual(2, exited.exception.code)
+        self.assertIn("ERROR:", errors.getvalue())
 
 
 if __name__ == "__main__":

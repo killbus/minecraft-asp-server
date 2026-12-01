@@ -19,13 +19,16 @@ held lease and launch-evidence requirements.
 
 Applies when changing:
 
-- `runtime.lock.json`
+- `baselines/<profile-id>/runtime.lock.json`
 - `scripts/verify_runtime.py`
 - `scripts/install_runtime.py`
 - tests that exercise either command
 
-The lock describes files under `server/`, which is gitignored. Git delivers
-the declaration, never the binaries.
+The lock describes files under an instance directory (e.g. `instances/<id>/`),
+which is gitignored. Git delivers the baseline declaration under `baselines/`,
+never the binaries. Both `verify_runtime.py` and `install_runtime.py` require
+explicit `--lock` and `--server-dir` arguments (missing flags exit `2` with
+`ERROR:` on stderr).
 
 ### 2. Contracts
 

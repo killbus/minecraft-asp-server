@@ -391,8 +391,7 @@ def capture_sources(context):
     files = {}
     for path in (context.catalog_path, context.settings_path, context.profile_path,
                  context.runtime_lock_path, context.config_lock_path):
-        if path is not None:
-            files[path] = checked_path(path, directory=False).read_bytes()
+        files[path] = checked_path(path, directory=False).read_bytes()
     manifest = parse_manifest(files[context.config_lock_path])
     runtime_lock = parse_lock(files[context.runtime_lock_path], str(context.runtime_lock_path))
     members = _members(context.config_dir, selected=True)
@@ -527,12 +526,19 @@ def main(argv=None):
             raise VerificationError("--instance cannot be combined with --artifact or explicit raw path flags")
         if args.artifact and not (args.check or args.dry_run):
             raise VerificationError("--artifact requires --check or --dry-run; artifact application is not supported")
+        if args.instance is None:
+            missing = [flag for flag, value in (
+                ("--config-dir", args.config_dir),
+                ("--lock", args.lock),
+                ("--server-dir", args.server_dir),
+            ) if value is None]
+            if missing:
+                raise VerificationError(
+                    f"pass --instance ID or explicit {', '.join(missing)}"
+                )
         values = read_values(args.values)
         environment = MappingProxyType(dict(os.environ))
         _reject_inputs(values, environment)
-        args.config_dir = args.config_dir or repository / "config"
-        args.lock = args.lock or repository / "config.lock.json"
-        args.server_dir = args.server_dir or repository / "server"
         if args.artifact:
             results = _build_artifact_plan(args, values, environment)
             print("artifact comparison (read-only; no deployment claim)")
