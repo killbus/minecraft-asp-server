@@ -354,6 +354,118 @@ asset with unchanged URL/SHA-1 does not require apply_config. A different old UR
 prefix requires an explicit URL/configuration transition; directory copying alone
 cannot preserve it. This command does not build packs or collect old versions.
 
+## GriefPrevention claims plugin
+
+The `paper-26-2-b135` baseline ships GriefPrevention 16.18.7. The pinned artifact
+is declared as `griefprevention` in `baselines/paper-26-2-b135/runtime.lock.json`
+with its download URL and SHA-256; `install_runtime.py` installs it to
+`plugins/GriefPrevention-16.18.7.jar` and `verify_runtime.py` checks those exact
+bytes. Do not add 17/18 builds or a second claim plugin. LuckPerms is unchanged:
+GriefPrevention player permissions default to `true`, admin permissions to `op`,
+and ops keep `commandwhitelist.bypass`.
+
+### Policy and data layout
+
+The only GriefPrevention entry in `config.lock.json` is the template
+`config/plugins/GriefPreventionData/config.yml`. The plugin owns the data
+directory `plugins/GriefPreventionData/` and rewrites `config.yml` there at every
+enable. Deliberate policy values in that template:
+
+| Key | Value |
+| --- | --- |
+| `GriefPrevention.Claims.Mode.world` | `Survival` |
+| `GriefPrevention.Claims.InitialBlocks` | `100` |
+| `GriefPrevention.Claims.Claim Blocks Accrued Per Hour.Default` | `100` |
+| `GriefPrevention.Claims.Max Accrued Claim Blocks.Default` | `80000` |
+| `GriefPrevention.Claims.MaximumNumberOfClaimsPerPlayer` | `0` |
+| `GriefPrevention.Claims.AutomaticNewPlayerClaimsRadius` | `4` |
+| `GriefPrevention.Claims.PreventTheft` | `true` |
+| `GriefPrevention.Claims.PreventButtonsSwitches` | `true` |
+| `GriefPrevention.Claims.LockWoodenDoors` | `false` |
+| `GriefPrevention.Claims.LockTrapDoors` | `false` |
+| `GriefPrevention.Claims.LockFenceGates` | `true` |
+| `GriefPrevention.Claims.ProtectCreatures` | `true` |
+| `GriefPrevention.Claims.ProtectHorses` | `true` |
+| `GriefPrevention.Claims.ProtectDonkeys` | `true` |
+| `GriefPrevention.Claims.ProtectLlamas` | `true` |
+| `GriefPrevention.Claims.VillagerTradingRequiresPermission` | `true` |
+| `GriefPrevention.Claims.EnderPearlsRequireAccessTrust` | `true` |
+| `GriefPrevention.Claims.RaidTriggersRequireBuildTrust` | `true` |
+| `GriefPrevention.Claims.PreventGlobalMonsterEggs` | `true` |
+| `GriefPrevention.PvP.RulesEnabledInWorld.world` | `true` |
+| `GriefPrevention.PvP.ProtectPlayersInLandClaims.PlayerOwnedClaims` | `true` |
+| `GriefPrevention.PvP.ProtectPlayersInLandClaims.AdministrativeClaims` | `true` |
+| `GriefPrevention.PvP.ProtectPlayersInLandClaims.AdministrativeSubdivisions` | `true` |
+| `GriefPrevention.BlockLandClaimExplosions` | `true` |
+| `GriefPrevention.BlockSurfaceCreeperExplosions` | `true` |
+| `GriefPrevention.BlockSurfaceOtherExplosions` | `true` |
+
+Everything else in the template is upstream defaults, not policy.
+
+Directory layout and file ownership:
+
+```text
+plugins/GriefPreventionData/config.yml       applied source template; plugin-normalized at enable
+plugins/GriefPreventionData/messages.yml     generated English messages; never shipped or localized
+plugins/GriefPreventionData/PlayerData/      per-player claim blocks and state
+plugins/GriefPreventionData/ClaimData/       claim records and _nextClaimID
+plugins/GriefPreventionData/_schemaVersion   plugin schema marker
+plugins/GriefPreventionData/softMute.txt     plugin-managed mute list
+plugins/GriefPreventionData/bannedWords.txt  plugin-managed word list
+```
+
+Only `config.yml` is source configuration. The other paths are generated
+instance state even when their extension is `.yml`: never copy them into the
+profile `config/` bundle and never list them in `config.lock.json`. The renderer
+refuses a manifest that labels them source (the rule is path-specific, so
+`plugins/GrimAC/messages.yml` remains a legitimate shipped template). The
+existing backup target captures `plugins/GriefPreventionData/` as instance
+state; no backup filter change is needed.
+
+### Install, apply and post-boot drift
+
+Apply configuration to a stopped instance, then verify:
+
+```sh
+python -B scripts/install_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/trials
+python -B scripts/apply_config.py --instance trials --dry-run
+python -B scripts/apply_config.py --instance trials
+python -B scripts/verify_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/trials
+```
+
+Measured post-boot drift on the pinned baseline: GriefPrevention 16.18.7
+rewrites `plugins/GriefPreventionData/config.yml` at enable, and the rewrite is
+byte-identical to the applied template, so `--check` stays `UNCHANGED` for it.
+Java rewrites the `#<date>` header comment on line 2 of `server.properties` at
+every boot, so after a boot `--check` reports `UPDATE server.properties` for the
+header comment only; property values are unchanged. CommandWhitelist
+re-serializes `plugins/CommandWhitelist/config.yml` at enable (message scalars
+lose their quotes, long lines wrap, two header comments are dropped, and the
+`groups:` section stays byte-identical), so after a boot `--check` also reports
+`UPDATE` for that file. If a future plugin version
+diverges its native config, treat that `UPDATE` as the plugin's normalization,
+capture the bytes, and re-apply while stopped before the next boot. Pre-boot
+rendering is the only writer the bundle owns.
+
+### Two-player smoke checklist
+
+Not automated. With two accounts on the survival world:
+
+1. Player A runs `/claim` on a small area and places a chest. `/trustlist`
+   shows the claim.
+2. Player B cannot break a block in the claim and cannot open the chest.
+3. Player A runs `/trust B`; Player B can now break a block and open the chest.
+4. Player A and B stand in the claim and hit each other; no damage is applied.
+5. An explosion inside the claim leaves claimed blocks intact.
+6. A non-op player runs `/claim`, `/trust`, `/untrust`, `/trustlist`,
+   `/abandonclaim`, `/claimslist`, `/trapped` and `/griefprevention:claim`;
+   all resolve (no unknown-command response).
+7. An operator runs `/adminclaims` and `/deleteclaim`; both resolve.
+
+If step 6 shows the namespaced form is filtered, add the namespaced forms to the
+`default` list in `baselines/paper-26-2-b135/config/plugins/CommandWhitelist/config.yml`
+and update this section.
+
 ## Snapshots and restoration
 
 Current layout6 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.

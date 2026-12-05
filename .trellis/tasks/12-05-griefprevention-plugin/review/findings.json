@@ -1,0 +1,47 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 1,
+  "system_context": {
+    "production_entries": [
+      "scripts/apply_config.py:518 - main(), CLI entry for the pre-boot configuration renderer/checker (process entry at scripts/apply_config.py:599)",
+      "scripts/serverctl.py:23 - main(), start/preflight CLI that resolves the selected instance through instance_context.select"
+    ],
+    "upstream_callers": [
+      "scripts/apply_config.py:563 - load_deployment(...).select(args.instance, for_start=False), then :569 capture_sources(context) and :571/:575 build_selected_plan(...)",
+      "scripts/serverctl.py:37 - load_deployment(REPOSITORY); scripts/serverctl.py:43 deployment.select(instance, world)",
+      "scripts/instance_context.py:264 - select(); :283 validate_profile_bundle(context)"
+    ],
+    "downstream_dependencies": [
+      "scripts/apply_config.py:293 - plan() calls classify(relative) for every manifest entry",
+      "scripts/instance_context.py:481 - validate_profile_bundle() calls classify(relative) for profile templates",
+      "scripts/apply_config.py:405 - capture_sources() calls verify_runtime.parse_lock (scripts/verify_runtime.py:69)",
+      "scripts/install_runtime.py:110 - read_lock(arguments.lock); :111 _select(lock, arguments.only), consuming the same runtime lock",
+      "scripts/apply_config.py:462 - plan(context.config_dir, context.data_dir, ...) targets the selected instance data directory"
+    ],
+    "module_and_spec_responsibility": "apply_config.py is the generic pre-boot source/instance classifier and byte renderer; per design sections 3 and 4 and plugin-integration.md section 3 it must not contain plugin policy or read plugin runtime data. The baseline runtime.lock.json/config.lock.json declare inventory and source templates; CommandWhitelist owns the player-visible command surface; docs/INSTANCE-SOP.md describes the contract."
+  },
+  "spec_conformance_summary": "The diff stays inside the declared module boundaries: apply_config.py only gains path-shape classification rules (no GriefPrevention policy branch), install_runtime/verify_runtime and LuckPerms are untouched, and the plugin JAR, config template, and commands are owned by their declared baseline files. No dependency-direction, cross-layer, or duplicate-mechanism violation found.",
+  "test_assertion_review": "diff touches tests/test_apply_config.py. New assertions cover design section 11.3: the GriefPrevention config.yml is source; PlayerData/ClaimData/messages.yml/_schemaVersion/softMute.txt/bannedWords.txt are instance; a manifest labelling a generated path source is refused; the committed manifest contains only config.yml; and the 26 section-7 policy values are present using the plugin-normalized key names. yaml_mapping list parsing was changed from following_indent > indent to >= with a '- ' guard so it can read the GP template's same-indent block sequences; no existing assertion was deleted or relaxed, and SelectedConfigTests.test_entry_derives_distinct_ports_advertise_and_repeated_apply still passes unchanged. The assertions fixate the path-specific generated-state boundary, consistent with plugin-integration.md section 3.",
+  "blocking_findings": [],
+  "resolved_previous": [],
+  "withdrawn": [],
+  "follow_ups": [
+    {
+      "location": "tests/test_instance_backup.py:86 (references scripts/instance_backup.py:13)",
+      "issue": "The test calls backup.timezone.utc, but scripts/instance_backup.py imports only UTC, datetime and timedelta, so the full suite reports one AttributeError; reproduced from the unmodified files.",
+      "why_out_of_scope": "Pre-existing failure in files this diff does not touch; unrelated to GriefPrevention integration and outside design section 2 scope."
+    },
+    {
+      "location": "profiles/paper-26-2-b135/config.lock.json and profiles/paper-26-2-b135/runtime.lock.json",
+      "issue": "The ignored local profile copy is stale: 26 config entries and 9 runtime artifacts versus the baseline's 30 and 12, and it lacks the GriefPrevention entries.",
+      "why_out_of_scope": "Deployment-local profile state; design section 2 excludes live/profile provisioning changes and this diff does not modify it."
+    }
+  ],
+  "discarded_count": {
+    "unreachable": 1,
+    "out_of_scope": 0,
+    "no_clause": 1
+  },
+  "escalation_reason": ""
+}

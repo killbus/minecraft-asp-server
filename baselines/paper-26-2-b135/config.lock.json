@@ -46,7 +46,7 @@
     {
       "path": "plugins/CommandWhitelist/config.yml",
       "class": "source",
-      "sha256": "aab356482c24a092ddf7fa8c74ded665b5120d93d0d98458e8d769e68bb0f64d",
+      "sha256": "be7652f93edaf92d6825d3629c0d3d56211ec902e77342e047401204e6bba143",
       "placeholders": []
     },
     {
@@ -90,6 +90,12 @@
           "default": null
         }
       ]
+    },
+    {
+      "path": "plugins/GriefPreventionData/config.yml",
+      "class": "source",
+      "sha256": "0ae3a85f123a2410db2a2ffd3b3357b71a15c069236e9bb07b5476fb32b3dddf",
+      "placeholders": []
     },
     {
       "path": "plugins/GrimAC/config.yml",

@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/backend/plugin-integration.md", "reason": "Current plugin-integration contract: bounded upstream questions, file owners, generated-state rule, permissions/CommandWhitelist boundary and validation matrix"}
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "Lock grammar, installer/verifier contract and forbidden latest endpoints for the pinned GriefPrevention artifact"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Source/instance classification, manifest hashing and render contract for plugins/GriefPreventionData/config.yml"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Instance roots, offline leases and native-state boundaries that the plugin data must not cross"}
+{"file": ".trellis/tasks/12-05-griefprevention-plugin/research/upstream-griefprevention.md", "reason": "Verified upstream version policy, Modrinth artifact hashes, plugin metadata, data layout and command/permission surface"}
+{"file": ".trellis/tasks/12-05-griefprevention-plugin/prd.md", "reason": "Requirements, basic policy values and acceptance criteria"}
+{"file": ".trellis/tasks/12-05-griefprevention-plugin/design.md", "reason": "Module boundaries, dependency direction, artifact/config/command contracts and verification plan"}
+{"file": ".trellis/tasks/12-05-griefprevention-plugin/implement.md", "reason": "Ordered execution checklist, validation commands and rollback points"}

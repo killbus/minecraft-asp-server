@@ -94,7 +94,12 @@ that materially change the requested gameplay. Do not leave requirements as
   is `.yml` or `.json`. Check `scripts/apply_config.py:classify(relative)` with
   the actual paths/case. Its known-path rules are not a universal detector for
   a newly introduced plugin. Extend classification and refusal tests if a new
-  state path would otherwise be accepted as source.
+  state path would otherwise be accepted as source. Path depth matters:
+  `plugins/<plugin>/<file>` is three components and falls through to source.
+  Add the specific relative paths to `INSTANCE_PLUGIN_PATHS`
+  (`scripts/apply_config.py:81`) and match them in `classify`
+  (`scripts/apply_config.py:105`); do not widen the rule by file extension or
+  plugin name.
 - For a plugin that rewrites configuration, compare generated output in an
   isolated instance. Capture stable declarative output or document the precise
   post-boot drift and reapply behavior; never copy generated player state into

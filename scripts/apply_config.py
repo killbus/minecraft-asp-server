@@ -48,6 +48,8 @@ INSTANCE_PLUGIN_DIRS = (
     "logs/",
     "nethernet/",
     "locales/",
+    "ClaimData/",
+    "PlayerData/",
 )
 INSTANCE_SUFFIXES = (
     ".db",
@@ -76,6 +78,12 @@ INSTANCE_BASENAMES = (
     "eula.txt",
     "start.cmd",
 )
+INSTANCE_PLUGIN_PATHS = (
+    "GriefPreventionData/messages.yml",
+    "GriefPreventionData/_schemaVersion",
+    "GriefPreventionData/softMute.txt",
+    "GriefPreventionData/bannedWords.txt",
+)
 
 
 def classify(relative):
@@ -94,6 +102,8 @@ def classify(relative):
         for component in INSTANCE_PLUGIN_DIRS:
             if inside == component or inside.startswith(component):
                 return "instance"
+        if f"{parts[1]}/{inside}" in INSTANCE_PLUGIN_PATHS:
+            return "instance"
     basename = parts[-1]
     if basename in INSTANCE_BASENAMES or basename.endswith(INSTANCE_SUFFIXES):
         return "instance"

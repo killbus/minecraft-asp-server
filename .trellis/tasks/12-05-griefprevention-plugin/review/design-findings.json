@@ -1,0 +1,26 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 2,
+  "criteria": {
+    "D1": "met",
+    "D2": "met",
+    "D3": "met",
+    "D4": "met",
+    "D5": "met",
+    "D6": "met",
+    "D7": "met",
+    "D8": "met"
+  },
+  "blocking_findings": [],
+  "assumptions_for_human_review": [
+    "Carried from round 1, still valid: design.md §5.1 [ASSUMPTION] 16.18.7 actually enables on Paper 26.2 build 135; gated by AC2, §10 mandates stop + review/blocked.md on failure.",
+    "Carried from round 1, still valid: design.md §6.2 [ASSUMPTION] the plugin config writer is stable enough that the second-boot normalized output is a suitable source template (value-level check per AC4, not byte identity).",
+    "Superseded consistently: round 1 noted that messages.yml/_schemaVersion/softMute.txt/bannedWords.txt already classify as instance under the pre-existing plugins/<2-component> rule, so no classifier entry was required. The revised PRD R5/AC5/AC7 now explicitly require classifier refusal for those paths, and design §9 adds an INSTANCE_PLUGIN_PATHS set plus refusal tests. No conflict: the new rule makes the existing behavior explicit and testable, matching plugin-integration.md §3 ('Extend classification and refusal tests if a new state path would otherwise be accepted as source').",
+    "New, unlabeled but spec-sourced decision: design §8/§11.4 step 6 add a namespaced-form probe (/griefprevention:claim) with conditional addition to the default list. Sourced from plugin-integration.md §3 ('Review required aliases, namespaced forms and subcommands against the pinned CommandWhitelist behavior'), not a new policy.",
+    "Minor note (not a gap): design §11.1 suggests scripts/install_runtime.py / scripts/verify_runtime.py --instance <scratch-id>, but at base 0ef01c0 those scripts accept only --lock/--server-dir (verified in their argparse). The design explicitly offers the documented --lock/--server-dir pair as the alternative, which matches the command shapes in plugin-integration.md §2, so implementation is unblocked.",
+    "New D7-consistency check passed: every revision in design.md traces to prd.md (R5, R8, R10, AC5-AC8) or plugin-integration.md §3/§6 (declared disposable instance, measured post-boot --check, classifier refusal, namespaced-form review, targeted test commands per §6); docs/INSTANCE-SOP.md as current operator entry point and docs/ASP-SOP.md as historical were verified in the 0ef01c0 diff and in docs/ASP-SOP.md §4 at that commit.",
+    "Carried from round 1, still valid: AC6's backup-side expectation relies on the existing Duplicacy backup including plugins/ data directories (scripts/instance_backup.py DEFAULT_FILTERS only excludes plugins/*.jar; _validate_source_tree accepts plugins/ subdirectories). scripts/verify_backup.py --json provides machine-readable verification output. Backup scripts are unchanged in 0ef01c0."
+  ],
+  "escalation_reason": ""
+}

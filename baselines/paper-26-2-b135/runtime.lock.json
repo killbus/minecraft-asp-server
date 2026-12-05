@@ -56,6 +56,16 @@
       "sha256": "e13592d8ef907657eb9bae6f778dcb6ccb7f4a5b4641baeeb298ff5d13ccc92f"
     },
     {
+      "id": "griefprevention",
+      "kind": "plugin",
+      "path": "plugins/GriefPrevention-16.18.7.jar",
+      "version": "16.18.7",
+      "source": "https://modrinth.com/plugin/griefprevention",
+      "download_url": "https://cdn.modrinth.com/data/O4o4mKaq/versions/dGfCZHqk/GriefPrevention.jar",
+      "notes": "Modrinth 16.18.7 release; SHA-512 verified against Modrinth; sha256 computed from the pinned bytes.",
+      "sha256": "45e9907c61222e559ed2e099ffee0ede706a21243a31d7db549baf678708fdf0"
+    },
+    {
       "id": "grimac",
       "kind": "plugin",
       "path": "plugins/grimac-bukkit-2.3.75-1299a2a.jar",
