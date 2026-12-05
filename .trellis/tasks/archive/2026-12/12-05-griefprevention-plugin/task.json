@@ -3,7 +3,7 @@
   "name": "griefprevention-plugin",
   "title": "Integrate GriefPrevention plugin",
   "description": "Add the official GriefPrevention plugin to the paper-26-2-b135 baseline: pin a 26.2-compatible artifact with sha256, ship declarative config templates, align LuckPerms/CommandWhitelist command surface, document the policy, and verify boot plus claim behavior.",
-  "status": "in_progress",
+  "status": "completed",
   "dev_type": null,
   "scope": null,
   "package": null,
@@ -11,7 +11,7 @@
   "creator": "killbus",
   "assignee": "killbus",
   "createdAt": "2026-12-05",
-  "completedAt": null,
+  "completedAt": "2026-12-05",
   "branch": "feat/griefprevention-plugin",
   "base_branch": "main",
   "worktree_path": null,
@@ -22,5 +22,7 @@
   "parent": null,
   "relatedFiles": [],
   "notes": "",
-  "meta": {}
+  "meta": {
+    "commit": "6b3c64306f451705fc1197fa706c5b9479a2bef3"
+  }
 }
