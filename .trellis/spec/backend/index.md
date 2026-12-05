@@ -6,7 +6,24 @@
 
 ## Overview
 
-This directory contains guidelines for backend development. Fill in each file with your project's specific conventions.
+This repository deploys Paper instances using Python lifecycle tools and
+declarative profile bundles. Active contracts below describe the implemented
+system. Rows marked `To fill` are scaffolding, not established project rules.
+
+## Pre-Development Checklist
+
+- Adding or upgrading a plugin: start with [Plugin Integration](./plugin-integration.md),
+  then read its linked runtime/configuration contracts. It identifies the file
+  owners, bounded upstream questions and existing validation entry points.
+- Deployment commands and local profile layout: use
+  [INSTANCE-SOP.md](../../../docs/INSTANCE-SOP.md). Public `baselines/` are
+  reference bundles; ignored `profiles/` are the actual selected inputs.
+- Save selection and resource packs: use
+  [SINGLE-WORLD-SOP.md](../../../docs/SINGLE-WORLD-SOP.md) and the relevant
+  active specs. `ASP-SOP.md` is historical; it does not define current plugin
+  inventory or current command signatures.
+- Read only the active contracts affected by the change. Put release-specific
+  research in task notes; keep reusable contracts in this directory.
 
 ---
 
@@ -28,6 +45,7 @@ This directory contains guidelines for backend development. Fill in each file wi
 | [Resource Pack Assets](./resource-pack-assets.md) | Deployment publication, immutable ZIPs and selected-instance protection | Active |
 | [Runtime Inventory](./runtime-inventory.md) | `runtime.lock.json`, read-only verification, installer contract | Active |
 | [Configuration Bundle](./config-bundle.md) | Tracking `server/` config as source, rendering secrets, apply contract | Active |
+| [Plugin Integration](./plugin-integration.md) | Baseline file owners, upstream research scope, permissions/commands and validation | Active |
 
 ---
 

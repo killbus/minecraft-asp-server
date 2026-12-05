@@ -11,6 +11,9 @@ held lease and launch-evidence requirements.
 
 > Executable contract for `runtime.lock.json` and the two commands that read it.
 
+For plugin additions/upgrades, start with [plugin-integration.md](plugin-integration.md)
+for the complete baseline/config/permission change boundary and validation.
+
 ---
 
 ## Scenario: Installing and checking the server runtime
@@ -55,6 +58,8 @@ explicit `--lock` and `--server-dir` arguments (missing flags exit `2` with
 
 ### 3. Status Vocabulary
 
+Installer (`install_runtime.py`):
+
 | Status | Meaning |
 | --- | --- |
 | `OK` | present and matching |
@@ -65,6 +70,22 @@ explicit `--lock` and `--server-dir` arguments (missing flags exit `2` with
 
 Exit codes: 0 = no unresolved artifact, 1 = any `DRIFT`/`MANUAL`/`FAIL` (and,
 under `--dry-run`, `INSTALL`), 2 = invalid lock, unsafe path, or bad arguments.
+
+Verifier (`verify_runtime.py`) has a different vocabulary:
+
+| Status | Meaning |
+| --- | --- |
+| `OK` | declared file present and matching |
+| `MISSING` | declared file absent |
+| `MODIFIED` | declared file has different bytes |
+| `UNMANAGED` | scanned artifact absent from the lock |
+
+Verifier exit codes: 0 = every artifact matches with no extras, 1 = inventory
+drift, 2 = invalid input or an incomplete check (`ERROR:` on stderr). It scans
+root JARs, direct `plugins/*.jar` and declared datapack directories, not plugin
+data. A matching inventory does not prove plugin enablement or gameplay
+compatibility. Startup invokes runtime validation automatically; the standalone
+command remains read-only.
 
 ### 4. Forbidden Patterns
 

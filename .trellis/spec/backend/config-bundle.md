@@ -17,6 +17,11 @@ deployment-local source inputs; only the profiles guide is public. Template
 hashes describe exact selected bytes, independent of Git tracking. Updating a
 baseline under `baselines/` does not synchronize an existing local profile.
 
+For a new plugin, follow [plugin-integration.md](plugin-integration.md) to
+identify its real config/state paths, startup rewrite behavior and permission
+surface before extending the bundle. `classify()` knows specific path patterns;
+new plugin state requires checking those rules rather than assuming protection.
+
 > Executable contract for tracking `server/` configuration as source and
 > applying it to a host.
 

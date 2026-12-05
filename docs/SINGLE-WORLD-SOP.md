@@ -12,13 +12,21 @@ This branch runs one Paper 26.2 build 135 process with one selected primary
 native save. Stop the process, select a save, then start again. Its normal
 Nether and End dimensions remain part of that game's world family.
 
+Runtime/configuration examples below use the example catalog's instance `main`,
+data directory `instances/main` and local profile `profiles/paper-26-2-b135`.
+Substitute your actual catalog mapping. Older save-import examples mentioning
+`server/` describe that deployment's data directory, not an implicit root adapter.
+For plugin development, start with the
+[Plugin Integration spec](../.trellis/spec/backend/plugin-integration.md).
+
 ## Update a stopped deployment
 
 1. Stop the scene with `scripts/scenes/frpc-shared-tcp.sh down` (or `frpc.sh
    down` for the plain scene). For direct startup, enter `stop` in the console.
-   Wait for Java to exit, then run `scripts/backup.sh` or `scripts\backup.cmd`.
-   Verify the snapshot's COMPLETE/manifest and format before updating. During
-   no-catalog/v1 migration, perform stop/backup with the previous release first.
+   Wait for Java to exit, then back up the selected instance using the
+   [current backup procedure](INSTANCE-SOP.md#snapshots-and-restoration).
+   Verify that backup before updating. During no-catalog/v1 migration, perform
+   stop/backup with the previous release first.
 2. Fetch the published main branch and update it without replacing local work:
 
    ```sh
@@ -27,11 +35,17 @@ Nether and End dimensions remain part of that game's world family.
    git pull --ff-only origin main
    ```
 
-3. Review the stopped runtime with `python -B scripts/verify_runtime.py`.
+3. Explicitly review/provision the complete local profile from the updated
+   baseline; Git does not synchronize `profiles/`. Review the stopped runtime:
+
+   ```sh
+   python -B scripts/verify_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/main
+   ```
+
    Git updates do not remove ignored JARs. Move any old ASP, Multiverse-Core,
    Multiverse-Inventories, PackManagerPro, WorldLifecycle or statistics-sidebar
-   JARs out of `server/plugins/` into an operator-owned quarantine outside the
-   runtime. Review every other unmanaged JAR too. Preserve plugin data for
+   JARs out of the selected instance's `plugins/` into an operator-owned
+   quarantine outside the runtime. Review every other unmanaged JAR too. Preserve plugin data for
    rollback; these scripts perform no plugin migration or removal.
 4. Install the pinned runtime and review/apply configuration as described below.
    Keep existing host settings; create an example copy only when no host file
@@ -151,9 +165,12 @@ Multiverse-Inventories, WorldLifecycle or statistics-board integration here.
 
 ## Runtime installation
 
-`runtime.lock.json` pins Paper and the independent plugins. The installer
-downloads those exact URLs, checks SHA-256 and installs Paper as
-`server/paper-server.jar`:
+The selected local profile's `runtime.lock.json` pins Paper and the independent
+plugins. The public reference lives in `baselines/paper-26-2-b135/`; explicitly
+provision its complete four-piece bundle into the local profile before use.
+Installation requires the exact catalog-declared offline data directory and
+matching local lock. The installer downloads those exact URLs, checks SHA-256
+and installs Paper as `instances/main/paper-server.jar` in this example:
 
 ```text
 Paper 26.2 build 135
@@ -161,9 +178,9 @@ SHA-256: ef3dbc68b013deafdbbee3bebf1ba351671ebcda94a8f136809b7532d5ba2fe1
 ```
 
 ```sh
-python -B scripts/install_runtime.py --server-dir server --dry-run
-python -B scripts/install_runtime.py --server-dir server
-python -B scripts/verify_runtime.py --server-dir server
+python -B scripts/install_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/main --dry-run
+python -B scripts/install_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/main
+python -B scripts/verify_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/main
 ```
 
 The installer reports `OK`, `INSTALL`, `DRIFT`, `MANUAL` or `FAIL`. Existing
@@ -180,21 +197,21 @@ The verifier only inventories the explicitly listed datapack directories.
 
 ## Apply configuration and host settings
 
-`config/` and `config.lock.json` hold reviewed templates. Application replaces
-only declared configuration files; native save trees, player files, databases,
+The selected local profile's `config/` and `config.lock.json` hold reviewed
+templates. Application replaces only declared configuration files; native save trees, player files, databases,
 plugin instance state and host settings are protected. Review host-specific
 configuration changes before applying: source configuration is deliberately
 replaced, so manual edits to those files must be reconciled first.
 
-First create/review a v2 catalog declaring the root instance as described in
+First create/review a v2 catalog declaring the selected instance as described in
 the instance SOP. Then create its selected settings file only when absent:
 
 ```sh
-[ -f settings/minecraft-server.json ] || cp settings/minecraft-server.example.json settings/minecraft-server.json
+[ -f settings/main.json ] || cp settings/minecraft-server.example.json settings/main.json
 ```
 
-On Windows, use `if not exist settings\minecraft-server.json copy
-settings\minecraft-server.example.json settings\minecraft-server.json`.
+On Windows, use `if not exist settings\main.json copy
+settings\minecraft-server.example.json settings\main.json`.
 Edit catalog `entry` for the advertised address and local target ports; remove
 reserved entry names from instance `values` and the rendering environment.
 Configure optional global or save-specific packs in `resource_packs`, as below.
@@ -203,9 +220,9 @@ contains `env:MANAGEMENT_SERVER_SECRET`, not a credential. Keep any existing
 host JSON instead of replacing it with the example during an update.
 
 ```sh
-python -B scripts/apply_config.py --instance legacy --dry-run
-python -B scripts/apply_config.py --instance legacy
-python -B scripts/apply_config.py --instance legacy --check
+python -B scripts/apply_config.py --instance main --dry-run
+python -B scripts/apply_config.py --instance main
+python -B scripts/apply_config.py --instance main --check
 ```
 
 For ordinary inputs, `--set NAME=VALUE` overrides `values`, then settings override environment,
@@ -241,9 +258,9 @@ Java packs are not automatically converted into Bedrock resource packs.
 ### Global or save-specific pack policy
 
 Add `resource_packs` alongside `values` in your existing
-catalog-selected settings file (for example settings/minecraft-server.json).
+catalog-selected settings file (for example `settings/main.json`).
 Both launchers select it through the catalog; explicit application uses
-`apply_config.py --instance legacy`. Keep ordinary values and credential references.
+`apply_config.py --instance main`. Keep ordinary values and credential references.
 The single host file stays ignored by Git and enters host-settings backups.
 The new example has `default: null` and empty `worlds`, so it offers no pack
 until configured.

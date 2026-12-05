@@ -68,6 +68,13 @@ explicitly provision and update complete local profiles (for example
 `cp -r baselines/paper-26-2-b135 profiles/paper-26-2-b135`). A Git pull never
 synchronizes existing local profiles.
 
+For adding or upgrading a plugin, start with the
+[Plugin Integration spec](../.trellis/spec/backend/plugin-integration.md).
+It connects baseline artifact/config changes, LuckPerms and CommandWhitelist,
+and the required checks. Stop and back up with the prior valid sources before
+updating a local profile, then explicitly install/apply the reviewed inputs.
+`ASP-SOP.md` is historical and does not define the current plugin inventory.
+
 ```text
 baselines/<profile>/                    Git-tracked reference profile bundle (4-piece template)
 profiles/<profile>/profile.json         local engine/release/Java/JVM declaration

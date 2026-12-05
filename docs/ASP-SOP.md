@@ -1,15 +1,21 @@
 # AdvancedSlimePaper (ASP) Operations SOP
 
-> Historical ASP reference. This branch now uses plain Paper with explicit
-> primary-save selection; follow [Single-world Paper startup](SINGLE-WORLD-SOP.md)
-> for current startup, runtime verification and backup behavior. The ASP
-> installation and migration commands below do not apply to this branch.
-> Git does not contain a rollback runtime because `server/` is ignored.
-> Restore from an operator-owned complete snapshot when rollback is needed.
+> Historical ASP reference, not the current deployment procedure. This branch
+> runs plain Paper with catalog-selected local profiles. Commands, root paths,
+> plugin lists and backup formats below describe earlier deployments and may
+> be incompatible with current scripts. Retain them as historical evidence.
+> Git does not contain rollback binaries or instance state.
 
-Current scene commands use the persistent Python selection documented in
-[INSTANCE-SOP.md](INSTANCE-SOP.md#requirements-and-files). Prepare `.venv` or set
-the ignored `settings/python.path` once; routine scene startup needs no activation.
+Current entry points:
+
+- [INSTANCE-SOP.md](INSTANCE-SOP.md): environment setup, catalog, local profiles,
+  lifecycle operations and recovery.
+- [SINGLE-WORLD-SOP.md](SINGLE-WORLD-SOP.md): native save preparation and resource packs.
+- [Plugin Integration](../.trellis/spec/backend/plugin-integration.md): adding or
+  upgrading plugins, including artifact/config locks, permissions and checks.
+- [Public baseline](../baselines/paper-26-2-b135/runtime.lock.json): current
+  reference inventory. A deployment uses its catalog-selected
+  `profiles/<profile>/runtime.lock.json`; a Git pull does not update that copy.
 
 How to take an ASP server from scratch to production-ready.
 Target: ASP 26.2 (Minecraft 26.2). Last updated: 2026-11-14.
@@ -181,8 +187,12 @@ edits, `world/level.dat`, and the world state `.dat` files written on save.
 
 ## 4. Third-party plugins
 
-Plugin roles (exact installed versions, paths and hashes live in
-[`runtime.lock.json`](../runtime.lock.json)):
+This list and section 4.1 are historical. For current plugin work use the
+[integration spec](../.trellis/spec/backend/plugin-integration.md); do not
+restore ASP/SWP or LoginTo from this table. Current baseline membership is
+defined by its runtime lock, not this list.
+
+Historical plugin roles (the former root `runtime.lock.json` has been retired):
 
 | Plugin | Notes |
 | --- | --- |
