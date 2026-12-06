@@ -804,3 +804,41 @@ Completed Child 2 and Parent simplification via Paseo design and review loops: d
 ### Status
 
 [OK] **Completed**
+
+
+## Session 27: Complete GriefPrevention review and runtime validation
+<!-- trellis-session: v=2 fp=91e2f6f3d6d2b018 -->
+
+**Date**: 2026-12-06
+**Task**: Complete GriefPrevention review and runtime validation
+**Branch**: `feat/griefprevention-plugin`
+
+### Summary
+
+Closed the GriefPrevention follow-up review. Original task remains completed at .trellis/tasks/archive/2026-12/12-05-griefprevention-plugin (archived by f0b10c9); follow-up fixes and validation are in 9e9219e and docs/GRIEFPREVENTION-VALIDATION.md. No new task was created.
+
+### Main Changes
+
+- Protect case aliases of generated plugin state and allow the selected namespaced GP player commands.
+- Update plugin/config specs and INSTANCE-SOP with bounded integration research, executable gameplay checks and recorded recovery evidence.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `6b3c643` | feat(plugins): integrate GriefPrevention claims plugin |
+| `9e9219e` | fix(plugins): protect GP state and allow namespaced player commands |
+
+### Testing
+
+- [OK] 112 unit tests passed; staged whitespace check passed.
+- [OK] Real generated Paper world and non-op protocol clients passed claim, trust/revocation, chest, PvP, TNT and separate operator checks with Grim enabled.
+- [OK] Two config applies preserved 81 state files; Duplicacy revision smoke@1 restored 417 files with exact hashes, and restarted gameplay retained owner, trust and chest contents. Both test JVMs stopped gracefully.
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Bedrock entry, chest item transfers and sustained combat remain outside the executed validation scope; exact local evidence and replay limits are documented in docs/GRIEFPREVENTION-VALIDATION.md.
