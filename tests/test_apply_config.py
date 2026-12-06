@@ -399,6 +399,60 @@ class SelectedConfigTests(unittest.TestCase):
         self.assertFalse(self.server.joinpath("world").exists())
         self.assertFalse(self.root.joinpath("profiles/legacy-root/admission.json").exists())
 
+    def test_gp_case_aliases_in_source_manifest_refuse_without_writing_state(self):
+        from instance_context import validate_profile_bundle
+
+        player = "069a79f4-44e9-4726-a5be-fca90238a0ea"
+        cases = (
+            ("ClaimData/123.yml", "claimdata/123.yml"),
+            ("ClaimData/_nextClaimID", "claimdata/_NEXTCLAIMID"),
+            (f"PlayerData/{player}", f"pLaYeRdAtA/{player}"),
+            ("messages.yml", "MESSAGES.YML"),
+            ("_schemaVersion", "_SCHEMAVERSION"),
+            ("softMute.txt", "SOFTMUTE.TXT"),
+            ("bannedWords.txt", "BANNEDWORDS.TXT"),
+        )
+        state = self.server / "plugins/GriefPreventionData"
+        for native, _ in cases:
+            target = state / native
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(f"existing instance state: {native}\n".encode())
+        lock = self.profile / "config.lock.json"
+        original_lock = lock.read_bytes()
+
+        def native_files():
+            # An offline writer may create its permanent lease even on refusal.
+            lease = self.server / ".instance-control/lease.lock"
+            return {path: path.read_bytes() for path in self.server.rglob("*")
+                    if path.is_file() and path != lease}
+
+        for _, alias in cases:
+            with self.subTest(alias=alias):
+                relative = f"plugins/GriefPreventionData/{alias}"
+                template = self.profile / "config" / relative
+                template.parent.mkdir(parents=True, exist_ok=True)
+                payload = b"replacement must never reach instance state\n"
+                template.write_bytes(payload)
+                manifest = json.loads(original_lock)
+                manifest["files"].append({
+                    "path": relative, "class": "source", "sha256": digest(payload),
+                    "placeholders": [],
+                })
+                lock.write_text(json.dumps(manifest), encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(apply_config.VerificationError, "profile template is not source configuration"):
+                        validate_profile_bundle(self.context())
+                    before = native_files()
+                    for args in (("--check",), ()):
+                        code, _, errors = self.run_tool(*args)
+                        self.assertEqual(2, code, errors)
+                        self.assertIn("is instance state", errors)
+                        self.assertIn(relative, errors)
+                        self.assertEqual(before, native_files())
+                finally:
+                    template.unlink()
+                    lock.write_bytes(original_lock)
+
     def test_separate_profile_uses_its_own_templates_and_captures_descriptor(self):
         profile = self.root / "profiles/alternate"
         shutil.copytree(self.profile / "config", profile / "config")
@@ -730,7 +784,7 @@ class ClassificationTests(unittest.TestCase):
             "plugins/SkinsRestorer/players/a.player",
             "plugins/SkinsRestorer/skins/b.playerskin",
             "plugins/SkinsRestorer/cache/x",
-            "plugins/GriefPreventionData/PlayerData/069a79f4-44e9-4726-a5be-fca90238a0ea.yml",
+            "plugins/GriefPreventionData/PlayerData/069a79f4-44e9-4726-a5be-fca90238a0ea",
             "plugins/GriefPreventionData/ClaimData/123.yml",
             "plugins/GriefPreventionData/ClaimData/_nextClaimID",
             "plugins/GriefPreventionData/messages.yml",
@@ -745,13 +799,24 @@ class ClassificationTests(unittest.TestCase):
         for relative in source:
             self.assertEqual("source", apply_config.classify(relative), relative)
         for relative in instance:
-            self.assertEqual("instance", apply_config.classify(relative), relative)
+            root, separator, inside = relative.partition("/")
+            for variant in (relative, relative.lower(), root + separator + inside.swapcase()):
+                with self.subTest(relative=variant):
+                    self.assertEqual("instance", apply_config.classify(variant))
+
+    def test_mixed_case_state_rules_do_not_broaden_source_roots(self):
+        for relative in ("Server.Properties", "Bukkit.yml", "Config/paper-global.yml",
+                         "Plugins/GriefPreventionData/config.yml"):
+            with self.subTest(relative=relative):
+                self.assertEqual("instance", apply_config.classify(relative))
 
     def test_generated_state_refusal_is_path_specific_not_extension_wide(self):
         # A global messages.yml rule would outlaw plugins/GrimAC/messages.yml,
         # which is a legitimate shipped template; only the GriefPreventionData
         # generated paths are instance state (plugin-integration.md §3).
         self.assertEqual("source", apply_config.classify("plugins/GrimAC/messages.yml"))
+        self.assertEqual("source", apply_config.classify("plugins/grimac/MESSAGES.YML"))
+        self.assertEqual("source", apply_config.classify("plugins/griefpreventiondata/CONFIG.YML"))
         self.assertEqual(
             "instance", apply_config.classify("plugins/GriefPreventionData/messages.yml"))
 
@@ -824,6 +889,53 @@ class RepositoryConfigTests(unittest.TestCase):
                     "BlockSurfaceOtherExplosions"):
             self.assertEqual("true", mapping["GriefPrevention"][key], key)
 
+    def test_gp_player_commands_and_aliases_include_namespaced_forms(self):
+        commands = self.yaml(BASELINE / "config/plugins/CommandWhitelist/config.yml")["groups"]["default"]["commands"]
+        # GP 16.18.7 plugin.yml: ordinary-player commands and their declared aliases.
+        # Explicit groups prevent a missing bare alias and its namespace from
+        # silently passing a parity-only assertion.
+        player_commands = (
+            ("claim", "createclaim", "makeclaim", "newclaim"),
+            ("abandonclaim", "unclaim", "declaim", "removeclaim", "disclaim"),
+            ("abandontoplevelclaim",), ("abandonallclaims",),
+            ("basicclaims", "bc"), ("extendclaim", "expandclaim", "resizeclaim"),
+            ("subdivideclaims", "sc", "subdivideclaim"), ("restrictsubclaim", "rsc"),
+            ("trust", "tr"), ("untrust", "ut"), ("trustlist",),
+            ("containertrust", "ct"), ("accesstrust", "at"), ("permissiontrust", "pt"),
+            ("claimslist", "claimlist", "listclaims"), ("claimexplosions", "claimexplosion"),
+            ("trapped",), ("siege",), ("unlockdrops",), ("givepet",),
+            ("ignoreplayer", "ignore"), ("unignoreplayer", "unignore"),
+            ("ignoredplayerlist", "ignorelist", "ignores", "ignored", "ignoredlist",
+             "listignores", "listignored", "ignoring"),
+        )
+        expected_namespaced = set()
+        for group in player_commands:
+            for label in group:
+                with self.subTest(label=label):
+                    self.assertIn(label, commands)
+                    self.assertIn(f"griefprevention:{label}", commands)
+                expected_namespaced.add(f"griefprevention:{label}")
+        self.assertEqual(expected_namespaced, {
+            label for label in commands if label.startswith("griefprevention:")})
+        self.assertEqual(len(commands), len(set(commands)))
+
+    def test_gp_admin_and_economy_commands_stay_out_of_player_allowlist(self):
+        commands = self.yaml(BASELINE / "config/plugins/CommandWhitelist/config.yml")["groups"]["default"]["commands"]
+        restricted = (
+            "adjustbonusclaimblocks", "acb", "adjustbonusclaimblocksall", "acball",
+            "setaccruedclaimblocks", "scb", "deleteclaim", "deleteallclaims",
+            "deleteclaimsinworld", "deleteallclaimsinworld", "clearclaimsinworld", "clearallclaimsinworld",
+            "deleteuserclaimsinworld", "deletealluserclaimsinworld", "clearuserclaimsinworld", "clearalluserclaimsinworld",
+            "adminclaims", "ac", "adminclaimslist", "deletealladminclaims",
+            "restorenature", "rn", "restorenatureaggressive", "rna", "restorenaturefill", "rnf",
+            "ignoreclaims", "ic", "transferclaim", "giveclaim", "softmute", "gpreload", "gpblockinfo",
+            "separate", "unseparate", "claimbook", "buyclaimblocks", "buyclaim", "sellclaimblocks", "sellclaim",
+        )
+        for label in restricted:
+            with self.subTest(label=label):
+                self.assertNotIn(label, commands)
+                self.assertNotIn(f"griefprevention:{label}", commands)
+
     def run_tool(self, *args):
         output, errors = io.StringIO(), io.StringIO()
         with redirect_stdout(output), redirect_stderr(errors):
@@ -838,6 +950,13 @@ class RepositoryConfigTests(unittest.TestCase):
                 "Puzzle-2/playerdata/player.dat", "ops.json", "whitelist.json",
                 "plugins/CoreProtect/database.db", "plugins/Multiverse-Core/worlds.yml",
                 "plugins/Multiverse-Inventories/profiles/group/player.json",
+                "plugins/GriefPreventionData/ClaimData/123.yml",
+                "plugins/GriefPreventionData/ClaimData/_nextClaimID",
+                "plugins/GriefPreventionData/PlayerData/069a79f4-44e9-4726-a5be-fca90238a0ea",
+                "plugins/GriefPreventionData/messages.yml",
+                "plugins/GriefPreventionData/_schemaVersion",
+                "plugins/GriefPreventionData/softMute.txt",
+                "plugins/GriefPreventionData/bannedWords.txt",
             )
             for relative in protected:
                 destination = server / relative
@@ -866,6 +985,10 @@ class RepositoryConfigTests(unittest.TestCase):
                              "--config-dir", str(profile / "config"), "--lock", str(profile / "config.lock.json")]
                 code, _, errors = self.run_tool(*arguments)
                 self.assertEqual(0, code, errors)
+                code, output, errors = self.run_tool(*arguments)
+                self.assertEqual(0, code, errors)
+                self.assertNotIn("CREATE", output)
+                self.assertNotIn("UPDATE", output)
                 code, output, errors = self.run_tool(
                     "--check", *arguments
                 )
@@ -890,7 +1013,7 @@ class RepositoryConfigTests(unittest.TestCase):
             manifest["plugins/GriefPreventionData/config.yml"]["sha256"])
         for relative in (
                 "plugins/GriefPreventionData/messages.yml",
-                "plugins/GriefPreventionData/PlayerData/069a79f4-44e9-4726-a5be-fca90238a0ea.yml",
+                "plugins/GriefPreventionData/PlayerData/069a79f4-44e9-4726-a5be-fca90238a0ea",
                 "plugins/GriefPreventionData/ClaimData/123.yml",
                 "plugins/GriefPreventionData/ClaimData/_nextClaimID",
                 "plugins/GriefPreventionData/_schemaVersion",

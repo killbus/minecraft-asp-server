@@ -88,6 +88,60 @@ groups:
     - listignores
     - listignored
     - ignoring
+    # CommandWhitelist matches full labels, including the plugin namespace.
+    - griefprevention:claim
+    - griefprevention:createclaim
+    - griefprevention:makeclaim
+    - griefprevention:newclaim
+    - griefprevention:abandonclaim
+    - griefprevention:unclaim
+    - griefprevention:declaim
+    - griefprevention:removeclaim
+    - griefprevention:disclaim
+    - griefprevention:abandontoplevelclaim
+    - griefprevention:abandonallclaims
+    - griefprevention:basicclaims
+    - griefprevention:bc
+    - griefprevention:extendclaim
+    - griefprevention:expandclaim
+    - griefprevention:resizeclaim
+    - griefprevention:subdivideclaims
+    - griefprevention:sc
+    - griefprevention:subdivideclaim
+    - griefprevention:restrictsubclaim
+    - griefprevention:rsc
+    - griefprevention:trust
+    - griefprevention:tr
+    - griefprevention:untrust
+    - griefprevention:ut
+    - griefprevention:trustlist
+    - griefprevention:containertrust
+    - griefprevention:ct
+    - griefprevention:accesstrust
+    - griefprevention:at
+    - griefprevention:permissiontrust
+    - griefprevention:pt
+    - griefprevention:claimslist
+    - griefprevention:claimlist
+    - griefprevention:listclaims
+    - griefprevention:claimexplosions
+    - griefprevention:claimexplosion
+    - griefprevention:trapped
+    - griefprevention:siege
+    - griefprevention:unlockdrops
+    - griefprevention:givepet
+    - griefprevention:ignoreplayer
+    - griefprevention:ignore
+    - griefprevention:unignoreplayer
+    - griefprevention:unignore
+    - griefprevention:ignoredplayerlist
+    - griefprevention:ignorelist
+    - griefprevention:ignores
+    - griefprevention:ignored
+    - griefprevention:ignoredlist
+    - griefprevention:listignores
+    - griefprevention:listignored
+    - griefprevention:ignoring
     subcommands:
     - geyser version
     - geyser dump

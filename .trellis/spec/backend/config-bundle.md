@@ -185,6 +185,12 @@ from the path via `apply_config.classify`. A manifest edit cannot smuggle
 `ops.json`, `whitelist.json`, `banned-*.json`, `usercache.json` or `eula.txt`
 past it.
 
+Instance-state comparisons are case-insensitive on every platform so a bundle
+cannot overwrite Windows state through a differently cased path. Preserve the
+original native path for rendering and keep source-root admission unchanged.
+New plugin protections need both case-variant classification and selected
+profile/manifest refusal tests; see [plugin-integration.md](plugin-integration.md).
+
 Only the known root files (`server.properties`, `bukkit.yml`, `spigot.yml`,
 `commands.yml`, `permissions.yml`) and the `config/` and `plugins/` trees can
 be source. Arbitrary named-save paths are always instance state, even when

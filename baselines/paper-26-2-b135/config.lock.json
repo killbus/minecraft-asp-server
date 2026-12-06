@@ -46,7 +46,7 @@
     {
       "path": "plugins/CommandWhitelist/config.yml",
       "class": "source",
-      "sha256": "be7652f93edaf92d6825d3629c0d3d56211ec902e77342e047401204e6bba143",
+      "sha256": "e65047966a5339571b0d8b82a683d75984a0eef348436c8c38d452dbbbcec79d",
       "placeholders": []
     },
     {

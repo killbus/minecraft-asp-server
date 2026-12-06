@@ -48,8 +48,7 @@ INSTANCE_PLUGIN_DIRS = (
     "logs/",
     "nethernet/",
     "locales/",
-    "ClaimData/",
-    "PlayerData/",
+    "claimdata/",
 )
 INSTANCE_SUFFIXES = (
     ".db",
@@ -79,10 +78,10 @@ INSTANCE_BASENAMES = (
     "start.cmd",
 )
 INSTANCE_PLUGIN_PATHS = (
-    "GriefPreventionData/messages.yml",
-    "GriefPreventionData/_schemaVersion",
-    "GriefPreventionData/softMute.txt",
-    "GriefPreventionData/bannedWords.txt",
+    "griefpreventiondata/messages.yml",
+    "griefpreventiondata/_schemaversion",
+    "griefpreventiondata/softmute.txt",
+    "griefpreventiondata/bannedwords.txt",
 )
 
 
@@ -93,18 +92,20 @@ def classify(relative):
         return "instance"
     if parts[0] not in {"config", "plugins"} and relative not in SOURCE_ROOT_FILES:
         return "instance"
+    # State aliases must be protected on every host, including case-sensitive
+    # hosts preparing a Windows bundle. Keep the source-root allowlist above exact.
     if f"{parts[0]}/" in INSTANCE_TOP_PREFIXES:
         return "instance"
     if parts[0] == "plugins":
         if len(parts) < 3:
             return "instance"
-        inside = "/".join(parts[2:])
+        inside = "/".join(parts[2:]).casefold()
         for component in INSTANCE_PLUGIN_DIRS:
             if inside == component or inside.startswith(component):
                 return "instance"
-        if f"{parts[1]}/{inside}" in INSTANCE_PLUGIN_PATHS:
+        if f"{parts[1].casefold()}/{inside}" in INSTANCE_PLUGIN_PATHS:
             return "instance"
-    basename = parts[-1]
+    basename = parts[-1].casefold()
     if basename in INSTANCE_BASENAMES or basename.endswith(INSTANCE_SUFFIXES):
         return "instance"
     return "source"

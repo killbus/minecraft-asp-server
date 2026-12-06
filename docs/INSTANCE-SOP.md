@@ -364,6 +364,12 @@ bytes. Do not add 17/18 builds or a second claim plugin. LuckPerms is unchanged:
 GriefPrevention player permissions default to `true`, admin permissions to `op`,
 and ops keep `commandwhitelist.bypass`.
 
+The ordinary-player CommandWhitelist entries include each selected GP command
+and alias both as a bare label and with the `griefprevention:` namespace.
+CommandWhitelist 2.13.1 matches the complete label; allowing `claim` alone does
+not allow `griefprevention:claim`. Admin and economy commands remain outside
+that list in both forms. The underlying GP permission checks still apply.
+
 ### Policy and data layout
 
 The only GriefPrevention entry in `config.lock.json` is the template
@@ -418,7 +424,9 @@ Only `config.yml` is source configuration. The other paths are generated
 instance state even when their extension is `.yml`: never copy them into the
 profile `config/` bundle and never list them in `config.lock.json`. The renderer
 refuses a manifest that labels them source (the rule is path-specific, so
-`plugins/GrimAC/messages.yml` remains a legitimate shipped template). The
+`plugins/GrimAC/messages.yml` remains a legitimate shipped template). State
+matching also rejects case variants on every host: `claimdata` and `ClaimData`
+can address the same directory on Windows. The
 existing backup target captures `plugins/GriefPreventionData/` as instance
 state; no backup filter change is needed.
 
@@ -433,7 +441,7 @@ python -B scripts/apply_config.py --instance trials
 python -B scripts/verify_runtime.py --lock profiles/paper-26-2-b135/runtime.lock.json --server-dir instances/trials
 ```
 
-Measured post-boot drift on the pinned baseline: GriefPrevention 16.18.7
+Measured post-boot drift in the original `world` smoke instance: GriefPrevention 16.18.7
 rewrites `plugins/GriefPreventionData/config.yml` at enable, and the rewrite is
 byte-identical to the applied template, so `--check` stays `UNCHANGED` for it.
 Java rewrites the `#<date>` header comment on line 2 of `server.properties` at
@@ -441,30 +449,112 @@ every boot, so after a boot `--check` reports `UPDATE server.properties` for the
 header comment only; property values are unchanged. CommandWhitelist
 re-serializes `plugins/CommandWhitelist/config.yml` at enable (message scalars
 lose their quotes, long lines wrap, two header comments are dropped, and the
-`groups:` section stays byte-identical), so after a boot `--check` also reports
-`UPDATE` for that file. If a future plugin version
-diverges its native config, treat that `UPDATE` as the plugin's normalization,
-capture the bytes, and re-apply while stopped before the next boot. Pre-boot
-rendering is the only writer the bundle owns.
+`groups:` command values remain unchanged), so after a boot `--check` also
+reports `UPDATE` for that file. The 2026-12-06 restored-world test confirmed
+these rewrites with the namespaced entries: the new namespace comment was also
+removed, while command labels were preserved. That Windows fixture additionally
+reported `UPDATE config/paper-global.yml` for line-ending normalization with
+identical text. GP's template remained `UNCHANGED`. A different selected save
+can also change GP's generated world entries.
+For any new drift, inspect the exact differences and confirm intended values
+before deciding whether to reapply or update the reviewed template. Do not
+assume every `UPDATE` is harmless normalization. Pre-boot rendering is the only
+writer the bundle owns.
 
 ### Two-player smoke checklist
 
-Not automated. With two accounts on the survival world:
+The [2026-12-06 runtime validation](GRIEFPREVENTION-VALIDATION.md) records an
+isolated generated world, protocol clients, actual gameplay controls and a real
+backup/restore. It lists the retained local evidence and exact coverage limits.
 
-1. Player A runs `/claim` on a small area and places a chest. `/trustlist`
-   shows the claim.
-2. Player B cannot break a block in the claim and cannot open the chest.
-3. Player A runs `/trust B`; Player B can now break a block and open the chest.
-4. Player A and B stand in the claim and hit each other; no damage is applied.
-5. An explosion inside the claim leaves claimed blocks intact.
-6. A non-op player runs `/claim`, `/trust`, `/untrust`, `/trustlist`,
-   `/abandonclaim`, `/claimslist`, `/trapped` and `/griefprevention:claim`;
-   all resolve (no unknown-command response).
-7. An operator runs `/adminclaims` and `/deleteclaim`; both resolve.
+Run in a disposable declared instance with the reviewed local profile and a
+prepared survival `world`. Use two fresh accounts, referred to as `A` and `B`
+below; replace these placeholders with their actual player names. Both must
+remain non-op with no inherited GP admin or CommandWhitelist bypass grants.
+Keep an operator available separately for setup. Record results; this checklist
+is not evidence that gameplay or restoration has already been verified.
 
-If step 6 shows the namespaced form is filtered, add the namespaced forms to the
-`default` list in `baselines/paper-26-2-b135/config/plugins/CommandWhitelist/config.yml`
-and update this section.
+After both accounts have joined, run in the disposable server console (no `/`):
+
+```text
+minecraft:deop A
+minecraft:deop B
+minecraft:gamemode survival A
+minecraft:gamemode survival B
+minecraft:give A minecraft:golden_shovel
+minecraft:give B minecraft:golden_shovel
+griefprevention:adjustbonusclaimblocks A 1000
+griefprevention:adjustbonusclaimblocks B 1000
+```
+
+The bonus is test setup only; the baseline's initial budget stays 100. With
+`MinimumArea: 100`, `/claim` requires a radius of at least 5, which creates an
+11 x 11 claim costing 121 blocks. Bare `/claim` displays usage. Use `/claimslist`
+to confirm enough remaining blocks. Choose empty ground well outside the
+16-block vanilla spawn-protection radius, with no overlapping claims; confirm
+both players can place/break a test block there before starting. Do not place a
+chest until after creating the test claim, to avoid automatic chest claiming.
+
+1. A holds the GOLDEN_SHOVEL and runs `/claim 5`. Expect a successful creation.
+   Record the world and claim coordinates. Run `/claimslist` to see the claim,
+   then `/trustlist` while inside it to inspect permissions. Place a chest and
+   a disposable block inside the boundary.
+2. B cannot break that block or open that chest. From inside the claim, A runs
+   `/trust B`; B can now break/replace the block and open the chest. A runs
+   `/untrust B`; both actions must be denied again. Check `/trustlist` after
+   each change. Stay inside the claim when issuing trust commands so the test
+   does not change permissions across all of A's claims.
+3. At a separate empty site at least 30 blocks away, B holds the shovel and
+   runs `/griefprevention:claim 5`. Expect creation, then verify with
+   `/griefprevention:claimslist`. Inside B's claim, run
+   `/griefprevention:trust A`, `/griefprevention:trustlist` and
+   `/griefprevention:untrust A`. Run `/griefprevention:abandonclaim` and verify
+   removal; recreate with `/claim 5` and remove with `/abandonclaim` to exercise
+   both forms. `/trapped` and `/griefprevention:trapped` outside a claim should
+   return GP's own response, not CommandWhitelist's unknown-command message.
+4. More than 10 seconds after spawning, have both accounts select an empty
+   hand and pick up a dropped item to end fresh-spawn PvP immunity. On unclaimed
+   ground confirm an ordinary hit causes damage with `pvp=true`; wait more than
+   15 seconds for combat to expire. Inside A's claim, repeat
+   the hit and confirm no damage. This prevents spawn immunity or disabled PvP
+   from making a broken claim protection test appear to pass.
+5. Test explosions underground, with all target blocks below GP's effective
+   sea level minus 7 (below Y=56 in the default normal world). Surface blocks
+   are protected even without a claim, so a surface-only test is inconclusive.
+   At a separate empty underground site, A holds the shovel and runs `/claim 5`
+   at Y=40. Place disposable dirt blocks inside this additional claim and at
+   an unclaimed control site at the same depth, at least 30 blocks away. Use
+   dry spaces with the same block arrangement. First confirm B cannot break
+   the claimed dirt but can break/replace the control dirt; this also checks
+   claim coverage at that depth.
+   From the disposable console, use `minecraft:summon minecraft:tnt X Y Z`
+   immediately above each set of dirt blocks. Stand clear.
+   Keep both test chunks loaded until their TNT has exploded. The unclaimed
+   control must lose blocks while the claimed set stays intact. If both sets
+   survive, the test has not demonstrated claim explosion protection. Keep
+   claim explosions disabled and record both locations and results.
+6. Both non-op accounts must be denied `/adminclaims` and
+   `/griefprevention:adminclaims`. A separate operator can enter `/adminclaims`,
+   create a throwaway admin claim with the shovel at a separate site, and
+   delete that claim with `/deleteclaim`. Return to `/basicclaims` afterward.
+7. A grants B trust again inside A's claim. Stop the instance gracefully;
+   confirm nonempty `ClaimData/<id>.yml` and `PlayerData/<uuid>` records exist
+   (16.18.7 player records have no `.yml` suffix), and record their hashes plus
+   `ClaimData/_nextClaimID`. Apply the same profile twice while stopped and
+   check it: configuration must be `UNCHANGED`, and these state bytes must
+   retain their hashes. Restart, then confirm A's claim and B's chest access
+   survived. Finally `/untrust B` must restore denial.
+8. Stop and back up this populated instance with the selected-instance backup
+   tools. Verify the resulting revision, check that its inventory contains the
+   actual claim and player records, and restore into a separate disposable
+   deployment using the matching profile/runtime. Compare restored state
+   hashes before startup, then repeat the ownership and access checks. An
+   empty `ClaimData/` or `PlayerData/` directory does not demonstrate recovery
+   of real claims.
+
+Record instance/profile revision, each expected/actual result, post-boot config
+differences and the backup revision used. Mark unperformed two-player or restore
+checks as pending; successful JAR enablement and unit tests do not replace them.
 
 ## Snapshots and restoration
 

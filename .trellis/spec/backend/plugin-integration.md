@@ -97,9 +97,14 @@ that materially change the requested gameplay. Do not leave requirements as
   state path would otherwise be accepted as source. Path depth matters:
   `plugins/<plugin>/<file>` is three components and falls through to source.
   Add the specific relative paths to `INSTANCE_PLUGIN_PATHS`
-  (`scripts/apply_config.py:81`) and match them in `classify`
-  (`scripts/apply_config.py:105`); do not widen the rule by file extension or
-  plugin name.
+  in `scripts/apply_config.py` and match them in `classify`; do not widen the
+  rule by file extension or plugin name. State comparisons use case folding
+  on every platform: Windows can resolve `claimdata` to an existing `ClaimData`
+  directory. Preserve original spelling for templates/destinations and keep
+  the source-root allowlist unchanged. Test selected profile validation as
+  well as direct classification so a source-labelled case alias cannot be
+  planned for replacement. GP 16.18.7 player records are extensionless UUID
+  files; use real native filename shapes in persistence fixtures.
 - For a plugin that rewrites configuration, compare generated output in an
   isolated instance. Capture stable declarative output or document the precise
   post-boot drift and reapply behavior; never copy generated player state into
@@ -126,6 +131,11 @@ granting permission does not add it to the list. Review required aliases,
 namespaced forms and subcommands against the pinned CommandWhitelist behavior;
 do not assume its `subcommands` list grants permissions. Keep admin operations
 out of the ordinary-player list and verify them with the intended operator.
+
+Pinned CommandWhitelist 2.13.1 preserves namespaces in command labels and uses
+literal allowlist membership. `claim` does not permit `griefprevention:claim`;
+declare each supported form explicitly, including the selected aliases, and
+test admin/economy exclusion in both forms. Its `subcommands` list is a denylist.
 
 Concrete integration reference: commit `4e496ca` added CommandWhitelist by
 changing the runtime lock, its config template, a LuckPerms setting and the
@@ -173,16 +183,52 @@ python -B -m unittest discover -s tests -p test_apply_config.py -v
 
 - `ClassificationTests` and the manifest refusal cases in
   `tests/test_apply_config.py`: newly identified state paths are rejected even
-  if a manifest labels them source.
+  if a manifest labels them source, including mixed-case plugin/directory/file
+  aliases through catalog-selected check and write entry points. Refusal must
+  leave existing native state unchanged.
 - `RepositoryConfigTests.test_committed_bundle_preserves_instance_state_on_repeated_apply`:
   the real baseline renders, subsequent check reports only `UNCHANGED`, and
-  representative existing plugin state/settings retain their exact bytes.
+  representative nonempty plugin state/settings retain their exact bytes
+  across repeated writes. For GP include claim, counter and extensionless player
+  records; empty directories cannot establish state preservation.
 - Runtime fixtures cover inventory and installation behavior. Downloads in
   installer tests use local fixtures; these tests do not enable the real plugin.
 - In a disposable declared instance, verify plugin enablement on the pinned
   Paper/Java combination, non-op command/access behavior, operator operations,
   clean stop/restart and persistence for the feature being introduced. Inspect
   post-boot config drift. Report any unperformed gameplay checks explicitly.
+- Smoke instructions must name required arguments, tools, budgets and player
+  roles. For GP 16.18.7, `/claim 5` needs a GOLDEN_SHOVEL for a new survival
+  player and at least 121 unused blocks; the initial 100 blocks are insufficient
+  for that command. Test both trust and revocation, with spawn protection and
+  fresh-spawn PvP immunity controlled so they cannot mask a failed claim rule.
+  GP's surface explosion rules also protect unclaimed blocks: test explosions
+  below the effective sea level minus 7 with claimed/unclaimed controls and
+  confirmed vertical claim coverage. The unclaimed control must lose blocks.
+- When a compatible headless client is available, run these checks against a
+  disposable real Paper world before deferring them to manual gameplay. Use
+  two non-op protocol clients and the pinned plugin stack, record fixture-only
+  host differences, and keep listeners on loopback. A test observer may set up
+  blocks/positions and read server state; it must not manufacture protection
+  events or change cancellation, trust or immunity to make an assertion pass.
+  Pair denials with successful controls (trusted break/chest access, unclaimed
+  PvP damage and underground explosion damage) and correlate fresh events with
+  actual block, inventory and health changes. Plugin enablement is distinct
+  from an operational Geyser/Bedrock entry.
+- With an anti-cheat plugin active, confirm the headless client completes
+  loading and teleport acknowledgement before testing interactions. A packet
+  discarded before its Bukkit event is not a protection assertion. Fix client
+  protocol state instead of granting bypass or disabling anti-cheat. Keep TNT
+  chunks loaded and associate fresh explosion events without assuming a primed
+  entity retains its exact spawn coordinates. See the recorded
+  [GP validation](../../../docs/GRIEFPREVENTION-VALIDATION.md) for evidence and
+  the limits of the tested client.
+- Use gameplay-generated nonempty state for the integration persistence check:
+  stop, compare hashes across two selected config applies, then create and
+  verify a real backup revision. Restore into a separate empty directory,
+  compare the restored file set and hashes, and restart clients against the
+  restored world to verify claim ownership and trust. Synthetic unit fixtures
+  remain regression coverage; they are not evidence of this runtime sequence.
 
 Do not create one test per untouched upstream default or rerun the complete
 lifecycle suite for a documentation-only change. Broaden checks when shared
