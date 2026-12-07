@@ -262,17 +262,14 @@ Recheck sources and destination safety before each replacement. Per-file
 
 Stop and back up with prior valid sources before upgrading templates/locks.
 Offline apply can precede runtime and prepared saves; startup retains automatic
-runtime/semantic checks and never renders. Rollback restores matched
-code/profile/settings/native inputs. Layout6 preserves captured entry, full
-deployment catalog and unresolved settings; archived documents do not use current operational decoding. Recovery metadata
-records input names/kinds/env references and whether all defaults are complete,
-never resolved values or secret hashes. It excludes catalog-generated entry and
-policy-managed PACK_URL. Literal settings/native bytes remain private. Explicit
-env references remain requirements because rendering resolves them eagerly.
-External secret sources, tooling, runtime and host services still need operator
-recovery; see deployment-backup.md. Original CLI/environment overrides are not
-reconstructible from unresolved settings alone; compare any rerender with captured
-native bytes before apply.
+runtime/semantic checks and never renders. Rollback restores the matched code,
+profile, settings, and Duplicacy snapshot via `serverctl.py restore` (see
+[deployment-backup.md](deployment-backup.md) and `docs/INSTANCE-SOP.md`).
+External secret sources, runtime artifacts, and host services remain
+operator-recovered. Legacy layout6 provenance and `settings/<instance>.json`
+`backup` members are retired. The `resource_packs` section retains its
+`{"default", "worlds"}` schema for compatibility, keyed by the instance's native
+`server.properties` `level-name` (`--world` CLI override is retired).
 
 ### 4. Validation & Error Matrix
 

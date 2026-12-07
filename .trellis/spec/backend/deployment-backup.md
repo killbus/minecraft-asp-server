@@ -5,7 +5,8 @@
 Applies to catalog v2 Duplicacy-native backup policy decoding (`scripts/backup_policy.py`),
 mixed local/remote target resolution (`scripts/instance_context.py`), offline Duplicacy
 snapshot, mirror copy, GFS pruning, and read-only storage verification
-(`scripts/instance_backup.py`), manual backup dispatch (`scripts/backup_instance.py`,
+(`scripts/instance_backup.py`), offline whole-instance restoration
+(`scripts/instance_restore.py`), manual backup dispatch (`scripts/backup_instance.py`,
 `scripts/backup.sh`, `scripts/backup.cmd`), cold-start backup in
 `scripts/instance_lifecycle.py`, and read-only storage verification CLI
 (`scripts/verify_backup.py`).
@@ -18,6 +19,7 @@ and `legacy_backup.py` are retired.
 
 ```text
 python -B scripts/serverctl.py backup INSTANCE
+python -B scripts/serverctl.py restore INSTANCE [--revision N] [--target INDEX] [--to DIR] [--dry-run] [--chunks]
 scripts/backup.sh [SERVER_DIR] [--instance ID]
 scripts/backup.cmd [SERVER_DIR] [--instance ID]
 python -B scripts/verify_backup.py --instance ID [--target INDEX] [--revision N] [--chunks] [--json]
@@ -31,10 +33,15 @@ snapshot_options(policy, operation) -> dict
 validate_policy_binding(previous, current)
 resolve_duplicacy_binary(policy=None, explicit_binary=None) -> str
 validate_backup_targets(context) -> None
+is_excluded_runtime_top_level(name) -> bool
+run_duplicacy(binary, arguments, *, cwd, environment) -> str
+verify_environment(password_env) -> dict
+list_storage_revisions(storage, instance_id, *, binary=None, password_env=None) -> list[int]
 create_snapshot(context, *, operation="manual", min_interval=None, retention=None, require_all=None) -> SnapshotResult
 verify_storage(storage, instance_id, *, binary=None, revision=None, chunks=False, password_env=None) -> dict
 dispatch_backup(context) -> dict
 perform_offline_backup(context, root_lease, deployment_lease) -> SnapshotResult
+dispatch_restore(context, *, revision=None, target_index=0, to_dir=None, dry_run=False, chunks=False) -> dict
 ```
 
 Raw directory and instance ID are mutually exclusive for manual backup. Internal
@@ -68,7 +75,8 @@ Policy validation (`scripts/backup_policy.py`, 100% pure — no disk or secret e
 - Required keys: `targets`, `retention`, `require_all`, `cold_start`.
 - Optional keys: `password` (`env:NAME`, never `null`/empty/plaintext), `zstd` (bool,
   default `true`), `binary` (non-empty literal path, default `None`), `exclude` (list
-  of non-empty filter lines without control chars/newlines, default `()`).
+  of non-empty filter lines without control chars/newlines, default `()`; `e:` and `i:`
+  regex lines are syntax-validated with `re.compile` during pure decoding).
 - Legacy `keep` is explicitly rejected with a migration error directing operators to
   GFS `retention` and dedicated Duplicacy targets.
 - `targets` is a nonempty ordered list of local filesystem paths and/or remote Duplicacy
@@ -93,12 +101,16 @@ Externalized workspace and state-only filtering (`scripts/instance_backup.py`):
   initialized with `duplicacy init [-e] -repository <data_dir> [-zstd] <instance_id> <primary>`
   and `duplicacy set -no-save-password`. Zero `.duplicacy` files are created in `data_dir`.
 - Managed `.duplicacy/filters` always writes `DEFAULT_FILTERS` plus `policy.exclude`:
-  `e:^\.instance-control/`, `e:^\.tmp/`, `e:^logs/`, `e:^crash-reports/`, `e:^cache/`,
-  `e:^libraries/`, `e:^versions/`, `e:^paper-server\.jar$`, `e:^plugins/[^/]+\.jar$`.
+  `e:^\.instance-control/`, `e:^\.tmp/`, `e:^\.duplicacy/`, `e:^logs/`,
+  `e:^crash-reports/`, `e:^cache/`, `e:^libraries/`, `e:^versions/`,
+  `e:^paper-server\.jar$`, `e:^plugins/[^/]+\.jar$`.
   Runtime JARs remain reproducible via `install_runtime.py` + `runtime.lock.json`.
-- Non-excluded source entries under `data_dir` are validated before invoking Duplicacy:
-  directories via `checked_path` + `S_ISDIR`, regular files via `checked_path` + `S_ISREG`
-  + `st_nlink == 1`. Violations return `SnapshotFailure` inside `SnapshotResult`.
+- Before invoking Duplicacy, `create_snapshot` enforces the single-world-per-instance
+  invariant (`instance_context.validate_single_world`) and validates all non-excluded
+  source entries under `data_dir` (pruning entries excluded by both `DEFAULT_FILTERS`
+  and `policy.exclude`): directories via `checked_path` + `S_ISDIR`, regular files via
+  `checked_path` + `S_ISREG` + `st_nlink == 1`. Violations return `SnapshotFailure`
+  with `primary_failed=True` inside `SnapshotResult`.
 - Subprocesses always run with `stdin=subprocess.DEVNULL` and stripped ambient
   `DUPLICACY_*PASSWORD` variables; when `policy.password` is `"env:VAR"`, the secret is
   injected into `DUPLICACY_PASSWORD` and `DUPLICACY_MIRROR_<i>_PASSWORD` only in the
@@ -109,17 +121,44 @@ Target semantics, cold freshness, and retention:
   for the max revision and parses the multi-line JSON from `duplicacy cat -id <id> -r <rev>`
   for exact UTC epoch `end_time`; if within `min_interval` minutes, returns
   `SnapshotResult(paths=(), failures=(), skipped=True, revision=latest)`.
-- Primary target (`backup_bases[0]`, storage `"default"`) runs `duplicacy backup` then
-  `duplicacy prune -id <id> -storage default -keep ...` and records
-  `"<primary>#<instance_id>@r<revision>"` in `SnapshotResult.paths`. Primary failure
-  aborts immediately before mirrors.
-- Mirror targets (`backup_bases[1:]`, storage `"mirror_<i>"`) attach via
-  `duplicacy add [-e] -copy default -bit-identical mirror_<i> <id> <mirror>`,
+- Primary target (`backup_bases[0]`, storage `"default"`) runs `duplicacy backup` and
+  records `"<primary>#<instance_id>@r<revision>"` in `SnapshotResult.paths`. Primary
+  backup failure aborts immediately before mirrors (`primary_failed=True`).
+- Mirror targets (`backup_bases[1:]`, storage `"mirror_<i>"`) run BEFORE primary prune:
+  attach via `duplicacy add [-e] -copy default -bit-identical mirror_<i> <id> <mirror>`,
   `set -storage mirror_<i> -no-save-password`, `duplicacy copy -from default -to mirror_<i> -id <id>`,
   and `duplicacy prune -id <id> -storage mirror_<i> -keep ...`. Mirror failures warn
   unless `require_all=True`.
+- Primary GFS prune (`duplicacy prune -id <id> -storage default -keep ...`) runs after
+  mirror synchronization so a primary prune error does not prevent mirrors from receiving
+  the newly created revision; primary prune failure records a `SnapshotFailure` with
+  `primary_failed=True` so `SnapshotResult.success == False` regardless of `require_all`.
 - `dispatch_backup(context)` acquires `deployment.lock` then `.instance-control/lease.lock`
   and returns `{"code": 0|1, "message": list(result.paths), "failures": [...], "revision": result.revision}`.
+
+Offline whole-instance restoration (`scripts/instance_restore.py` / `serverctl.py restore`):
+- Supports `--dry-run` (read-only plan JSON, no leases, no disk writes), `--to DIR`
+  (extract-only into an absent/empty non-overlapping directory with zero `.duplicacy`
+  files and no instance lease mutation), and default `in_place` mode.
+- Always resolves `binary` / `password` from catalog policy, checks revision availability
+  via `list_storage_revisions`, verifies the chosen target and revision via
+  `verify_storage` (with optional `--chunks`), and runs Duplicacy in a disposable
+  `tempfile.TemporaryDirectory()` preference workspace (`-repository <staging>`).
+- `in_place` mode holds `deployment.lock` then `.instance-control/lease.lock` (exit `3`
+  on `LeaseBusy`), reloads catalog + `validate_policy_binding`, restores into a
+  same-volume sibling staging dir `.restore-staging-<id>-<ts>-<pid>` with
+  `duplicacy restore -r <rev> -hash -overwrite -delete`, and validates 4 gates before
+  touching `data_dir`: (1) strip `.duplicacy` and `.instance-control` from staging;
+  (2) `safe_paths.checked_path` on every entry with `st_nlink == 1` enforced on regular
+  files (`S_ISREG`) only; (3) decode `level-name` via shared `instance_context.read_native_level_name`
+  and verify `level.dat` is a non-empty valid gzip stream; (4) `validate_single_world`.
+- State-only stash-and-swap preserves `.instance-control/` (so held `lease.lock` is never
+  moved or unlinked on Windows/Linux), excluded runtime top-level entries, and top-level
+  `plugins/*.jar` in place, moves previous mutable state into sibling
+  `.restore-stash-<id>-<ts>-<pid>`, swaps staged state in, rolls back from stash on swap
+  error, cleans staging in `finally` on both success and failure, and retains the stash
+  directory path in the returned JSON. Exit codes: `0` success, `1` verify/restore/validation
+  failure, `2` usage/catalog/path error, `3` `LeaseBusy`.
 
 Read-only verification (`verify_storage` / `verify_backup.py`):
 - Verifies local storage directory exists, runs `duplicacy info <storage>` (and `info -e`
@@ -140,7 +179,10 @@ Read-only verification (`verify_storage` / `verify_backup.py`):
 | Primary target fails | `SnapshotResult.success == False`, CLI exit `1` |
 | Mirror fails with `require_all=False` | Warning; `SnapshotResult.success == True` if primary succeeded |
 | Mirror fails with `require_all=True` | `SnapshotResult.success == False`, CLI exit `1` |
-| Cold-start backup fails in `run_instance` | Print warning and continue launching JVM |
+| Cold-start backup fails in `run_instance` | Print primary (`pre-start primary backup failed`) or mirror (`optional snapshot mirror`) warning and continue launching JVM |
+| `serverctl.py restore` invalid args / `--target` / overlapping `--to` | Exit `2` |
+| `serverctl.py restore` running server holds lease | `LeaseBusy`, exit `3` |
+| `serverctl.py restore` verify failure, corrupt `level.dat`, junction/hardlink, or dual-world snapshot | Exit `1`; `data_dir` untouched (or rolled back from stash) and staging cleaned |
 | `verify_backup.py` bad CLI args / invalid catalog / out-of-range `--target` | Exit `2` |
 | `verify_backup.py` uninitialized storage, 0 revisions, bad password, or corrupted chunk (`--chunks`) | Exit `1` (`{"verified": false, ...}` with `--json`), zero files created |
 
@@ -169,9 +211,15 @@ Read-only verification (`verify_storage` / `verify_backup.py`):
   `require_all`, primary failure abort, and live `duplicacy` end-to-end test (encryption,
   real multi-line `cat`, mirror, `verify_backup.py` valid/uninitialized/corrupted/bad-args,
   historical dir preservation).
+- `tests/test_instance_restore.py`: restore plan validation, `--dry-run` read-only,
+  `--to` extract isolation, shared `read_native_level_name` parity (Latin-1/escapes/last-wins),
+  `safe_paths.checked_path` gate (POSIX multi-link dirs, symlinks, Windows junctions,
+  hardlinked files), corrupt `level.dat` and dual-world refusal, state-only stash/swap
+  preserving `.instance-control/` and `plugins/*.jar`, rollback on swap error, `finally`
+  staging cleanup, `LeaseBusy` exit `3`, and live Duplicacy end-to-end backup→verify→restore.
 - `tests/test_instance_lifecycle.py`, `tests/test_instance_context.py`,
-  `tests/test_removed_admission.py`: preflight, cold-start warn-and-continue, and shared
-  storage target binding.
+  `tests/test_removed_admission.py`: preflight, cold-start primary vs mirror warnings,
+  single-world enforcement, and shared storage target binding.
 
 ## 7. Wrong vs Correct
 

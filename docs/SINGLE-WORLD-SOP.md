@@ -8,9 +8,12 @@ Prepare or select the persistent Python environment once using
 [environment setup](INSTANCE-SOP.md#requirements-and-files); wrappers need no
 activation. Direct `python` commands below mean that selected interpreter.
 
-This branch runs one Paper 26.2 build 135 process with one selected primary
-native save. Stop the process, select a save, then start again. Its normal
-Nether and End dimensions remain part of that game's world family.
+This branch runs one Paper 26.2 build 135 process per catalog instance, and
+every catalog instance owns exactly one native save (`per-world per-instance`).
+Its normal Nether and End dimensions remain part of that save's world family.
+Running a second world means declaring a second instance in catalog v2; one
+data directory holding two independent saves is refused by startup, backup and
+restore alike.
 
 Runtime/configuration examples below use the example catalog's instance `main`,
 data directory `instances/main` and local profile `profiles/paper-26-2-b135`.
@@ -61,35 +64,37 @@ newer save with an older snapshot without first preserving the newer state.
 ## Stop, select, start
 
 1. Enter `stop` in the running server console and wait for Java to exit.
-2. Choose an existing complete save directly under `server/`, for example
-   `server/Adventure_A/level.dat` or `server/Puzzle-2/level.dat`.
+2. Confirm the instance's `server.properties` `level-name` names the complete
+   save you want (for example `Adventure_A` or `Puzzle-2`, each a directory
+   holding `level.dat` directly under the instance data directory).
 3. Run one of these commands from the repository:
 
    ```sh
-   scripts/start.sh --world Adventure_A
+   scripts/start.sh --instance legacy
    ```
 
    ```bat
-   scripts\start.cmd --world Adventure_A
-   scripts\start.cmd --world Puzzle-2 -pause
+   scripts\start.cmd --instance legacy
+   scripts\start.cmd --instance legacy -pause
    ```
 
-Without `--world`, startup selects the declared instance's prepared
-server.properties level-name. Both implicit and explicit save selection require
-an existing native save: a missing `level.dat` refuses
-startup before backup or Java. A name must contain only ASCII letters,
-digits, underscores and hyphens. Paths, spaces, extra arguments and repeated
-`--world` flags are refused. The explicit save directory and its `level.dat`
-must not be links or junctions. `-pause` is Windows-only and may appear before
-or after the world option.
+   Or directly: `python -B scripts/serverctl.py run <id>`.
 
-The scripts pass Paper's native `--world NAME` argument. Paper itself saves
-resolved properties, including this selected `level-name`, into its active
-properties file. With the optional pack policy below, that file is disposable
-and the canonical `server/server.properties` is unchanged. Without a policy,
-Paper uses and may update the canonical file. Repeat `--world` on each start
-to make the intended selection explicit. Switching requires a graceful stop.
-Do not start a second process against this directory.
+There is no `--world` option anymore: it is retired, and every launcher refuses
+it with exit code 2. Selection always comes from the instance's own
+`server.properties` `level-name` (default `world`). Startup requires an
+existing native save — a missing `level.dat` refuses startup before backup or
+Java. If you need a different world, edit `level-name` in that instance's
+canonical `server.properties` while stopped, or declare a separate catalog v2
+instance for it (`per-world per-instance`). The save directory and its
+`level.dat` must not be links or junctions. `-pause` is Windows-only.
+
+Paper natively reads `level-name` from its properties file, so the launcher
+passes no world argument. With the optional pack policy below, the active
+properties file is disposable and the canonical `server.properties` is
+unchanged. Without a policy, Paper uses and may update the canonical file.
+Switching worlds requires a graceful stop. Do not start a second process
+against one data directory.
 
 The root profile requires Java 25 exactly. Each catalog instance declares its
 Java executable; reviewed profile JVM arguments supply heap/GC settings. Shell
@@ -241,8 +246,8 @@ optional pack policy without resolving unrelated env credentials. Restore
 the file only to its originating host.
 
 The default template uses `level-name=world`; applying it sets that default.
-Always pass `--world NAME` for a named existing save when that is your intended
-selection. There is no settings or environment world registry.
+Selection follows that `level-name`; there is no settings or environment world
+registry.
 
 ## Native resource packs and production scenes
 
@@ -291,12 +296,11 @@ repacked original download:
 
 ```sh
 sha1sum public/packs/pack-a.zip
-python3 -B scripts/select_resource_pack.py --world trials --check
-python3 -B scripts/select_resource_pack.py --world world --check
+python3 -B scripts/select_resource_pack.py --check
 ```
 
 Windows equivalent: `Get-FileHash -Algorithm SHA1 public/packs/pack-a.zip` and
-`python -B scripts/select_resource_pack.py --world trials --check`.
+`python -B scripts/select_resource_pack.py --check`.
 
 With the section present, `apply_config.py` always renders an empty canonical
 `resource-pack`; startup supplies the actual selection. Remove old
@@ -320,8 +324,8 @@ the example during an update.
 - A named entry in `worlds`: that save overrides the default.
 - A named entry set to `null`: that save explicitly disables even a global pack.
 
-Names refer to the selected primary save (`--world`, otherwise `level-name`),
-not dimensions within it. The selected pack covers that running game's Nether
+Names refer to the running instance's primary save (its `level-name`), not
+dimensions within it. The selected pack covers that running game's Nether
 and End too. Changing selection still requires stop/start; no additional scene
 argument is needed. An invalid host document refuses Java startup. Python 3 is
 required by all lifecycle launchers. The catalog and selected settings are
@@ -378,14 +382,12 @@ not directly at Paper. A typical preview is:
 ```sh
 scripts/scenes/frpc-shared-tcp.sh up --scene /path/to/production.scene \
   --tls-cert /path/to/entry-combined.pem --proxy-protocol \
-  --serve-packs --packs-port 8000 --world Adventure_A --dry-run
+  --serve-packs --packs-port 8000 --instance legacy --dry-run
 ```
 
 Review the preview, then repeat without `--dry-run`, adding `--no-attach` when
-desired. Optional `--world NAME` follows the same grammar, native-save and link
-checks as direct startup, before orchestration begins. Plain `frpc.sh up
---scene ... --world Adventure_A` supports selection too. A plain server-less
-scene cannot select a world. Omit the option to retain the existing default.
+desired. Pass `--instance <id>` to preflight and launch a specific catalog
+instance; the scenes refuse the retired `--world` option with exit code 2.
 
 The shared scene starts frpc sidecars, then HAProxy, then its packs sidecar
 when requested, and starts Paper only after prerequisites are ready. TCP traffic

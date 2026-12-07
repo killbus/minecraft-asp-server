@@ -13,23 +13,30 @@ the selected Paper JVM. No proxy/lobby JVM is provisioned.
 
 ```text
 python -B scripts/serverctl.py list
-python -B scripts/serverctl.py run [INSTANCE] [--world NAME] [--check]
+python -B scripts/serverctl.py run [INSTANCE] [--check]
 python -B scripts/serverctl.py backup INSTANCE
-scripts/start.sh [--instance ID] [--world NAME]
-scripts/start.cmd [--instance ID] [--world NAME] [-pause]
+python -B scripts/serverctl.py restore INSTANCE [--revision N] [--target INDEX] [--to DIR] [--dry-run] [--chunks]
+scripts/start.sh [--instance ID]
+scripts/start.cmd [--instance ID] [-pause]
 scripts/backup.sh [SERVER_DIR] [--instance ID]
 scripts/backup.cmd [SERVER_DIR] [--instance ID]
 ```
 
 Retired lifecycle verbs (`adopt`, `start`, `switch`, `status`, `stop`,
-`_owner`) are rejected with usage exit code `2`. Backup chooses a raw directory
-OR an instance ID, never both. All operational scripts require Python 3.11+
-standard library only (zero third-party pip packages; `PyYAML` is retired).
+`_owner`) and the retired `--world` option are rejected with usage exit code `2`
+(`per-world per-instance`: each native world save belongs to its own catalog v2
+instance so stateful plugins such as CoreProtect and GriefPrevention remain
+isolated per world). Backup chooses a raw directory OR an instance ID, never both.
+All operational scripts require Python 3.11+ standard library only (zero
+third-party pip packages; `PyYAML` is retired).
 
 ## 3. Contracts
 
-`instance_context.py` owns strict catalog/profile decoding and frozen resolved
-paths. Missing/v1 catalog requires offline migration. Malformed, unreadable,
+`instance_context.py` owns strict catalog/profile decoding, frozen resolved
+paths, `read_native_level_name(directory)` (via the shared `select_resource_pack.read_properties`
+parser), and `validate_single_world(data_dir, selected_world=None)` (refusing
+multiple top-level `level.dat` native saves other than companion `_nether`/`_the_end`
+dimensions under one instance). Missing/v1 catalog requires offline migration. Malformed, unreadable,
 linked or incomplete catalog refuses without fallback. Existing catalog v2
 files (including `control_dir` and optional `timeouts`) load without migration.
 Every instance must declare an explicit `profiles/<profile-id>` bundle with
@@ -63,12 +70,14 @@ pipeline:
 - `preflight(context)` runs read-only validation of backup environment,
   `runtime.lock.json` SHA-256 integrity, Java major version, resource-pack
   selection, and backup target path safety.
-- `run_instance(deployment, instance=None, world=None, *, executor=None)`
+- `run_instance(deployment, instance=None, *, executor=None)`
   acquires the deployment lease then instance root lease, reloads and runs
   `preflight`, performs an optional cold-start offline snapshot via
-  `instance_backup.create_snapshot(..., operation="cold")` if enabled (warning
-  and continuing on copy/safety failure), writes any world resource-pack
-  properties projection, and then hands off directly to the Paper JVM:
+  `instance_backup.create_snapshot(..., operation="cold")` if enabled (distinguishing
+  primary `pre-start primary backup failed` vs optional mirror `optional snapshot mirror`
+  warnings and continuing on failure), refreshes any resource-pack properties
+  projection via `select(..., check=False)`, and then hands off directly to the
+  Paper JVM without passing `--world` (Paper reads `server.properties` `level-name`):
   - **Linux**: sets both lease FDs inheritable, flushes stdio, changes cwd to
     `context.data_dir`, and calls `os.execv(argv[0], list(argv))`. No resident
     Python process remains; Paper owns the native TTY directly.
@@ -80,9 +89,10 @@ There is no resident Python supervisor, loopback IPC server, background daemon,
 startup readiness probe, `paper_profile` YAML gate, or automated online switch.
 Operators stop Paper directly in its console (`stop`) or via
 `scripts/scenes/frpc.sh down` (`tmux send-keys stop` + bounded `pane_dead`
-wait). Switching instances or worlds is an explicit stop followed by starting
-the target `--instance` / `--world` while leaving independent frp/HAProxy/packs
-windows intact.
+wait). Switching instances is an explicit stop followed by starting
+the target `--instance` while leaving independent frp/HAProxy/packs
+windows intact. Each first-class world runs in its own declared catalog v2
+instance (`per-world per-instance`).
 
 All manual backup routes share `backup_instance.dispatch_backup(context)`,
 which acquires deployment and root OS `Lease` locks and runs thin offline
@@ -90,7 +100,7 @@ snapshots directly. If the server is running and holds its leases, backup fails
 with `LeaseBusy` (exit `3`).
 
 Scenes preflight via `check_scene.py` (`instance_lifecycle.preflight`) before
-sidecars and forward instance/world selection to `scripts/start.sh`. Scene
+sidecars and forward instance selection to `scripts/start.sh`. Scene
 `down` requires no Python.
 
 Interpreter selection follows [python-entry-environment.md](python-entry-environment.md).
@@ -101,7 +111,8 @@ Interpreter selection follows [python-entry-environment.md](python-entry-environ
 | --- | --- |
 | Invalid profile/settings/save/runtime/Java/backup target | Refuse preflight (exit 2) before launching JVM |
 | Held deployment or instance lease | `LeaseBusy` (exit 3); no concurrent JVM or offline mutation |
-| Retired CLI verb (`adopt`, `start`, `switch`, `status`, `stop`, `_owner`) | Usage refusal (exit 2) |
+| Retired CLI verb (`adopt`, `start`, `switch`, `status`, `stop`, `_owner`) or retired `--world` option | Usage refusal (exit 2) |
+| Multiple top-level `level.dat` native saves under one instance `data_dir` | Refuse startup, backup, and restore (`VerificationError`) |
 | Cold-start backup copy or safety failure (`OSError`, `RuntimeFailure`, `ValueError`, `VerificationError`) | Print warning and continue JVM launch |
 | Missing/v1 catalog | Refuse with migration guidance (exit 2) |
 | Retired admission file/reference malformed, missing, linked or unreadable | Not consulted by normal operation |
@@ -114,10 +125,13 @@ failure, `2` invalid/unsafe preflight or usage error, `3` lease busy.
 
 - Base: catalog v2 declares `main` (`profiles/paper-26-2-b135` at
   `instances/main`), one shared backup policy, and explicit host settings.
-- Good: `start.sh --instance main --world trials` runs stdlib-only stateless
-  preflight, acquires `flock` leases, and `os.execv`s Paper directly with
-  native TTY without prior `adopt` or `PyYAML`; concurrent `serverctl.py backup
-  main` returns exit `3` until Paper exits.
+- Good: `start.sh --instance trials` runs stdlib-only stateless preflight,
+  enforces single-world-per-instance, acquires `flock` leases, and `os.execv`s
+  Paper directly with native TTY without prior `adopt` or `PyYAML`; concurrent
+  `serverctl.py backup trials` or `serverctl.py restore trials` returns exit `3`
+  until Paper exits.
+- Bad: place two first-class native saves (`world/` and `trials/`) in one instance
+  sharing `plugins/CoreProtect/database.db` or `plugins/GriefPreventionData/`.
 - Bad: point two instances at one writable save/plugin database.
 - Bad: reintroduce `PyYAML` startup whitelists, `identity.json` adoption gates,
   stdout regex readiness probes, or resident Python pipe wrappers.

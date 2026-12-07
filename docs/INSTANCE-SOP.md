@@ -645,83 +645,64 @@ retention. Failed or uncertain live IPC never falls back to a direct copy.
 Snapshots restrict their files to the current operator because native state and
 rendered configuration may contain identity keys or credentials.
 
-There is no automatic restore command. Restore is an explicit offline operation:
+Restore is an explicit offline operation backed by Duplicacy 3.x and
+`serverctl.py restore`. Every world lives in its own catalog v2 instance
+(per-world per-instance): never merge two instances' saves into one directory,
+and expect the tooling to refuse any data directory holding more than one
+native save (dimension companions `<save>_nether` / `<save>_the_end` aside).
 
-1. Stop the owner/child, prove exit, preserve current state, and hold deployment
-   then canonical instance root leases throughout restoration. A free lock or port
+1. Stop the owner/child, prove exit, preserve current state. A free lock or port
    alone does not prove exit; check durable launch evidence and actual processes.
-2. Run `python -B scripts/verify_backup.py /path/to/snapshot --json`. Exit 0 means
-   archive integrity and contract checks passed; exit 1 means refusal, exit 2 usage.
-   Review the selected deployment/instance identity, scope and external requirements.
-   This read-only command does not mount recorded disks, resolve secrets, restore,
-   acquire locks, or establish readiness. Optional expected-identity assertions are
-   available through `instance_backup.verify_snapshot(Path(...), deployment_id=...,
-   instance_id=...)`. Preserve the snapshot and its directory timestamp unchanged.
-3. Obtain external tools matching `tooling.json` and verify the exact operational
-   membership and every digest before invoking that tree. With the trusted verifier
-   checkout's `scripts/` on `sys.path`, the following read-only comparison includes
-   extra-file rejection; it does not import code from the external candidate:
+   Restore holds the deployment lease and the canonical instance root lease for
+   the entire transaction.
+2. Verify the storage and pick the target read-only first:
 
-   ```python
-   import json
-   from pathlib import Path
-   from tooling_provenance import validate_tooling, validate_tooling_current
-
-   recorded = validate_tooling(json.loads(Path("/private/snapshot/provenance/tooling.json").read_bytes()))
-   validate_tooling_current(Path("/private/recovered-tools"), recorded)
+   ```sh
+   python -B scripts/verify_backup.py --instance <id> [--target N] [--revision R] [--chunks] --json
+   python -B scripts/serverctl.py restore <id> --dry-run
    ```
 
-   Supply a compatible Python and the recorded dependency requirements, the profile's
-   required Java major, and exact runtime artifacts from `runtime.lock.json`. Restore
-   required environment secrets through the operator's existing secret source.
-   Independently recover remote-only packs and external entry services as required.
-   Configure the chosen Python environment before invoking recovered wrappers.
-4. Keep `provenance/deployment.json` untouched as historical evidence. For a same-root
-   recovery, review every declaration and backup destination before restoring a
-   working catalog. When other declared instances' sources are unavailable, derive
-   a separate selected-only catalog: retain UUID, selected ID, entry, backup policy
-   and timeouts; set `default_instance` to the selected ID and remove other entries.
-   Review its data/profile/settings/control paths and backup disks for the destination.
-   The normal loader otherwise requires all declared profiles/settings. A derived
-   catalog does not alter the archive or provide coverage for removed instances.
-5. Restore selected descriptor/locks/templates/settings from exact provenance
-   bytes. Use recorded recovery bindings to understand original locations, never
-   as automatic write destinations. The root adapter uses a synthesized descriptor;
-   ordinary profiles use their local profile.json. Protect restored private files.
-6. Restore only `data/` into the intended stopped instance. A surviving same-root
-   identity marker remains authoritative. Lost/relocated roots need explicit offline
-   `serverctl.py adopt ID` and identity/path review; an existing mismatched marker
-   refuses and must not be deleted to force adoption. Never restore old PID/IPC/lease
-   state, automatically rebind identity, or run two copies of one deployment identity.
-7. Restore local packs from assets/packs using packs.json filename/hash mappings
-   into public/packs. A same-name different-content destination is a conflict, never
-   an overwrite. Preserve the snapshot and independently recover external slots.
-8. Validate the restored profile and pinned runtime, then run selected
-   `apply_config.py --instance ID --check`. If rerendering would differ, compare
-   against archived native bytes and supply missing inputs before any explicit
-   apply. Run normal startup preflight before reopening service.
+   `--dry-run` resolves the latest revision (or `--revision R`), verifies the
+   selected target with `verify_storage`, and prints the restore plan as JSON.
+   It takes no lease and writes nothing. Exit codes: 0 planned, 1 verification
+   or snapshot failure, 2 usage/unknown instance, 3 lease busy.
+3. Extract into a scratch directory before touching the instance:
 
-Old flat/layout2/layout3/layout4/layout5 snapshots are checked separately:
+   ```sh
+   python -B scripts/serverctl.py restore <id> --to <empty_dir> --chunks
+   ```
 
-```sh
-python -B scripts/legacy_backup.py /path/to/old/snapshot --json
-```
+   The target must be an empty (or absent) directory that does not overlap the
+   instance data, control, settings or any backup target. The engine stages the
+   snapshot through a disposable external `.duplicacy` workspace (zero
+   `.duplicacy` bytes land in the target), validates the staged tree — no links
+   or junctions, no hard-linked files, one readable native save whose
+   `level.dat` decompresses as gzip, and the per-world per-instance invariant —
+   and only then places the state in the target. The instance itself is
+   untouched.
+4. In-place restore (after a reviewed dry run/extraction):
 
-For layout2/layout3/layout4/layout5, optional --deployment-id and --instance-id assert expected identity.
-Flat history has no deployment identity or retention provenance. The script is
-read-only, uses only standard-library modules and never creates locks, copies,
-prunes or restores files. It rejects corruption/incomplete or unsafe trees and
-unsupported formats, including current layout6. Core never calls it. Layout5 retains its frozen observation/report/local-pack
-semantics; those records are historical archive contents, not live prerequisites.
-Layout4 retains its frozen source/admission2/report/catalog/tooling/recovery semantics;
-its packs were external and new asset syntax does not change that. Layout3
-checks the historical policy, timestamp and empty COMPLETE, while old settings
-and admission remain hashed captured bytes; it cannot establish the new recovery
-contract. Its missing full catalog/report bytes and tooling must be recovered
-separately. Flat history follows its historical MANIFEST.txt/data layout; inspect
-format before manual restore. All restored servers require catalog2 and current
-automated preflight before running.
-No history is converted or assigned new freshness credit.
+   ```sh
+   python -B scripts/serverctl.py restore <id> [--revision R] [--target N] [--chunks]
+   ```
+
+   Both leases are taken in the canonical order (deployment, then root); a busy
+   lock exits 3. The engine re-validates the catalog and policy binding under
+   the leases, restores `-hash -overwrite -delete` into a same-volume staging
+   directory next to the instance, runs the same four staging validations, then
+   swaps state: `.instance-control/`, `.tmp/`, `logs/`, `crash-reports/`,
+   `cache/`, `libraries/`, `versions/`, `paper-server.jar` and top-level
+   `plugins/*.jar` stay in place untouched; everything else moves to a
+   same-volume stash directory (`.restore-stash-<instance>-<ts>-<pid>`) before
+   the staged state moves in. A swap failure rolls the moved state back and
+   names the stash path; a successful swap keeps the stash for operator review
+   and reports it in the JSON result. No `.duplicacy` workspace is ever created
+   inside the instance directory.
+5. After an in-place restore, re-verify the normal contract before reopening
+   service: `python -B scripts/verify_runtime.py` (or the startup preflight),
+   `python -B scripts/apply_config.py --instance <id> --check`, and
+   `python -B scripts/serverctl.py run <id> --check`. Compare the reported
+   stash against the pre-restore state, then take a fresh snapshot.
 
 A newer engine belongs in a separate prepared copy; an older engine must not
 open the upgraded copy as a rollback.
