@@ -56,26 +56,44 @@ class InstanceEntrypointTests(unittest.TestCase):
             invocation = " ".join(f'"{argument}"' for argument in (str(path), *arguments))
             command = f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c "{invocation}"'
         return subprocess.run(command, cwd=self.root.parent, env=self.environment,
-                              input="\n", capture_output=True, text=True, timeout=30)
+                              input="\n", capture_output=True, text=True, timeout=30, check=False)
 
     def test_shell_forwards_selection_and_exit_without_owning_java(self):
         self.environment["CONTROL_EXIT"] = "17"
-        result = self.run_launcher("sh", "--world", "--help", "--instance", "legacy")
+        result = self.run_launcher("sh", "--instance", "legacy")
         self.assertEqual(17, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(["serverctl.py", "run", "legacy", "--world=--help"], json.loads(self.log.read_text()))
+        self.assertEqual(["serverctl.py", "run", "legacy"], json.loads(self.log.read_text()))
+
+    def test_shell_rejects_retired_world_option(self):
+        result = self.run_launcher("sh", "--world", "trial", "--instance", "legacy")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("--world is retired", result.stderr)
+        self.assertFalse(self.log.exists())
+
+    def test_shell_rejects_retired_world_assignment_form(self):
+        result = self.run_launcher("sh", "--world=trial")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("--world is retired", result.stderr)
+        self.assertFalse(self.log.exists())
 
     @unittest.skipUnless(os.name == "nt", "Windows CMD")
     def test_cmd_pause_forwards_selection_and_exit(self):
         self.environment["CONTROL_EXIT"] = "19"
-        result = self.run_launcher("cmd", "-pause", "--instance", "legacy", "--world", "--world")
+        result = self.run_launcher("cmd", "-pause", "--instance", "legacy")
         self.assertEqual(19, result.returncode, result.stdout + result.stderr)
-        self.assertEqual(["serverctl.py", "run", "legacy", "--world=--world"], json.loads(self.log.read_text()))
+        self.assertEqual(["serverctl.py", "run", "legacy"], json.loads(self.log.read_text()))
+
+    @unittest.skipUnless(os.name == "nt", "Windows CMD")
+    def test_cmd_rejects_retired_world_option(self):
+        result = self.run_launcher("cmd", "-pause", "--instance", "legacy", "--world", "trial")
+        self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+        self.assertIn("--world is retired", result.stderr)
+        self.assertFalse(self.log.exists())
 
     def test_wrappers_reject_invalid_duplicate_and_shell_separator_arguments(self):
         for shell in ("sh", "cmd") if os.name == "nt" else ("sh",):
             for arguments in (("--instance", ""), ("--instance", "Legacy"),
-                              ("--instance", "a", "--instance", "b"), ("--world", "x&bad"),
-                              ("--world", ""), ("--world", "a", "--world", "b")):
+                              ("--instance", "a", "--instance", "b")):
                 with self.subTest(shell=shell, arguments=arguments):
                     result = self.run_launcher(shell, *arguments)
                     self.assertEqual(2, result.returncode, result.stdout + result.stderr)
@@ -123,15 +141,27 @@ esac
         self.environment["CONTROL_EXIT"] = "2"
         for name in ("frpc.sh", "frpc-shared-tcp.sh"):
             result = subprocess.run([SHELL, (scenes / name).as_posix(), "up", "--config", config.as_posix(),
-                                     "--instance", "trials", "--world", "trial", "--no-attach"],
-                                    env=self.environment, capture_output=True, text=True, timeout=30)
+                                     "--instance", "trials", "--no-attach"],
+                                    env=self.environment, capture_output=True, text=True, timeout=30, check=False)
             self.assertEqual(2, result.returncode, result.stdout + result.stderr)
             self.assertFalse(self.tmux_log.exists())
         records = [json.loads(line) for line in self.log.read_text().splitlines()]
-        self.assertEqual(["check_scene.py", "--instance", "trials", "--world=trial"], records[0])
+        self.assertEqual(["check_scene.py", "--instance", "trials"], records[0])
         self.assertIn("--java-target", records[1])
         self.assertIn("--instance", records[1])
         self.assertIn("trials", records[1])
+
+    @unittest.skipIf(SHELL is None, "POSIX shell unavailable")
+    def test_scenes_reject_retired_world_option(self):
+        scenes, config = self.scene_fixture()
+        for name in ("frpc.sh", "frpc-shared-tcp.sh"):
+            result = subprocess.run([SHELL, (scenes / name).as_posix(), "up", "--config", config.as_posix(),
+                                     "--instance", "trials", "--world", "trial", "--no-attach"],
+                                    env=self.environment, capture_output=True, text=True, timeout=30, check=False)
+            self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+            self.assertIn("--world is retired", result.stderr)
+            self.assertFalse(self.tmux_log.exists())
+        self.assertFalse(self.log.exists())
 
     @unittest.skipIf(SHELL is None, "POSIX shell unavailable")
     def test_shared_scene_runs_preflight_once_when_deferring_frpc_server(self):
@@ -139,9 +169,8 @@ esac
         self.environment["CONTROL_EXIT"] = "0"
         result = subprocess.run(
             [SHELL, (scenes / "frpc-shared-tcp.sh").as_posix(), "up", "--config", config.as_posix(),
-             "--instance", "trials", "--world", "trial", "--dry-run"],
-            env=self.environment, capture_output=True, text=True, timeout=30,
-        )
+             "--instance", "trials", "--dry-run"],
+            env=self.environment, capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         records = [json.loads(line) for line in self.log.read_text().splitlines()]
         self.assertEqual(1, len(records), records)
@@ -158,7 +187,7 @@ esac
                     self.environment.update(PANE_EXIT="0")
                 self.tmux_log.write_text("", encoding="utf-8")
                 result = subprocess.run([SHELL, (scenes / "frpc.sh").as_posix(), "down"],
-                                        env=self.environment, capture_output=True, text=True, timeout=30)
+                                        env=self.environment, capture_output=True, text=True, timeout=30, check=False)
                 self.assertEqual(expected, result.returncode, result.stdout + result.stderr)
                 calls = self.tmux_log.read_text()
                 self.assertEqual(pane_dead == "0", "send-keys" in calls)
@@ -171,7 +200,7 @@ esac
         self.environment.update(PANE_DEAD="0", TMUX_NO_EXIT="1")
         self.tmux_log.write_text("", encoding="utf-8")
         result = subprocess.run([SHELL, (scenes / "frpc.sh").as_posix(), "down"],
-                                env=self.environment, capture_output=True, text=True, timeout=30)
+                                env=self.environment, capture_output=True, text=True, timeout=30, check=False)
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         self.assertIn("send-keys", self.tmux_log.read_text())
         self.assertNotIn("kill-session", self.tmux_log.read_text())
@@ -203,8 +232,8 @@ class EntryContractTests(unittest.TestCase):
             instance_context.load_deployment(self.root)
         before = {path.relative_to(self.root): path.read_bytes()
                   for path in self.root.rglob("*") if path.is_file()}
-        with patch.dict(os.environ, {name: "" for name in RESERVED_ENTRY_NAMES}):
-            with self.assertRaisesRegex(VerificationError, "entry|reserved"):
+        with patch.dict(os.environ, {name: "" for name in RESERVED_ENTRY_NAMES}), \
+                self.assertRaisesRegex(VerificationError, "entry|reserved"):
                 instance_context.load_deployment(self.root)
         self.assertEqual(before, {path.relative_to(self.root): path.read_bytes()
                                   for path in self.root.rglob("*") if path.is_file()})

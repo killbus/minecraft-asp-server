@@ -1,6 +1,7 @@
 """Stateless preflight and direct-JVM handoff contracts."""
 
 import io
+import json
 import os
 import subprocess
 import sys
@@ -58,9 +59,9 @@ class FakeDeployment:
         self.backup_policy = real.backup_policy
         self.backup_bases = real.backup_bases
 
-    def select(self, instance=None, world=None, for_start=True):
+    def select(self, instance=None, for_start=True):
         base = self.instances[instance or "a"]
-        return SimpleNamespace(**dict(vars(base), world=world or "world", repository=self.repository))
+        return SimpleNamespace(**dict(vars(base), world="world", repository=self.repository))
 
 
 class DirectLaunchTests(unittest.TestCase):
@@ -101,7 +102,7 @@ class DirectLaunchTests(unittest.TestCase):
             output = io.StringIO()
 
             def executor(argv, cwd, leases):
-                self.assertIn("WARN: pre-start backup failed", output.getvalue())
+                self.assertIn("WARN: pre-start primary backup failed", output.getvalue())
                 return 3
 
             with patch("instance_lifecycle.preflight") as preflight_mock, \
@@ -117,6 +118,42 @@ class DirectLaunchTests(unittest.TestCase):
                 with patch("instance_context.load_deployment", side_effect=loader), \
                         patch("instance_backup.create_snapshot", side_effect=VerificationError("unsafe source")):
                     self.assertEqual(3, run_instance(deployment, executor=executor))
+
+    def test_primary_failure_warns_once_and_mirror_failure_warns_optionally(self):
+        with scratch.directory("cold-split-") as root:
+            deployment = FakeDeployment(root)
+            output = io.StringIO()
+            from instance_backup import SnapshotFailure, SnapshotResult
+
+            def executor(argv, cwd, leases):
+                text = output.getvalue()
+                self.assertIn("WARN: pre-start primary backup failed: primary broke", text)
+                self.assertIn("WARN: optional snapshot mirror: mirror broke", text)
+                self.assertNotIn("optional snapshot mirror: primary broke", text)
+                return 0
+
+            with patch("instance_lifecycle.preflight") as preflight_mock, \
+                    redirect_stdout(output):
+                context = deployment.select()
+                cold_enabled = dataclass_replace(context.backup_policy, cold_enabled=True)
+                context = SimpleNamespace(**dict(vars(context), backup_policy=cold_enabled))
+                preflight_mock.return_value = Prepared(context, ("java", "-jar", "paper-server.jar"),
+                                                       None)
+                real_loader = __import__("instance_context").load_deployment
+                def loader(*args, **kwargs):
+                    return deployment if len(args) == 1 and args[0] == root else real_loader(*args, **kwargs)
+                with patch("instance_context.load_deployment", side_effect=loader), \
+                        patch("instance_backup.create_snapshot") as snapshot:
+                    snapshot.return_value = SnapshotResult(
+                        ("primary@a@r2", "mirror@a@r2"),
+                        (SnapshotFailure("mirror", "mirror broke"),), require_all=False)
+                    # Simulate a primary prune failure: same failure list, primary_failed set.
+                    snapshot.return_value = SnapshotResult(
+                        ("primary@a@r2", "mirror@a@r2"),
+                        (SnapshotFailure("mirror", "mirror broke"),
+                         SnapshotFailure(str(deployment.backup_bases[0]), "primary broke")),
+                        require_all=False, primary_failed=True)
+                    self.assertEqual(0, run_instance(deployment, executor=executor))
 
     def test_disposable_linux_handoff_keeps_leases_until_jvm_exit(self):
         if os.name == "nt":
@@ -163,7 +200,75 @@ class DirectLaunchTests(unittest.TestCase):
         import instance_lifecycle
 
         source = inspect.getsource(instance_lifecycle._exec_or_run)
-        self.assertIn("subprocess.run(list(argv), cwd=cwd)", source)
+        self.assertIn("subprocess.run(list(argv), cwd=cwd, check=False)", source)
         self.assertNotIn("stdin=", source)
         self.assertNotIn("stdout=", source)
         self.assertNotIn("stderr=", source)
+
+    def _pack_fixture(self, root):
+        """Instance with a resource_packs policy and a prepared native save."""
+        from instance_context import load_deployment
+
+        deployment = FakeDeployment(root)
+        settings_path = root / "settings/minecraft-server.json"
+        settings = json.loads(settings_path.read_text(encoding="utf-8"))
+        settings["resource_packs"] = {
+            "default": {"url": "https://packs.example.com/base.zip",
+                        "sha1": "0123456789abcdef0123456789abcdef01234567"},
+            "worlds": {},
+        }
+        settings_path.write_text(json.dumps(settings), encoding="utf-8")
+        # Rebind to a fresh selection so settings_document sees the pack policy.
+        deployment.instances["a"] = load_deployment(root).select()
+        return deployment
+
+    def test_run_instance_writes_projection_with_packs_before_executor_handoff(self):
+        """design.md §5.1.4: the mutating refresh writes the --config projection."""
+        import instance_backup
+        import instance_lifecycle
+        from select_resource_pack import read_properties
+
+        with scratch.directory("projection-") as root:
+            deployment = self._pack_fixture(root)
+            context = deployment.select()
+            self.assertIn("resource_packs", context.settings_document)
+            projection = context.generated_properties_path
+            self.assertFalse(projection.exists())
+
+            def executor(argv, cwd, leases):
+                # The projection exists before the JVM handoff...
+                self.assertTrue(projection.is_file())
+                properties = read_properties(projection)
+                self.assertEqual("world", properties["level-name"])
+                self.assertEqual("https://packs.example.com/base.zip",
+                                 properties["resource-pack"])
+                self.assertEqual("0123456789abcdef0123456789abcdef01234567",
+                                 properties["resource-pack-sha1"])
+                # ...and --config points at it, matching preflight's argv.
+                self.assertIn("--config", argv)
+                self.assertEqual(str(projection), argv[argv.index("--config") + 1])
+                return 0
+
+            with patch.object(instance_lifecycle, "_runtime"), \
+                    patch.object(instance_lifecycle, "_java"), \
+                    patch.object(instance_backup, "validate_backup_targets"), \
+                    patch.object(instance_backup, "create_snapshot") as snapshot:
+                snapshot.return_value = SimpleNamespace(success=True, failures=[], paths=[])
+                self.assertEqual(0, run_instance(deployment, executor=executor))
+
+    def test_preflight_alone_writes_no_projection(self):
+        import instance_backup
+        import instance_lifecycle
+
+        with scratch.directory("preflight-readonly-") as root:
+            deployment = self._pack_fixture(root)
+            context = deployment.select()
+            self.assertIn("resource_packs", context.settings_document)
+            projection = context.generated_properties_path
+            self.assertFalse(projection.exists())
+            # Read-only preflight leaves the projection unwritten even with packs.
+            with patch.object(instance_lifecycle, "_runtime"), \
+                    patch.object(instance_lifecycle, "_java"), \
+                    patch.object(instance_backup, "validate_backup_targets"):
+                instance_lifecycle.preflight(context)
+            self.assertFalse(projection.exists())

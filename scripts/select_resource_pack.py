@@ -159,11 +159,8 @@ def write_properties(root, properties, output_path=None):
     return output
 
 
-def select(root, world=None, check=False, *, server_dir=None,
-           settings_path=None, output_path=None):
+def select(root, check=False, *, server_dir=None, settings_path=None, output_path=None):
     """Project selected paths; mutating public entrypoints hold the declared lease."""
-    if world is not None:
-        require_world(world)
     settings_dir = checked_path(root, "settings")
     if settings_dir.exists() and not settings_dir.is_dir():
         raise VerificationError(f"settings must be a directory: {settings_dir}")
@@ -182,7 +179,7 @@ def select(root, world=None, check=False, *, server_dir=None,
         policy = read_host_settings(settings_path).get("resource_packs")
     native_source = "native server.properties (no pack policy)"
     if policy is None and not check:
-        return world, native_source, {}, None
+        return None, native_source, {}, None
     properties_path = (_absolute_path(Path(server_dir) / "server.properties")
                        if server_dir is not None
                        else checked_path(root, "server/server.properties"))
@@ -192,7 +189,7 @@ def select(root, world=None, check=False, *, server_dir=None,
         raise VerificationError(f"native properties file is missing or not a regular file: {properties_path}")
     else:
         properties = read_properties(properties_path)
-    selected_world = world if world is not None else properties.get("level-name", "world")
+    selected_world = properties.get("level-name", "world")
     if policy is None:
         source = native_source
         output = None
@@ -216,6 +213,10 @@ class ArgumentParser(argparse.ArgumentParser):
         raise VerificationError(message)
 
 
+WORLD_RETIRED = ("--world is retired; one instance now owns exactly one native save "
+                 "(per-world per-instance). Select a whole instance instead: --instance ID")
+
+
 def main(argv=None):
     from contextlib import ExitStack
 
@@ -223,21 +224,24 @@ def main(argv=None):
     from instance_guard import offline_writer
     from instance_process import LeaseBusy, ProcessSafetyError
 
+    arguments = sys.argv[1:] if argv is None else list(argv)
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--world", help="explicit startup save; otherwise use native level-name")
     parser.add_argument("--instance", help="instance ID from settings/instances.json")
     parser.add_argument("--check", action="store_true", help="show effective selection without writing")
     try:
-        args = parser.parse_args(argv)
-        context = load_deployment(REPOSITORY).select(args.instance, args.world, for_start=False)
+        for argument in arguments:
+            if argument == "--world" or argument.startswith("--world="):
+                raise VerificationError(WORLD_RETIRED)
+        args = parser.parse_args(arguments)
+        context = load_deployment(REPOSITORY).select(args.instance, for_start=False)
         with ExitStack() as guards:
             if not args.check and "resource_packs" in context.settings_document:
                 guards.enter_context(offline_writer(context.data_dir, settings=context.settings_path,
                                                     repository=context.repository))
-                if load_deployment(REPOSITORY).select(args.instance, args.world, for_start=False) != context:
+                if load_deployment(REPOSITORY).select(args.instance, for_start=False) != context:
                     raise VerificationError("instance selection changed before pack projection")
             world, source, properties, output = select(
-                REPOSITORY, args.world, args.check, server_dir=context.data_dir,
+                REPOSITORY, args.check, server_dir=context.data_dir,
                 settings_path=context.settings_path, output_path=context.generated_properties_path)
         print(f"world      {world if world is not None else '(native level-name)'}")
         print(f"source     {source}")

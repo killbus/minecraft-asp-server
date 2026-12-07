@@ -47,9 +47,16 @@ class ResourcePackSelectionTests(unittest.TestCase):
                   "resource_packs": {"default": default, "worlds": worlds or {}}}
         self.policy.write_text(json.dumps(policy), encoding="utf-8")
 
-    def assert_pack(self, world, url, sha1, source):
-        selected, actual_source, _, output = selection.select(self.root, world)
-        self.assertEqual(world, selected)
+    def assert_pack(self, level_name, url, sha1, source):
+        """Write the native level-name, then project packs from server.properties."""
+        # Restore the exact original bytes so the untouched-input assertion holds.
+        self.properties.write_bytes(self.before)
+        self.properties.write_bytes(
+            b"level-name=" + level_name.encode() + b"\r\n"
+            + self.before.split(b"\r\n", 1)[1])
+        untouched = self.properties.read_bytes()
+        selected, actual_source, _, output = selection.select(self.root)
+        self.assertEqual(level_name, selected)
         self.assertEqual(source, actual_source)
         self.assertEqual(self.output, output)
         actual = selection.read_properties(output)
@@ -60,7 +67,7 @@ class ResourcePackSelectionTests(unittest.TestCase):
         self.assertEqual("true", actual["require-resource-pack"])
         self.assertEqual("Custom prompt", actual["resource-pack-prompt"])
         self.assertEqual("keep-me", actual["management-server-secret"])
-        self.assertEqual(self.before, self.properties.read_bytes())
+        self.assertEqual(untouched, self.properties.read_bytes())
 
     def test_default_overrides_null_and_repeated_transitions(self):
         self.write_policy(PACK_DEFAULT, {"trials": PACK_TRIALS, "world": None})
@@ -94,9 +101,9 @@ class ResourcePackSelectionTests(unittest.TestCase):
         settings.write_text(json.dumps({"schema_version": 1, "values": {},
                                       "resource_packs": {"default": PACK_TRIALS, "worlds": {}}}), encoding="utf-8")
         output = self.root / ".tmp/startup/other/server.properties"
-        selection.select(self.root, "world")
+        selection.select(self.root)
         original = self.output.read_bytes()
-        selected = selection.select(self.root, "world", server_dir=other,
+        selected = selection.select(self.root, server_dir=other,
                                     settings_path=settings, output_path=output)
         self.assertEqual(output, selected[3])
         self.assertEqual(PACK_TRIALS["url"], selection.read_properties(output)["resource-pack"])
@@ -108,14 +115,25 @@ class ResourcePackSelectionTests(unittest.TestCase):
 
     def test_check_is_read_only_and_reports_selection(self):
         self.write_policy(None, {"trials": PACK_TRIALS})
+        self.properties.write_bytes(
+            b"level-name=trials\r\n" + self.before.split(b"\r\n", 1)[1])
+        untouched = self.properties.read_bytes()
         stdout = io.StringIO()
         with patch.object(selection, "REPOSITORY", self.root), contextlib.redirect_stdout(stdout):
-            result = selection.main(["--world=trials", "--check"])
+            result = selection.main(["--check"])
         self.assertEqual(0, result)
         for expected in ("trials", "worlds.trials", PACK_TRIALS["url"], "b" * 40, "not written"):
             self.assertIn(expected, stdout.getvalue())
         self.assertFalse((self.root / ".tmp").exists())
-        self.assertEqual(self.before, self.properties.read_bytes())
+        self.assertEqual(untouched, self.properties.read_bytes())
+
+    def test_cli_rejects_retired_world_option(self):
+        stderr = io.StringIO()
+        with patch.object(selection, "REPOSITORY", self.root), contextlib.redirect_stderr(stderr):
+            self.assertEqual(2, selection.main(["--world", "trials", "--check"]))
+            self.assertEqual(2, selection.main(["--world=trials", "--check"]))
+        self.assertIn("--world is retired", stderr.getvalue())
+        self.assertFalse(self.output.exists())
 
     def test_absent_section_returns_native_status_without_reusing_projection(self):
         self.write_policy(PACK_DEFAULT)
@@ -187,12 +205,13 @@ class ResourcePackSelectionTests(unittest.TestCase):
                 self.assertFalse(self.output.exists())
                 self.assertTrue(legacy.is_file())
 
-    def test_native_default_name_and_explicit_override(self):
+    def test_native_default_name_from_properties(self):
         self.write_policy(None, {"trials": PACK_TRIALS})
         self.properties.write_bytes(b"level-name=old\nlevel\\u002dname : tri\\\r\n\tals\n")
         world, source, _, _ = selection.select(self.root, check=True)
         self.assertEqual(("trials", "worlds.trials"), (world, source))
-        world, source, _, _ = selection.select(self.root, "world", check=True)
+        self.properties.write_bytes(b"level-name=world\n")
+        world, source, _, _ = selection.select(self.root, check=True)
         self.assertEqual(("world", "default"), (world, source))
         self.properties.write_bytes(b"motd=empty\n")
         self.assertEqual("world", selection.select(self.root, check=True)[0])
@@ -303,9 +322,6 @@ class ResourcePackSelectionTests(unittest.TestCase):
             self.properties.write_bytes(payload)
             with self.assertRaises(VerificationError):
                 selection.select(self.root)
-        self.properties.write_bytes(self.before)
-        with self.assertRaises(VerificationError):
-            selection.select(self.root, "../escape")
         self.assertFalse(self.output.exists())
 
     def test_loopback_http_and_url_escapes_round_trip(self):
@@ -320,8 +336,8 @@ class ResourcePackSelectionTests(unittest.TestCase):
         selection.select(self.root)
         previous = self.output.read_bytes()
         self.write_policy(PACK_TRIALS)
-        with patch.object(selection.os, "replace", side_effect=OSError("replace refused")):
-            with self.assertRaisesRegex(OSError, "replace refused"):
+        with patch.object(selection.os, "replace", side_effect=OSError("replace refused")), \
+                self.assertRaisesRegex(OSError, "replace refused"):
                 selection.select(self.root)
         self.assertEqual(previous, self.output.read_bytes())
         self.assertEqual([self.output], list(self.output.parent.iterdir()))

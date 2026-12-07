@@ -135,8 +135,8 @@ fi
 usage() {
     printf '%s\n' \
         'Usage:' \
-        '  scripts/scenes/frpc.sh up --config <dir|file> [--config <dir|file>]... [--instance ID] [--world NAME] [--no-attach] [--defer-server] [--dry-run]' \
-        '  scripts/scenes/frpc.sh up --scene <file> [--instance ID] [--world NAME] [--no-attach] [--defer-server] [--dry-run]' \
+        '  scripts/scenes/frpc.sh up --config <dir|file> [--config <dir|file>]... [--instance ID] [--no-attach] [--defer-server] [--dry-run]' \
+        '  scripts/scenes/frpc.sh up --scene <file> [--instance ID] [--no-attach] [--defer-server] [--dry-run]' \
         '  scripts/scenes/frpc.sh down' \
         '  scripts/scenes/frpc.sh status' \
         '  scripts/scenes/frpc.sh attach' \
@@ -715,7 +715,6 @@ cmd_up() {
     _defer_server=0
     _dry_run=0
     _records_have_binary=0
-    _world_name=
     _instance_name=
 
     while [ "$#" -gt 0 ]; do
@@ -758,18 +757,8 @@ cmd_up() {
                 shift 2
                 ;;
             --world)
-                if [ "$#" -lt 2 ] || [ -n "$_world_name" ]; then
-                    echo "[frpc] ERROR: --world requires one native save name, once" >&2
-                    exit 2
-                fi
-                case "$2" in
-                    ''|*[!A-Za-z0-9_-]*)
-                        echo "[frpc] ERROR: --world requires ASCII letters, digits, _ or -" >&2
-                        exit 2
-                        ;;
-                esac
-                _world_name=$2
-                shift 2
+                echo "[frpc] ERROR: --world is retired; one instance now owns exactly one native save (per-world per-instance). Select a whole instance instead: --instance ID" >&2
+                exit 2
                 ;;
             --no-attach)
                 _no_attach=1
@@ -850,7 +839,7 @@ cmd_up() {
     quote_sh "$ROOT"
     _root_quoted=$_q_result
     _server_command='bash scripts/start.sh'
-    if [ -n "$_world_name$_instance_name" ] && [ "$_want_server" -eq 0 ]; then
+    if [ -n "$_instance_name" ] && [ "$_want_server" -eq 0 ]; then
         echo "[frpc] ERROR: selection requires a scene that starts a server" >&2
         exit 2
     fi
@@ -861,15 +850,10 @@ cmd_up() {
         _server_command="ASP_PYTHON=$_q_result bash scripts/start.sh"
         set --
         if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
-        if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
         "$ASP_PYTHON" -B "$ROOT/scripts/check_scene.py" "$@" || return 2
         if [ -n "$_instance_name" ]; then
             quote_sh "$_instance_name"
             _server_command="$_server_command --instance $_q_result"
-        fi
-        if [ -n "$_world_name" ]; then
-            quote_sh "$_world_name"
-            _server_command="$_server_command --world $_q_result"
         fi
     fi
 

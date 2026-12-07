@@ -28,8 +28,10 @@ def _runtime(context):
 
 def _java(context):
     try:
+        # check=False is deliberate: the return code is inspected below.
         output = subprocess.run([context.java, "-version"], capture_output=True, text=True,
-                                timeout=30, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+                                timeout=30, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+                                check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise VerificationError(f"cannot inspect selected Java: {error}") from error
     match = re.search(r'version\s+"([0-9]+)(?:\.[0-9]+)*', output.stderr + output.stdout)
@@ -56,15 +58,12 @@ def preflight(context):
     _runtime(context)
     _java(context)
     _, _, _, projection = select(context.repository,
-                                 context.world if context.explicit_world or "resource_packs" in context.settings_document else None,
-                                 check=True,
+                                 check="resource_packs" in context.settings_document,
                                  server_dir=context.data_dir,
                                  settings_path=context.settings_path,
                                  output_path=context.generated_properties_path)
     validate_backup_targets(context)
     argv = [context.java, *context.jvm_args, "-jar", "paper-server.jar"]
-    if context.world is not None:
-        argv.extend(("--world", context.world))
     if projection is not None:
         argv.extend(("--config", str(projection)))
     return Prepared(context, tuple(argv), projection)
@@ -78,39 +77,47 @@ def _exec_or_run(argv, cwd, leases):
         sys.stderr.flush()
         os.chdir(cwd)
         os.execv(argv[0], list(argv))
-    completed = subprocess.run(list(argv), cwd=cwd)
+    # check=False is deliberate: Paper's own exit code is propagated to the caller.
+    completed = subprocess.run(list(argv), cwd=cwd, check=False)
     return completed.returncode
 
 
-def run_instance(deployment, instance=None, world=None, *, executor=None) -> int:
+def run_instance(deployment, instance=None, *, executor=None) -> int:
     """Prepare one exact selection, then replace the process with Paper."""
     from instance_backup import create_snapshot
     from select_resource_pack import select
 
     reject_backup_environment()
-    context = deployment.select(instance, world)
-    with Lease(deployment_lease_path(context.control_dir)) as deployment_lease:
-        with Lease(root_lease_path(context.data_dir)) as root_lease:
-            fresh = load_deployment(deployment.repository, deployment.catalog_path)
-            validate_policy_binding(deployment, fresh)
-            context = fresh.select(instance, world)
-            prepared = preflight(context)
-            if context.backup_policy.cold_enabled:
-                try:
-                    result = create_snapshot(context, operation="cold", **snapshot_kwargs(context))
-                    for failure in result.failures:
+    context = deployment.select(instance)
+    with Lease(deployment_lease_path(context.control_dir)) as deployment_lease, \
+            Lease(root_lease_path(context.data_dir)) as root_lease:
+        fresh = load_deployment(deployment.repository, deployment.catalog_path)
+        validate_policy_binding(deployment, fresh)
+        context = fresh.select(instance)
+        prepared = preflight(context)
+        if context.backup_policy.cold_enabled:
+            try:
+                result = create_snapshot(context, operation="cold", **snapshot_kwargs(context))
+                for failure in result.failures:
+                    primary = failure.target == context.backup_bases[0]
+                    if primary or (not result.success and not result.paths):
+                        print(f"WARN: pre-start primary backup failed: {failure.message}; "
+                              "starting the server anyway.", flush=True)
+                    else:
                         print(f"WARN: optional snapshot mirror: {failure.message}", flush=True)
-                except (OSError, RuntimeFailure, ValueError, VerificationError) as error:
-                    print(f"WARN: pre-start backup failed: {error}; starting the server anyway.", flush=True)
-            select(context.repository,
-                   context.world if context.explicit_world or "resource_packs" in context.settings_document else None,
-                   check=False,
-                   server_dir=context.data_dir,
-                   settings_path=context.settings_path,
-                   output_path=context.generated_properties_path)
-            if executor is not None:
-                return executor(prepared.argv, context.data_dir, (deployment_lease, root_lease))
-            return _exec_or_run(prepared.argv, context.data_dir, (deployment_lease, root_lease))
+            except (OSError, RuntimeFailure, ValueError, VerificationError) as error:
+                print(f"WARN: pre-start primary backup failed: {error}; starting the server anyway.",
+                      flush=True)
+        # Mutating refresh of the projection from canonical server.properties.
+        # check=False makes select() actually write the file; preflight already
+        # ran read-only and put --config <projection> into the prepared argv.
+        select(context.repository, check=False,
+               server_dir=context.data_dir,
+               settings_path=context.settings_path,
+               output_path=context.generated_properties_path)
+        if executor is not None:
+            return executor(prepared.argv, context.data_dir, (deployment_lease, root_lease))
+        return _exec_or_run(prepared.argv, context.data_dir, (deployment_lease, root_lease))
 
 
 def snapshot_kwargs(context):

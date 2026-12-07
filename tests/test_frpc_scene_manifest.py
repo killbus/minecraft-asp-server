@@ -109,13 +109,9 @@ from instance_context import load_deployment
 from verify_runtime import VerificationError
 parser = argparse.ArgumentParser()
 parser.add_argument("--instance")
-parser.add_argument("--world")
 args, _ = parser.parse_known_args()
 try:
-    from instance_context import _save_marker
-    selected = load_deployment(Path(__file__).resolve().parents[1]).select(args.instance, args.world, for_start=False)
-    if args.world is not None:
-        _save_marker(selected.data_dir, args.world, explicit=True)
+    load_deployment(Path(__file__).resolve().parents[1]).select(args.instance, for_start=False)
 except (VerificationError, OSError) as error:
     print(f"ERROR: {error}", file=sys.stderr)
     sys.exit(2)
@@ -182,15 +178,13 @@ class SceneManifestTests(unittest.TestCase):
         self.log.write_text("", encoding="utf-8")
         return subprocess.run(
             [SH, self.scene_script.as_posix(), "up", "--scene", scene.as_posix(), *arguments],
-            cwd=cwd, capture_output=True, text=True, env=self.environment(env),
-        )
+            cwd=cwd, capture_output=True, text=True, env=self.environment(env), check=False)
 
     def run_verb(self, verb, *arguments, env=None):
         self.log.write_text("", encoding="utf-8")
         return subprocess.run(
             [SH, self.scene_script.as_posix(), verb, *arguments],
-            cwd=ROOT, capture_output=True, text=True, env=self.environment(env),
-        )
+            cwd=ROOT, capture_output=True, text=True, env=self.environment(env), check=False)
 
     def dry_run(self, scene, *arguments, cwd=ROOT, env=None):
         return self.run_scene(scene, "--dry-run", *arguments, cwd=cwd, env=env)
@@ -315,8 +309,7 @@ class SceneManifestTests(unittest.TestCase):
         commands = [command for command in self.respawned() if command.startswith("cd '")]
         self.assertEqual(1, len(commands), commands)
         syntax = subprocess.run(
-            [SH, "-n", "-c", commands[0]], capture_output=True, text=True,
-        )
+            [SH, "-n", "-c", commands[0]], capture_output=True, text=True, check=False)
         self.assertEqual(0, syntax.returncode, commands[0] + syntax.stderr)
 
     def test_a_missing_binary_is_rejected_before_tmux(self):
@@ -620,10 +613,10 @@ class SceneManifestTests(unittest.TestCase):
     def test_control_characters_are_rejected(self):
         self.config("udp.toml")
         cases = [
-            ("binary", "session = s\nserver = false\n"
-                       "[udp]\nbinary = fr\tpc\nconfig = udp.toml\n"),
-            ("config", "session = s\nserver = false\n"
-                       "[udp]\nbinary = frpc\nconfig = udp\t.toml\n"),
+            ("binary", ("session = s\nserver = false\n"
+                       "[udp]\nbinary = fr\tpc\nconfig = udp.toml\n")),
+            ("config", ("session = s\nserver = false\n"
+                       "[udp]\nbinary = frpc\nconfig = udp\t.toml\n")),
         ]
         for key, text in cases:
             with self.subTest(key=key):
@@ -697,8 +690,7 @@ class SceneManifestTests(unittest.TestCase):
 
         legacy = subprocess.run(
             [SH, self.scene_script.as_posix(), "up", "--config", self.scenes.as_posix(), "--dry-run"],
-            cwd=ROOT, capture_output=True, text=True, env=self.environment(),
-        )
+            cwd=ROOT, capture_output=True, text=True, env=self.environment(), check=False)
 
         self.assertEqual(0, legacy.returncode, legacy.stderr)
         self.assertIn("-n server", legacy.stdout)

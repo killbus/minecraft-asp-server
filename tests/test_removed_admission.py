@@ -75,8 +75,12 @@ class RemovedAdmissionTests(unittest.TestCase):
         with patch.object(lifecycle, "_java"), patch.object(check_scene, "REPOSITORY", self.root):
             output = io.StringIO()
             with contextlib.redirect_stdout(output):
-                self.assertEqual(0, check_scene.main(["--instance", "legacy", "--world", "world"]))
+                self.assertEqual(0, check_scene.main(["--instance", "legacy"]))
             self.assertEqual("[scene] preflight passed\n", output.getvalue())
+        with self.subTest(action="world"), \
+                patch.object(serverctl, "REPOSITORY", self.root), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(2, serverctl.main(["run", "legacy", "--world", "world"]))
         with self.subTest(action="run"), patch.object(lifecycle, "_java"), \
                 patch.object(serverctl, "REPOSITORY", self.root):
             output = io.StringIO()

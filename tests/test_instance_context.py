@@ -130,16 +130,46 @@ class InstanceContextTests(unittest.TestCase):
             context.resolve_context(self.root)
         self.assertEqual([], list(self.root.iterdir()))
 
-    def test_explicit_world_requires_real_regular_marker(self):
+    def test_single_world_invariant_rejects_second_native_save(self):
         fixture(self.root)
-        with self.assertRaisesRegex(VerificationError, "marker"):
-            context.resolve_context(self.root, world="trials")
-        (self.root / "server/trials").mkdir(parents=True)
+        (self.root / "server/trials").mkdir()
         (self.root / "server/trials/level.dat").write_bytes(b"fixture")
-        self.assertEqual("trials", context.resolve_context(self.root, world="trials").world)
-        for name in ("", "../trials", "trials & command"):
-            with self.assertRaises(VerificationError):
-                context.resolve_context(self.root, world=name)
+        with self.assertRaisesRegex(VerificationError, "per-world per-instance"):
+            context.validate_single_world(self.root / "server")
+        with self.assertRaisesRegex(VerificationError, "per-world per-instance"):
+            context.resolve_context(self.root)
+
+    def test_single_world_invariant_accepts_dimension_companions(self):
+        fixture(self.root)
+        for name in ("world_nether", "world_the_end"):
+            (self.root / "server" / name).mkdir()
+            (self.root / "server" / name / "level.dat").write_bytes(b"fixture")
+        context.validate_single_world(self.root / "server")
+        self.assertEqual("world", context.resolve_context(self.root).world)
+
+    def test_single_world_invariant_prefers_declared_level_name(self):
+        fixture(self.root)
+        # Rename the sole save to trials; world_nether then accompanies it.
+        (self.root / "server/world").rename(self.root / "server/trials")
+        (self.root / "server/trials/level.dat").write_bytes(b"fixture")
+        (self.root / "server/trials_nether").mkdir()
+        (self.root / "server/trials_nether/level.dat").write_bytes(b"fixture")
+        path = self.root / "server/server.properties"
+        path.write_text("level-name=trials\n", encoding="utf-8")
+        context.validate_single_world(self.root / "server")
+        with self.assertRaisesRegex(VerificationError, "alongside world"):
+            context.validate_single_world(self.root / "server", "world")
+
+    def test_single_world_reserved_top_level_never_counts_as_save(self):
+        fixture(self.root)
+        for name in (".instance-control", ".tmp", ".duplicacy", "logs", "cache",
+                     "libraries", "versions", "config", "plugins"):
+            directory = self.root / "server" / name
+            directory.mkdir(exist_ok=True)
+            (directory / "level.dat").write_bytes(b"runtime state, not a save")
+        (self.root / "server/paper-server.jar").write_bytes(b"runtime")
+        context.validate_single_world(self.root / "server")
+        self.assertEqual("world", context.resolve_context(self.root).world)
 
     def test_present_invalid_catalog_never_falls_back(self):
         for payload in ("{", '{"schema_version":1,"schema_version":1}', "null", "{}", '{"schema_version":NaN}'):
@@ -232,7 +262,8 @@ class InstanceContextTests(unittest.TestCase):
 
     def test_native_implicit_name_with_spaces_is_safe_but_path_or_reserved_name_is_not(self):
         fixture(self.root)
-        (self.root / "server/My World").mkdir()
+        # The single native save is renamed; two saves would violate per-world per-instance.
+        (self.root / "server/world").rename(self.root / "server/My World")
         (self.root / "server/My World/level.dat").write_bytes(b"fixture")
         path = self.root / "server/server.properties"
         path.write_text("level-name=My World\n", encoding="utf-8")

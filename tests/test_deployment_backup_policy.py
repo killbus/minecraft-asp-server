@@ -88,6 +88,16 @@ class PolicyTests(unittest.TestCase):
                 with patch.dict(os.environ, {name: ""}):
                     policy.reject_backup_environment()
 
+    def test_exclude_regex_lines_are_validated_at_decode_time(self):
+        good = backup_document()
+        valid = policy.decode_backup_policy({**good, "exclude": ["-cache", "e:^\\.duplicacy/"]})
+        self.assertEqual(("-cache", "e:^\\.duplicacy/"), valid.exclude)
+        for bad in ("e:[unclosed", "e:*", "e:("):
+            with self.subTest(line=bad), self.assertRaisesRegex(VerificationError, "invalid regex"):
+                policy.decode_backup_policy({**good, "exclude": [bad]})
+        # Plain glob lines never compile as regex and stay legal.
+        policy.decode_backup_policy({**good, "exclude": ["-[unclosed"]})
+
     def test_only_cold_operation_uses_interval(self):
         decoded = policy.decode_backup_policy(backup_document(cold_start={"enabled": False, "min_interval_minutes": 999}))
         manual_options = policy.snapshot_options(decoded, "manual")
@@ -226,8 +236,9 @@ class DeploymentPolicyTests(unittest.TestCase):
 
     def test_undeclared_and_nested_raw_writers_refuse_before_new_lease(self):
         for root in (self.root / "undeclared", self.root / "server/plugins/nested"):
-            with self.subTest(root=root), self.assertRaisesRegex(VerificationError, "declared|nested"):
-                with guards.offline_writer(root, repository=self.root):
+            with self.subTest(root=root), \
+                    self.assertRaisesRegex(VerificationError, "declared|nested"), \
+                    guards.offline_writer(root, repository=self.root):
                     self.fail("unregistered writer entered")
             self.assertFalse((root / ".instance-control").exists())
 

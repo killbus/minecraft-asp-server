@@ -10,6 +10,9 @@ from verify_runtime import VerificationError
 
 REPOSITORY = Path(__file__).absolute().parents[1]
 
+WORLD_RETIRED = ("--world is retired; one instance now owns exactly one native save "
+                 "(per-world per-instance). Select a whole instance instead: --instance ID")
+
 
 def validate_entry(context, java_target=None, signalling_target=None, proxy_protocol=False,
                    custom_haproxy=False):
@@ -29,17 +32,21 @@ def validate_entry(context, java_target=None, signalling_target=None, proxy_prot
 
 
 def main(argv=None):
+    arguments = sys.argv[1:] if argv is None else list(argv)
+    for argument in arguments:
+        if argument == "--world" or argument.startswith("--world="):
+            print(f"[scene] ERROR: {WORLD_RETIRED}", file=sys.stderr)
+            return 2
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--instance")
-    parser.add_argument("--world")
     parser.add_argument("--java-target")
     parser.add_argument("--signalling-target")
     parser.add_argument("--proxy-protocol", action="store_true")
     parser.add_argument("--custom-haproxy", action="store_true")
     parser.add_argument("--packs-directory", type=Path)
-    arguments = parser.parse_args(argv)
+    arguments = parser.parse_args(arguments)
     try:
-        context = resolve_context(REPOSITORY, arguments.instance, arguments.world)
+        context = resolve_context(REPOSITORY, arguments.instance)
         validate_entry(context, arguments.java_target, arguments.signalling_target,
                        arguments.proxy_protocol, arguments.custom_haproxy)
         if arguments.packs_directory is not None:

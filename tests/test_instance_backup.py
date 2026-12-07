@@ -83,12 +83,13 @@ class InstanceBackupTests(unittest.TestCase):
         self.assertFalse(write_preferences.called)
 
     def test_cold_freshness_uses_utc_metadata_and_manual_ignores_interval(self):
-        now = backup.datetime.now(backup.timezone.utc).timestamp() - 10
+        from datetime import UTC, datetime
+        now = datetime.now(UTC).timestamp() - 10
         def runner(binary, arguments, *, cwd, environment):
             if arguments[:2] == ["list", "-id"]:
                 return "Snapshot legacy revision 3 created at 2026-01-01 00:00\n"
             if arguments[0] == "cat":
-                return 'Repository set to x\nStorage set to y\n{"end_time": %d}\n' % int(now)
+                return f'Repository set to x\nStorage set to y\n{{"end_time": {int(now)}}}\n'
             return ""
         runner_no_freshness = runner
         def manual_runner(binary, arguments, *, cwd, environment):
@@ -167,7 +168,114 @@ class InstanceBackupTests(unittest.TestCase):
         with patch.object(backup, "_run", side_effect=OSError("primary failed")):
             result = backup.create_snapshot(context)
         self.assertFalse(result.success)
+        self.assertTrue(result.primary_failed)
         self.assertEqual((str(self.base),), (result.failures[0].target,))
+
+    def test_single_world_violation_refuses_before_duplicacy(self):
+        (self.context.data_dir / "second").mkdir()
+        (self.context.data_dir / "second/level.dat").write_bytes(b"fixture save")
+        with patch.object(backup, "_run") as run:
+            result = backup.create_snapshot(self.context, operation="manual")
+        run.assert_not_called()
+        self.assertFalse(result.success)
+        self.assertTrue(result.primary_failed)
+        self.assertIn("per-world per-instance", result.failures[0].message)
+
+    def test_validate_source_tree_respects_policy_exclude(self):
+        data = self.context.data_dir
+        # A symlink inside a policy-excluded directory must not fail the scan.
+        linked = data / "legacy-data/linked"
+        outside = self.root / "outside-tree"
+        outside.mkdir(exist_ok=True)
+        linked.mkdir(parents=True)
+        try:
+            linked.symlink_to(outside, target_is_directory=True)
+        except OSError:
+            self.skipTest("symlink creation unavailable")
+        # Without the exclusion the scan refuses the link inside the tree.
+        with self.assertRaisesRegex(VerificationError, "unaliased directory"):
+            backup._validate_source_tree(data, ())
+        with self.assertRaisesRegex(VerificationError, "unaliased directory"):
+            backup._validate_source_tree(data, ("-unrelated",))
+        # With the directory excluded the scan passes.
+        backup._validate_source_tree(data, ("-legacy-data",))
+        backup._validate_source_tree(data, ("e:^legacy-data/",))
+        # Also legal via the catalog policy itself.
+        policy = replace(self.context.backup_policy, exclude=("-legacy-data",))
+        context = replace(self.context, backup_policy=policy)
+        self.assertEqual(policy, context.backup_policy)
+
+    def test_default_filters_and_top_level_exclude_duplicacy(self):
+        self.assertIn("e:^\\.duplicacy/", backup.DEFAULT_FILTERS)
+        self.assertIn(".duplicacy", backup.EXCLUDED_TOP_LEVEL)
+        self.assertTrue(backup.is_excluded_runtime_top_level(".duplicacy"))
+        data = self.context.data_dir
+        dirty = data / ".duplicacy"
+        dirty.mkdir()
+        (dirty / "cache").write_bytes(b"stale workspace")
+        try:
+            backup._validate_source_tree(data)
+        finally:
+            shutil.rmtree(dirty)
+
+    def test_primary_prune_failure_still_copies_mirror_but_fails_result(self):
+        mirror = self.root / "backups/mirror"
+        context = replace(self.context, backup_bases=(str(self.base), str(mirror)),
+                          backup_targets=(str(self.base), str(mirror)))
+        copied = []
+        def runner(binary, arguments, *, cwd, environment):
+            if arguments[0] == "backup":
+                return "Backup for main at revision 11 completed"
+            if arguments[0] == "copy":
+                copied.append(arguments)
+                return ""
+            if arguments[0] == "prune" and "-storage" in arguments \
+                    and arguments[arguments.index("-storage") + 1] == "default":
+                raise OSError("primary prune exploded")
+            return ""
+        with patch.object(backup, "_run", side_effect=runner):
+            result = backup.create_snapshot(context)
+        self.assertFalse(result.success)
+        self.assertTrue(result.primary_failed)
+        # The mirror still received the new revision before the primary pruned.
+        self.assertIn(f"{mirror}#legacy@r11", result.paths)
+        self.assertTrue(copied)
+        self.assertTrue(any(failure.target == str(self.base) and "prune exploded" in failure.message
+                            for failure in result.failures))
+
+    def test_list_storage_revisions_and_public_primitives(self):
+        self.base.mkdir(parents=True, exist_ok=True)
+        outputs = {"info": "", "list": ("Snapshot legacy revision 1 created at 2026-01-01 00:00\n"
+                                        "Snapshot legacy revision 7 created at 2026-01-02 00:00\n"
+                                        "Snapshot other revision 9 created at 2026-01-03 00:00\n")}
+        def runner(binary, arguments, *, cwd, environment):
+            if arguments[0] == "info":
+                return outputs["info"]
+            if arguments[:2] == ["init", "-repository"]:
+                return ""
+            if arguments[:2] == ["list", "-id"]:
+                return outputs["list"]
+            return ""
+        with patch.object(backup, "_run", side_effect=runner):
+            revisions = backup.list_storage_revisions(str(self.base), "legacy")
+        self.assertEqual([1, 7], revisions)
+        # run_duplicacy and verify_environment are thin shared primitives.
+        with patch.object(backup, "_run", side_effect=runner) as run:
+            backup.run_duplicacy("duplicacy", ["info", "x"], cwd=".", environment={})
+            run.assert_called_once()
+        # verify_environment is a thin shared primitive.
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual({}, backup.verify_environment(None))
+            with patch.dict(os.environ, {"TEST_SECRET_1": "value"}):
+                built = backup.verify_environment("env:TEST_SECRET_1")
+        self.assertEqual("value", built["DUPLICACY_PASSWORD"])
+
+    def test_list_storage_revisions_requires_initialized_storage(self):
+        storage = self.root / "verify-store"
+        storage.mkdir()
+        with patch.object(backup, "_run", return_value="The storage has not been initialized"), \
+                self.assertRaisesRegex(VerificationError, "not initialized"):
+            backup.list_storage_revisions(str(storage), "legacy")
 
     def test_verify_storage_requires_initialized_nonempty_storage(self):
         storage = self.root / "verify-store"
@@ -180,8 +288,8 @@ class InstanceBackupTests(unittest.TestCase):
             if arguments[0] == "info":
                 return outputs["info"]
             return outputs["check"]
-        with patch.object(backup, "_run", side_effect=runner):
-            with self.assertRaisesRegex(VerificationError, "not initialized"):
+        with patch.object(backup, "_run", side_effect=runner), \
+                self.assertRaisesRegex(VerificationError, "not initialized"):
                 backup.verify_storage(str(storage), "main")
         outputs["info"] = "Compression level: zstd"
         outputs["check"] = "1 snapshots and 2 revisions"
@@ -271,8 +379,7 @@ class LiveDuplicacyBackupTests(unittest.TestCase):
             valid = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "scripts/verify_backup.py"),
                  str(primary), "--id", context.instance_id, "--chunks", "--password-env", "TEST_DUP_SECRET", "--json"],
-                env=os.environ.copy(), capture_output=True, text=True,
-            )
+                env=os.environ.copy(), capture_output=True, text=True, check=False)
             self.assertEqual(0, valid.returncode, valid.stdout + valid.stderr)
             payload = json.loads(valid.stdout)
             self.assertTrue(payload["verified"])
@@ -280,8 +387,7 @@ class LiveDuplicacyBackupTests(unittest.TestCase):
 
             bad_args = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "scripts/verify_backup.py"), str(primary), "--json"],
-                env=os.environ.copy(), capture_output=True, text=True,
-            )
+                env=os.environ.copy(), capture_output=True, text=True, check=False)
             self.assertEqual(2, bad_args.returncode, bad_args.stdout + bad_args.stderr)
 
             empty_dir = self.root / "empty-storage"
@@ -289,8 +395,7 @@ class LiveDuplicacyBackupTests(unittest.TestCase):
             uninit = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "scripts/verify_backup.py"),
                  str(empty_dir), "--id", context.instance_id, "--json"],
-                env=os.environ.copy(), capture_output=True, text=True,
-            )
+                env=os.environ.copy(), capture_output=True, text=True, check=False)
             self.assertEqual(1, uninit.returncode, uninit.stdout + uninit.stderr)
             self.assertEqual([], list(empty_dir.iterdir()))
 
@@ -301,8 +406,7 @@ class LiveDuplicacyBackupTests(unittest.TestCase):
             corrupted = subprocess.run(
                 [sys.executable, "-B", str(ROOT / "scripts/verify_backup.py"),
                  str(mirror), "--id", context.instance_id, "--chunks", "--password-env", "TEST_DUP_SECRET", "--json"],
-                env=os.environ.copy(), capture_output=True, text=True,
-            )
+                env=os.environ.copy(), capture_output=True, text=True, check=False)
             self.assertEqual(1, corrupted.returncode, corrupted.stdout + corrupted.stderr)
 
         self.assertTrue((historical / "marker.txt").is_file())

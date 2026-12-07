@@ -1,4 +1,4 @@
-"""Native save selection through isolated frpc and shared-TCP scene fixtures."""
+"""Scene fixtures keep launching the whole instance; --world is retired."""
 
 import os
 import shutil
@@ -52,26 +52,33 @@ class SingleWorldSceneTests(unittest.TestCase):
         selection = ["--scene", self.manifest.as_posix()] if manifest else ["--config", self.config.as_posix()]
         return subprocess.run(
             [SHELL, (self.scenes / name).as_posix(), "up", *selection, *arguments],
-            cwd=self.root, env=environment, text=True, capture_output=True, timeout=30,
-        )
+            cwd=self.root, env=environment, text=True, capture_output=True, timeout=30, check=False)
 
-    def test_plain_scene_launches_selected_save_after_sidecars(self):
-        result = self.run_scene("frpc.sh", "--world", "Adventure_A", "--no-attach")
+    def test_plain_scene_launches_instance_after_sidecars(self):
+        result = self.run_scene("frpc.sh", "--instance", "legacy", "--no-attach")
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         log = self.log.read_text(encoding="utf-8")
-        command = "bash scripts/start.sh --world 'Adventure_A'"
+        command = "bash scripts/start.sh --instance 'legacy'"
         self.assertIn(command, log)
         self.assertLess(log.index("frpc.toml"), log.index(command))
-        self.assertEqual(b"native save", (self.server / "Adventure_A/level.dat").read_bytes())
 
-    def test_shared_scene_combines_world_tls_proxy_and_owned_pack_server(self):
+    def test_retired_world_option_is_refused_with_usage_code(self):
+        for name in ("frpc.sh", "frpc-shared-tcp.sh"):
+            with self.subTest(name=name):
+                result = self.run_scene(name, "--world", "Adventure_A")
+                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
+                self.assertIn("--world is retired", result.stderr)
+                self.assertIn("--instance", result.stderr)
+                self.assertEqual("", self.log.read_text(encoding="utf-8"))
+
+    def test_shared_scene_combines_instance_tls_proxy_and_owned_pack_server(self):
         result = self.run_scene(
-            "frpc-shared-tcp.sh", "--world", "Adventure_A", "--dry-run",
+            "frpc-shared-tcp.sh", "--dry-run",
             "--tls-cert", self.pem.as_posix(), "--proxy-protocol", "--serve-packs",
             manifest=True,
         )
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-        for expected in ("bash scripts/start.sh --world 'Adventure_A'", "frontend lan_java",
+        for expected in ("bash scripts/start.sh", "frontend lan_java",
                          "send-proxy-v2", "backend tls_termination", "frontend tls_terminated",
                          "serve-packs.sh", "use_backend packs if is_packs"):
             self.assertIn(expected, result.stdout)
@@ -84,36 +91,27 @@ class SingleWorldSceneTests(unittest.TestCase):
                 result = self.run_scene(name, "--dry-run")
                 self.assertEqual(0, result.returncode, result.stdout + result.stderr)
                 self.assertIn("bash scripts/start.sh", result.stdout)
-                self.assertNotIn("start.sh --world", result.stdout)
-
-    def test_invalid_selection_fails_before_tmux(self):
-        for name in ("frpc.sh", "frpc-shared-tcp.sh"):
-            for arguments in (("--world",), ("--world", ""), ("--world", "../escape"),
-                              ("--world", "missing"), ("--world", "DimensionOnly"),
-                              ("--world", "Adventure_A", "--world", "Adventure_A"),
-                              ("--world", "quoted&name")):
-                with self.subTest(name=name, arguments=arguments):
-                    result = self.run_scene(name, *arguments)
-                    self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-                    self.assertEqual("", self.log.read_text(encoding="utf-8"))
+                self.assertNotIn("--world", result.stdout)
 
     def test_serverless_scene_refuses_selection_unless_deferred(self):
-        result = self.run_scene("frpc.sh", "--world", "Adventure_A", "--dry-run", manifest=True)
+        result = self.run_scene("frpc.sh", "--instance", "legacy", "--dry-run", manifest=True)
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
         self.assertIn("scene that starts a server", result.stderr)
-        result = self.run_scene("frpc.sh", "--world", "Adventure_A", "--dry-run", "--defer-server", manifest=True)
+        result = self.run_scene("frpc.sh", "--instance", "legacy", "--dry-run", "--defer-server",
+                                manifest=True)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
-    def test_linked_save_is_refused(self):
+    def test_linked_save_is_refused_by_startup_tree_validation(self):
+        # A linked save inside the instance tree is refused at startup by the
+        # instance tree contract; scenes no longer parse world names at all.
         try:
             (self.server / "Linked").symlink_to(self.server / "Adventure_A", target_is_directory=True)
         except OSError:
             self.skipTest("symlink creation unavailable")
-        for name in ("frpc.sh", "frpc-shared-tcp.sh"):
-            with self.subTest(name=name):
-                result = self.run_scene(name, "--world", "Linked")
-                self.assertEqual(2, result.returncode, result.stdout + result.stderr)
-                self.assertEqual("", self.log.read_text(encoding="utf-8"))
+        import instance_context
+        from verify_runtime import VerificationError
+        with self.assertRaisesRegex(VerificationError, "links|junctions"):
+            instance_context._validate_instance_tree(self.server)
 
 
 if __name__ == "__main__":

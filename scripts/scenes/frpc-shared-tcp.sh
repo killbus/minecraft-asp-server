@@ -279,8 +279,8 @@ esac
 usage() {
     printf '%s\n' \
         'Usage:' \
-        '  scripts/scenes/frpc-shared-tcp.sh up --config <dir|file> [--config <dir|file>]... [--instance ID] [--world NAME] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
-        '  scripts/scenes/frpc-shared-tcp.sh up --scene <file> [--instance ID] [--world NAME] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
+        '  scripts/scenes/frpc-shared-tcp.sh up --config <dir|file> [--config <dir|file>]... [--instance ID] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
+        '  scripts/scenes/frpc-shared-tcp.sh up --scene <file> [--instance ID] [--listen HOST:PORT] [--java HOST:PORT] [--bedrock HOST:PORT] [--tls-cert FILE]... [--tls-listen HOST:PORT] [--strict-sni] [--proxy-protocol] [--packs HOST:PORT | --serve-packs [--packs-port PORT]] [--haproxy-config FILE] [--no-attach] [--dry-run]' \
         '  scripts/scenes/frpc-shared-tcp.sh reload' \
         '  scripts/scenes/frpc-shared-tcp.sh down' \
         '  scripts/scenes/frpc-shared-tcp.sh status' \
@@ -1099,7 +1099,6 @@ cmd_up() {
     _have_config=0
     _scene_file=
     _have_scene=0
-    _world_name=
     _instance_name=
     _no_attach=0
     _dry_run=0
@@ -1150,18 +1149,8 @@ cmd_up() {
                 shift 2
                 ;;
             --world)
-                if [ "$#" -lt 2 ] || [ -n "$_world_name" ]; then
-                    echo "[frpc-shared] ERROR: --world requires one native save name, once" >&2
-                    exit 2
-                fi
-                case "$2" in
-                    ''|*[!A-Za-z0-9_-]*)
-                        echo "[frpc-shared] ERROR: --world requires ASCII letters, digits, _ or -" >&2
-                        exit 2
-                        ;;
-                esac
-                _world_name=$2
-                shift 2
+                echo "[frpc-shared] ERROR: --world is retired; one instance now owns exactly one native save (per-world per-instance). Select a whole instance instead: --instance ID" >&2
+                exit 2
                 ;;
             --scene)
                 if [ "$#" -lt 2 ]; then
@@ -1463,7 +1452,6 @@ cmd_up() {
     asp_python "$ROOT" runtime || return 2
     set -- --java-target "$JAVA" --signalling-target "$BEDROCK"
     if [ -n "$_instance_name" ]; then set -- "$@" --instance "$_instance_name"; fi
-    if [ -n "$_world_name" ]; then set -- "$@" "--world=$_world_name"; fi
     if [ "$PROXY_PROTOCOL" -eq 1 ]; then set -- "$@" --proxy-protocol; fi
     if [ -n "$_haproxy_config" ]; then set -- "$@" --custom-haproxy; fi
     if [ "$PACKS_OWNED" -eq 1 ]; then set -- "$@" --packs-directory "$PACKS_DIR"; fi
@@ -1489,9 +1477,6 @@ cmd_up() {
 
     if [ -n "$_instance_name" ]; then
         set -- "$@" --instance "$_instance_name"
-    fi
-    if [ -n "$_world_name" ]; then
-        set -- "$@" --world "$_world_name"
     fi
 
     if [ -n "$_haproxy_config" ]; then
@@ -1527,10 +1512,6 @@ cmd_up() {
     if [ -n "$_instance_name" ]; then
         quote_sh "$_instance_name"
         _server_command="$_server_command --instance $_q_result"
-    fi
-    if [ -n "$_world_name" ]; then
-        quote_sh "$_world_name"
-        _server_command="$_server_command --world $_q_result"
     fi
     _packs_command=
     if [ "$PACKS_OWNED" -eq 1 ]; then

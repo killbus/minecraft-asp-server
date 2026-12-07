@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import stat
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
@@ -15,7 +16,7 @@ from pathlib import Path, PureWindowsPath
 from types import MappingProxyType
 
 from backup_policy import BackupPolicy, decode_backup_policy, is_remote_target
-from host_settings import read_host_settings, require_world
+from host_settings import read_host_settings
 from verify_runtime import (
     VerificationError,
     fingerprint,
@@ -233,7 +234,6 @@ class InstanceContext:
     backup_policy: BackupPolicy
     catalog_layout: Mapping
     world: str | None = None
-    explicit_world: bool = False
 
     @property
     def managed(self):
@@ -261,43 +261,63 @@ class DeploymentContext:
     backup_policy: BackupPolicy
     backup_bases: tuple
 
-    def select(self, instance=None, world=None, for_start=True):
+    def select(self, instance=None, for_start=True):
         name = _id(instance if instance is not None else self.default_instance)
         if name not in self.instances:
             raise VerificationError(f"unknown instance: {name}")
         context = self.instances[name]
-        if world is not None:
-            require_world(world)
         if not for_start:
-            return replace(context, world=world, explicit_world=world is not None)
-        selected = world
-        if selected is None:
-            from select_resource_pack import read_properties
-            properties = checked_path(context.data_dir / "server.properties", directory=False)
-            if not properties.is_file():
-                raise VerificationError("catalog startup requires prepared server.properties")
-            selected = read_properties(properties).get("level-name", "world")
-        if selected is not None:
-            _save_marker(context.data_dir, selected, explicit=world is not None)
+            return replace(context, world=None)
+        from select_resource_pack import read_properties
+        properties = checked_path(context.data_dir / "server.properties", directory=False)
+        if not properties.is_file():
+            raise VerificationError("catalog startup requires prepared server.properties")
+        selected = read_properties(properties).get("level-name", "world")
+        _save_marker(context.data_dir, selected)
         _validate_instance_tree(context.data_dir)
+        validate_single_world(context.data_dir, selected)
         validate_profile_bundle(context)
-        return replace(context, world=selected, explicit_world=world is not None)
+        return replace(context, world=selected)
 
 
-def _save_marker(data_dir, world, explicit=False):
-    if explicit:
-        require_world(world)
-    # Native names can contain spaces; they must still denote one safe top-level tree.
-    require_text(world, "native level-name")
-    if (world in (".", "..") or "/" in world or "\\" in world or
-            world.casefold() in {"config", "plugins", "settings", ".instance-control"}):
+def _checked_save_name(value):
+    """Native names can contain spaces; they must still denote one safe top-level tree."""
+    require_text(value, "native level-name")
+    if (value in (".", "..") or "/" in value or "\\" in value or
+            value.casefold() in {"config", "plugins", "settings", ".instance-control"}):
         raise VerificationError("native save must be a non-reserved top-level directory")
+    return value
+
+
+def _save_marker(data_dir, world):
+    _checked_save_name(world)
     save = _path(data_dir, world, "native save")
     if save.parent != data_dir:
         raise VerificationError("native save escapes its instance")
     marker = checked_path(save / "level.dat", directory=False)
     if not marker.is_file():
         raise VerificationError(f"native save marker is required: {marker}")
+
+
+def read_native_level_name(directory):
+    """Decode the native save name through the shared properties parser.
+
+    Startup selection and restore staging validation must agree on file-reader
+    escaping, continuations, encodings and the last-definition rule.
+    """
+    from select_resource_pack import read_properties
+
+    properties = Path(directory) / "server.properties"
+    if not properties.is_file():
+        return "world"
+    try:
+        selected = read_properties(properties).get("level-name", "world")
+    except OSError as error:
+        raise VerificationError(f"cannot read server.properties {properties}: {error}") from error
+    _checked_save_name(selected)
+    # Bind the declared name through the same platform path rules as startup.
+    _path(directory, selected, "native save")
+    return selected
 
 
 def _validate_instance_tree(root):
@@ -313,6 +333,62 @@ def _validate_instance_tree(root):
             checked_path(path, directory=name in dirs)
             if name in files and path.stat().st_nlink > 1:
                 raise VerificationError(f"instance files must not share hard links: {path}")
+
+
+# Top-level entries that are never native saves; matched case-insensitively.
+SINGLE_WORLD_RESERVED_TOP_LEVEL = frozenset((
+    ".instance-control", ".tmp", ".duplicacy", ".paper", "logs", "crash-reports",
+    "cache", "libraries", "versions", "config", "plugins", "packs",
+))
+
+
+def validate_single_world(data_dir, selected_world=None):
+    """Enforce one native save per instance (per-world per-instance invariant).
+
+    Directories holding a level.dat other than the primary save and its legal
+    same-level dimension companions (<save>_nether, <save>_the_end) refuse the
+    operation: each world must be its own catalog v2 instance.
+    """
+    data_dir = checked_path(data_dir, directory=True)
+    saves = []
+    for entry in sorted(data_dir.iterdir()):
+        if not entry.is_dir():
+            continue
+        if entry.name.casefold() in SINGLE_WORLD_RESERVED_TOP_LEVEL:
+            continue
+        try:
+            metadata = entry.lstat()
+        except OSError as error:
+            raise VerificationError(f"cannot inspect instance tree: {error}") from error
+        if not stat.S_ISDIR(metadata.st_mode):
+            continue
+        marker = entry / "level.dat"
+        try:
+            marker_metadata = marker.lstat()
+        except OSError:
+            continue
+        if not stat.S_ISREG(marker_metadata.st_mode):
+            continue
+        saves.append(entry.name)
+    if not saves:
+        return
+    if selected_world is not None:
+        primary = selected_world
+    else:
+        properties = data_dir / "server.properties"
+        if properties.is_file():
+            from select_resource_pack import read_properties
+            primary = read_properties(properties).get("level-name", "world")
+        else:
+            primary = saves[0]
+    companions = {f"{primary}_nether".casefold(), f"{primary}_the_end".casefold()}
+    extra = [name for name in saves
+             if name.casefold() != primary.casefold() and name.casefold() not in companions]
+    if extra:
+        raise VerificationError(
+            f"multiple native saves detected under {data_dir} ({', '.join(extra)} alongside "
+            f"{primary}); split each world into its own catalog v2 instance (per-world per-instance)"
+        )
 
 
 def _profile(root, value):
@@ -475,7 +551,7 @@ def validate_profile_bundle(context):
     declared = {name for entry in manifest.values() for name in entry["placeholders"]}
     unknown = set(context.settings_document["values"]) - declared
     if unknown:
-        raise VerificationError(f"settings names {sorted(unknown)[0]}, which no template declares")
+        raise VerificationError(f"settings names {min(unknown)}, which no template declares")
     payloads = {}
     for relative, entry in manifest.items():
         if entry["class"] != "source" or classify(relative) != "source":
@@ -518,5 +594,5 @@ def validate_policy_binding(previous, current):
         raise VerificationError("deployment ownership or backup policy changed; stop and restart the owner explicitly")
 
 
-def resolve_context(root, instance=None, world=None):
-    return load_deployment(root).select(instance, world)
+def resolve_context(root, instance=None):
+    return load_deployment(root).select(instance)

@@ -125,6 +125,11 @@ def decode_backup_policy(document):
         _literal_text(line, "backup.exclude filter")
         if not line:
             raise VerificationError("backup.exclude filters must be nonempty")
+        if line.startswith(("e:", "i:")):
+            try:
+                re.compile(line[2:])
+            except re.error as error:
+                raise VerificationError(f"backup.exclude contains invalid regex {line!r}: {error}") from error
     return BackupPolicy(targets, retention, document["require_all"], cold["enabled"],
                         cold["min_interval_minutes"], password, zstd, binary, tuple(exclude))
 
