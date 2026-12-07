@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Per-world per-instance invariant: one native save per instance, retired --world, prepared level.dat and startup projection contract"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Instance roots, offline leases, direct JVM launch and per-instance snapshot boundaries used by the split"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Source/instance classification, manifest hashing, entry placeholders and the apply/check/dry-run contract for both profiles"}
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "runtime.lock grammar, installer/verifier semantics including unmanaged JARs, for main and trials profiles"}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Duplicacy policy ownership, offline snapshot prerequisites, mirrors and restore/verification contract"}
+{"file": ".trellis/spec/backend/plugin-integration.md", "reason": "GriefPrevention and CommandWhitelist file owners, generated-state protection and post-install validation surface"}

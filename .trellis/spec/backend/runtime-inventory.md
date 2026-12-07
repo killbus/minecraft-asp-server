@@ -87,6 +87,15 @@ data. A matching inventory does not prove plugin enablement or gameplay
 compatibility. Startup invokes runtime validation automatically; the standalone
 command remains read-only.
 
+Datapack scope follows the save. `datapack_directories` both declares where
+locked `.zip` artifacts may live and is scanned for undeclared entries. An
+operator-authored unpacked datapack inside a save
+(`<save>/datapacks/<name>/pack.mcmeta`) is world content, not a managed
+artifact: a bundle for that save must declare `datapack_directories: []` and no
+datapack artifact, or verification reports the directory as `UNMANAGED` and
+startup refuses. A locked datapack stays scoped to its declared directory and is
+only installed into the save that directory names.
+
 ### 4. Forbidden Patterns
 
 - Writing to the URL's basename instead of the lock `path`; upstream names

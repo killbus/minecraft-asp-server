@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Acceptance gate: exactly one native save per instance and no --world in any entrypoint"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Acceptance gate: apply/check exit codes, reserved entry inputs and profile/template hash consistency"}
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "Acceptance gate: verifier reports no missing, modified or unmanaged artifacts"}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Acceptance gate: new revisions, chunk verification, dry-run restore and untouched historical copies"}
+{"file": ".trellis/spec/backend/plugin-integration.md", "reason": "Acceptance gate: GP enabled in main only, claim commands allowed, admin/economy denied, trials GP-free"}
+{"file": "docs/GRIEFPREVENTION-VALIDATION.md", "reason": "Expected GP behavior and the documented post-boot config rewrites that must not be treated as failures"}
