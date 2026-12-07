@@ -177,8 +177,8 @@ class PlainWebsiteCheckTests(unittest.TestCase):
         self.assertEqual(("127.0.0.1", 25566), check.endpoint("127.0.0.1:25566"))
         self.assertEqual(("example.test", 443), check.endpoint("example.test:443"))
         for value in ["25566", "127.0.0.1:", ":25566", "127.0.0.1:0", "127.0.0.1:70000", "a:b"]:
-            with self.subTest(value=value):
-                with self.assertRaises(argparse.ArgumentTypeError):
+            with self.subTest(value=value), \
+                    self.assertRaises(argparse.ArgumentTypeError):
                     check.endpoint(value)
 
     def test_marker_decides_before_anything_else(self):
@@ -222,14 +222,12 @@ class PlainWebsiteCheckTests(unittest.TestCase):
 
     def test_cli_usage_exit_codes(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPT), "--help"], capture_output=True, text=True,
-        )
+            [sys.executable, "-B", str(SCRIPT), "--help"], capture_output=True, text=True, check=False)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("--listen", result.stdout)
         result = subprocess.run(
             [sys.executable, "-B", str(SCRIPT), "--host", "example.test"],
-            capture_output=True, text=True,
-        )
+            capture_output=True, text=True, check=False)
         self.assertEqual(2, result.returncode)
         self.assertIn("usage", result.stderr.lower())
 
@@ -264,8 +262,8 @@ class PlainWebsiteCheckTests(unittest.TestCase):
         # parent process of its own; the check reports that instead of hiding
         # it, so a log file is the only thing allowed to survive here.
         lines = output.splitlines()
-        work_dir = [line for line in lines if line.startswith("work dir: ")][0].split(": ", 1)[1]
-        backend = [line for line in lines if line.startswith("website: ")][0].rsplit(":", 1)[1]
+        work_dir = next(line for line in lines if line.startswith("work dir: ")).split(": ", 1)[1]
+        backend = next(line for line in lines if line.startswith("website: ")).rsplit(":", 1)[1]
         self.assertTrue(
             self.eventually(lambda: not self.connectable(listen) and not self.connectable(int(backend))),
             output,

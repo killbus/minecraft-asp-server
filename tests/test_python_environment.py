@@ -56,7 +56,7 @@ class EnvironmentSelectionTests(unittest.TestCase):
         else:
             command = f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c ""{path}""'
         return subprocess.run(command, env=self.env, cwd=self.root.parent, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=35)
+                              text=True, encoding="utf-8", errors="replace", timeout=35, check=False)
 
     def shells(self):
         return ("sh", "cmd") if os.name == "nt" else ("sh",)
@@ -188,7 +188,7 @@ root = Path(__file__).resolve().parents[1]
         selected_env = dict(os.environ, ASP_PYTHON=str(executable))
         result = subprocess.run([SHELL, str(scenes / "frpc-shared-tcp.sh"), "up", "--config", str(config),
                                  "--serve-packs", "--dry-run"], env=selected_env, capture_output=True,
-                                text=True, timeout=30)
+                                text=True, timeout=30, check=False)
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         commands = [line.split("-t ", 1)[1].split(" ", 1)[1] for line in result.stdout.splitlines()
                     if line.startswith("tmux respawn-window") and "ASP_PYTHON=" in line]

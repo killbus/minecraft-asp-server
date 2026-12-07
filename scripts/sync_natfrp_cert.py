@@ -255,7 +255,7 @@ def wait_for_new_certificate(api_base, token, previous, timeout, interval, call_
     deadline = time.monotonic() + timeout
     while True:
         document = call(api_base, "/domain/get", token, timeout=call_timeout)
-        created, expires = certificate_state(document)
+        created, _expires = certificate_state(document)
         if created and created != previous:
             return document
         if time.monotonic() >= deadline:

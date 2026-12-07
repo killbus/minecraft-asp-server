@@ -56,8 +56,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         """A parseable combined PEM, so expiry observation can be tested."""
         check = subprocess.run(
             [SH, "-c", "command -v openssl >/dev/null 2>&1"],
-            cwd=self.directory, capture_output=True, text=True,
-        )
+            cwd=self.directory, capture_output=True, text=True, check=False)
         if check.returncode != 0:
             self.skipTest("openssl is not available")
         stem = Path(name).stem
@@ -74,8 +73,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         environment["MSYS2_ARG_CONV_EXCL"] = "*"
         result = subprocess.run(
             [SH, "-c", command], cwd=self.directory,
-            capture_output=True, text=True, env=environment,
-        )
+            capture_output=True, text=True, env=environment, check=False)
         if result.returncode != 0:
             self.skipTest("openssl could not create a test certificate")
         path = self.directory / (stem + ".pem")
@@ -91,8 +89,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         environment.update(env or {})
         return subprocess.run(
             [SH, self.scene.as_posix(), "up", "--config", self.configs.as_posix(), *arguments],
-            cwd=self.runtime, capture_output=True, text=True, env=environment,
-        )
+            cwd=self.runtime, capture_output=True, text=True, env=environment, check=False)
 
     def manifest(self, text, name="the.scene"):
         path = self.configs / name
@@ -103,8 +100,7 @@ class SharedTcpSceneTests(unittest.TestCase):
     def run_manifest(self, scene, *arguments):
         return subprocess.run(
             [SH, self.scene.as_posix(), "up", "--scene", scene.as_posix(), *arguments],
-            cwd=self.runtime, capture_output=True, text=True,
-        )
+            cwd=self.runtime, capture_output=True, text=True, check=False)
 
     def executable(self, directory, name, text):
         path = directory / name
@@ -137,8 +133,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         """The absolute path form the scene's `pwd -P` writes into the config."""
         result = subprocess.run(
             [SH, "-c", 'cd "$1" && pwd -P', "sh", path.parent.as_posix()],
-            cwd=self.runtime, capture_output=True, text=True,
-        )
+            cwd=self.runtime, capture_output=True, text=True, check=False)
         self.assertEqual(0, result.returncode, result.stderr)
         return result.stdout.strip() + "/" + path.name
 
@@ -161,8 +156,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         result = subprocess.run(
             [SH, self.scene.as_posix(), "up", "--scene", scene.as_posix(),
              "--config", self.configs.as_posix(), "--dry-run"],
-            cwd=self.runtime, capture_output=True, text=True,
-        )
+            cwd=self.runtime, capture_output=True, text=True, check=False)
 
         self.assertEqual(2, result.returncode, result.stdout)
         self.assertIn("mutually exclusive", result.stderr)
@@ -229,8 +223,7 @@ class SharedTcpSceneTests(unittest.TestCase):
                 "--haproxy-config", haproxy_config.as_posix(),
                 "--listen", f"127.0.0.1:{port}",
             ],
-            cwd=self.runtime, capture_output=True, text=True, env=environment,
-        )
+            cwd=self.runtime, capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(2, result.returncode, result.stdout + result.stderr)
         self.assertIn("section [udp] needs a config", result.stderr)
@@ -598,7 +591,7 @@ class SharedTcpSceneTests(unittest.TestCase):
         self.assertIn("--packs needs HOST:PORT", errors)
 
     def test_packs_backend_warning_does_not_block_startup(self):
-        certificate = self.real_pem("packs.pem", days=30, common_name="packs.example")
+        self.real_pem("packs.pem", days=30, common_name="packs.example")
         cases = [
             ("absent", "", True),
             ("present", "LISTEN 0 4096 127.0.0.1:8000 0.0.0.0:*", False),
@@ -649,8 +642,7 @@ class SharedTcpSceneTests(unittest.TestCase):
                         "--config", self.configs.as_posix(),
                         "--packs", "127.0.0.1:8000", "--no-attach",
                     ],
-                    cwd=base, capture_output=True, text=True, env=environment,
-                )
+                    cwd=base, capture_output=True, text=True, env=environment, check=False)
 
                 self.assertEqual(0, up.returncode, up.stdout + up.stderr)
                 message = "nothing listens on the packs backend"
@@ -713,8 +705,7 @@ class SharedTcpSceneTests(unittest.TestCase):
 
         result = subprocess.run(
             [SH, script.as_posix(), "status"], cwd=self.directory,
-            capture_output=True, text=True, env=environment,
-        )
+            capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         self.assertIn(certificate.as_posix(), result.stdout)
@@ -763,8 +754,7 @@ class SharedTcpSceneTests(unittest.TestCase):
                 SH, script.as_posix(), "up", "--config", self.configs.as_posix(),
                 "--tls-cert", certificate.as_posix(), "--no-attach",
             ],
-            cwd=self.directory, capture_output=True, text=True, env=environment,
-        )
+            cwd=self.directory, capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(0, up.returncode, up.stdout + up.stderr)
         inventory = self.directory / "certs"
@@ -776,8 +766,7 @@ class SharedTcpSceneTests(unittest.TestCase):
 
         down = subprocess.run(
             [SH, script.as_posix(), "down"], cwd=self.directory,
-            capture_output=True, text=True, env=environment,
-        )
+            capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(0, down.returncode, down.stdout + down.stderr)
         self.assertFalse(inventory.exists())
@@ -834,8 +823,7 @@ class SharedTcpSceneTests(unittest.TestCase):
                 SH, script.as_posix(), "up", "--config", self.configs.as_posix(),
                 "--serve-packs", "--no-attach",
             ],
-            cwd=self.directory, capture_output=True, text=True, env=environment,
-        )
+            cwd=self.directory, capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(0, up.returncode, up.stdout + up.stderr)
         self.assertEqual(
@@ -845,8 +833,7 @@ class SharedTcpSceneTests(unittest.TestCase):
 
         status = subprocess.run(
             [SH, script.as_posix(), "status"], cwd=self.directory,
-            capture_output=True, text=True, env=environment,
-        )
+            capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(0, status.returncode, status.stdout + status.stderr)
         self.assertIn("packs: owned 127.0.0.1:8000 under /packs/", status.stdout)
@@ -854,8 +841,7 @@ class SharedTcpSceneTests(unittest.TestCase):
 
         down = subprocess.run(
             [SH, script.as_posix(), "down"], cwd=self.directory,
-            capture_output=True, text=True, env=environment,
-        )
+            capture_output=True, text=True, env=environment, check=False)
 
         self.assertEqual(0, down.returncode, down.stdout + down.stderr)
         self.assertFalse(state.exists())
@@ -872,7 +858,7 @@ class SharedTcpSceneTests(unittest.TestCase):
             path.write_text("retained marker", encoding="utf-8")
         environment = {**os.environ, **{name: path.as_posix() for name, path in files.items()}}
         result = subprocess.run([SH, (scenes / "frpc-shared-tcp.sh").as_posix(), "down"],
-                                cwd=self.directory, env=environment, text=True, capture_output=True)
+                                cwd=self.directory, env=environment, text=True, capture_output=True, check=False)
         self.assertEqual(1, result.returncode, result.stdout + result.stderr)
         for path in files.values():
             self.assertEqual("retained marker", path.read_text(encoding="utf-8"))

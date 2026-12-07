@@ -135,8 +135,7 @@ class LoopbackUdpTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, "-B", str(SCRIPT), "listen", "--count", "0"],
             capture_output=True,
-            text=True,
-        )
+            text=True, check=False)
         self.assertEqual(2, result.returncode)
         self.assertIn("at least 1", result.stderr)
 

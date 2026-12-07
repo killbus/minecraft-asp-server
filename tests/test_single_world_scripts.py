@@ -39,7 +39,7 @@ class SingleWorldScriptsTests(unittest.TestCase):
             invocation = " ".join(f'"{argument}"' for argument in (str(script), *arguments))
             command = f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c "{invocation}"'
         return subprocess.run(command, cwd=self.root.parent, env=self.environment,
-                              input="\n", capture_output=True, text=True, timeout=30)
+                              input="\n", capture_output=True, text=True, timeout=30, check=False)
 
     def test_bash_forwards_selection_literal_path_and_exit_to_shared_gateway(self):
         (self.scripts / "backup_instance.py").write_text(RECORDER)

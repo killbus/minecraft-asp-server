@@ -20,7 +20,7 @@ def reject_reserved_inputs(values, label):
     """Reject presence, including empty/unused input, without revealing values."""
     conflicts = RESERVED_ENTRY_NAMES.intersection(values)
     if conflicts:
-        name = sorted(conflicts)[0]
+        name = min(conflicts)
         raise ValueError(
             f"{label} contains reserved entry input {name}; remove it and configure "
             "settings/instances.json entry instead"

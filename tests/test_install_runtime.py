@@ -9,6 +9,7 @@ import os
 import threading
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 from scripts import install_runtime
@@ -19,9 +20,9 @@ PAYLOAD = b"runtime-bytes"
 
 
 class FixtureHandler(http.server.BaseHTTPRequestHandler):
-    files = {}
-    requests = []
-    user_agents = []
+    files: ClassVar[dict] = {}
+    requests: ClassVar[list] = []
+    user_agents: ClassVar[list] = []
 
     def do_GET(self):
         type(self).requests.append(self.path)
@@ -229,8 +230,8 @@ class InstallRuntimeTests(unittest.TestCase):
 
     def test_missing_required_flags_exits_two(self):
         errors = io.StringIO()
-        with contextlib.redirect_stderr(errors):
-            with self.assertRaises(SystemExit) as exited:
+        with contextlib.redirect_stderr(errors), \
+                self.assertRaises(SystemExit) as exited:
                 install_runtime.main([])
         self.assertEqual(2, exited.exception.code)
         self.assertIn("ERROR:", errors.getvalue())

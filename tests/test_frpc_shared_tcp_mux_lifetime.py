@@ -43,7 +43,7 @@ def listening_socket_tool():
         if shutil.which(tool[0]) is None:
             continue
         try:
-            if subprocess.run(tool, capture_output=True).returncode == 0:
+            if subprocess.run(tool, capture_output=True, check=False).returncode == 0:
                 return True
         except OSError:
             continue
@@ -137,8 +137,7 @@ class MuxLifetimeTests(unittest.TestCase):
         environ.update(environment)
         return subprocess.run(
             [SH, self.scene_script.as_posix(), verb, *arguments],
-            cwd=ROOT, capture_output=True, text=True, env=environ,
-        )
+            cwd=ROOT, capture_output=True, text=True, env=environ, check=False)
 
     def recorded(self):
         if not self.signals.is_file():

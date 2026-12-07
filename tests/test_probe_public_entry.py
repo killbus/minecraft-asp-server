@@ -203,8 +203,7 @@ class ProbePublicEntryTests(unittest.TestCase):
     def test_exit_two_on_bad_usage(self):
         result = subprocess.run(
             [sys.executable, "-B", str(SCRIPT), "--port", "1"],
-            capture_output=True, text=True,
-        )
+            capture_output=True, text=True, check=False)
         self.assertEqual(2, result.returncode)
         self.assertIn("usage", result.stderr.lower())
 

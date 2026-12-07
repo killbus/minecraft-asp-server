@@ -63,7 +63,7 @@ def require(tool):
     try:
         result = subprocess.run(
             ["sh", "-c", f"command -v {tool}"], capture_output=True, text=True
-        )
+        , check=False)
     except FileNotFoundError:
         print("FAIL: no POSIX sh on PATH")
         sys.exit(1)
@@ -156,12 +156,11 @@ def make_certificate(directory, openssl):
     ]
     result = subprocess.run(
         base + ["-addext", f"subjectAltName=DNS:{CERT_NAME}"],
-        capture_output=True, text=True,
-    )
+        capture_output=True, text=True, check=False)
     if result.returncode != 0:
         # OpenSSL before 1.1.1 has no -addext; the smoke test passes a CAfile
         # and a matching SNI, so a SAN-less certificate is still enough.
-        result = subprocess.run(base, capture_output=True, text=True)
+        result = subprocess.run(base, capture_output=True, text=True, check=False)
     if result.returncode != 0:
         print("FAIL: openssl could not create the test certificate")
         print(result.stderr.strip())
@@ -188,8 +187,7 @@ def run_scene(directory, certificate, ports, sh, *extra):
             "--tls-listen", f"127.0.0.1:{ports['tls']}",
             "--dry-run", *extra,
         ],
-        cwd=ROOT, capture_output=True, text=True,
-    )
+        cwd=ROOT, capture_output=True, text=True, check=False)
 
 
 def generate_haproxy_config(directory, certificate, ports, sh, name, *extra):
@@ -215,7 +213,7 @@ def generate_haproxy_config(directory, certificate, ports, sh, name, *extra):
 
 
 def check_haproxy_config(haproxy, config):
-    result = subprocess.run([haproxy, "-c", "-f", str(config)], capture_output=True, text=True)
+    result = subprocess.run([haproxy, "-c", "-f", str(config)], capture_output=True, text=True, check=False)
     if result.returncode != 0:
         print("FAIL: haproxy rejected the generated configuration")
         print((result.stdout + result.stderr).strip())
@@ -249,8 +247,7 @@ def connect(port, proxy):
 def http_over_tls(port, certificate, proxy):
     context = ssl.create_default_context(cafile=str(certificate))
     context.check_hostname = True
-    with connect(port, proxy) as raw:
-        with context.wrap_socket(raw, server_hostname=CERT_NAME) as tls:
+    with connect(port, proxy) as raw,             context.wrap_socket(raw, server_hostname=CERT_NAME) as tls:
             tls.sendall(
                 f"GET / HTTP/1.1\r\nHost: {CERT_NAME}\r\nConnection: close\r\n\r\n".encode()
             )
@@ -305,8 +302,7 @@ def check_certificate(port, certificate, proxy):
     header whatever the shared port was started with.
     """
     context = ssl.create_default_context(cafile=str(certificate))
-    with socket.create_connection(("127.0.0.1", port), 5) as raw:
-        with context.wrap_socket(raw, server_hostname=CERT_NAME) as tls:
+    with socket.create_connection(("127.0.0.1", port), 5) as raw,             context.wrap_socket(raw, server_hostname=CERT_NAME) as tls:
             presented = tls.getpeercert()
     return certificate_covers_name(presented)
 

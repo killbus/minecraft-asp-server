@@ -141,8 +141,8 @@ class PackAssetTests(unittest.TestCase):
             packs.validate_store(self.root, self.root / "elsewhere")
 
     def test_source_change_during_stream_is_detected(self):
-        with self.assertRaises(VerificationError):
-            with packs.open_regular(self.source) as (stream, _):
+        with self.assertRaises(VerificationError), \
+                packs.open_regular(self.source) as (stream, _):
                 stream.read(1)
                 self.source.write_bytes(b"changed")
 
@@ -167,14 +167,13 @@ class PackAssetTests(unittest.TestCase):
 
     def test_publisher_refuses_deployment_lease_contention(self):
         selected = load_deployment(self.root)
-        with Lease(deployment_lease_path(selected.control_dir)):
-            with self.assertRaises(LeaseBusy):
+        with Lease(deployment_lease_path(selected.control_dir)), self.assertRaises(LeaseBusy):
                 publish_pack.publish(self.root, self.source)
         self.assertEqual([], list(self.store.iterdir()))
 
     def test_publisher_failure_exposes_no_partial_zip(self):
-        with patch.object(publish_pack, "_publish_no_replace", side_effect=OSError("simulated failure")):
-            with self.assertRaises(OSError):
+        with patch.object(publish_pack, "_publish_no_replace", side_effect=OSError("simulated failure")), \
+                self.assertRaises(OSError):
                 publish_pack.publish(self.root, self.source)
         self.assertEqual([], list(self.store.iterdir()))
         self.assertEqual([], list(self.store.parent.glob(".pack-publication-*")))
@@ -184,8 +183,8 @@ class PackAssetTests(unittest.TestCase):
         def competing_publication(source, target):
             target.write_bytes(b"another publisher")
             return original(source, target)
-        with patch.object(publish_pack, "_publish_no_replace", competing_publication):
-            with self.assertRaises(VerificationError):
+        with patch.object(publish_pack, "_publish_no_replace", competing_publication), \
+                self.assertRaises(VerificationError):
                 publish_pack.publish(self.root, self.source, "race.zip")
         self.assertEqual(b"another publisher", (self.store / "race.zip").read_bytes())
         self.assertEqual([], list(self.store.parent.glob(".pack-publication-*")))

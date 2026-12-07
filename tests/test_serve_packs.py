@@ -74,8 +74,7 @@ class PrefixedServerTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts" / "serve_packs.py"),
              "--prefix", "packs/", "--port", "0"],
-            capture_output=True, text=True,
-        )
+            capture_output=True, text=True, check=False)
 
         self.assertEqual(2, result.returncode)
         self.assertIn("must equal /packs/", result.stderr)
@@ -135,8 +134,7 @@ class WrapperArgumentTests(unittest.TestCase):
             [SH, (self.directory / "scripts" / "serve-packs.sh").as_posix(),
              "--port", "9123", "--prefix", "/custom-packs/"],
             cwd=self.directory, capture_output=True, text=True,
-            env=self.environment,
-        )
+            env=self.environment, check=False)
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(
@@ -151,8 +149,7 @@ class WrapperArgumentTests(unittest.TestCase):
         result = subprocess.run(
             [SH, (self.directory / "scripts" / "serve-packs.sh").as_posix()],
             cwd=self.directory, capture_output=True, text=True,
-            env=self.environment,
-        )
+            env=self.environment, check=False)
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual("", result.stdout.strip())

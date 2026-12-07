@@ -25,13 +25,16 @@ def read_pointer(path):
 
 
 def check(root, mode):
-    if sys.version_info < (3, 11):
+    # Not an outdated sys.version_info tuple comparison (ruff UP036 assumes the
+    # checkout's own interpreter); this guard rejects the selected runtime.
+    major, minor, *_ = sys.version_info
+    if (major, minor) < (3, 11):
         raise ValueError("Python 3.11 or newer is required")
     selected = validate_path(os.environ.get("ASP_PYTHON", ""))
     # Shell line readers bootstrap the executable; validate original bytes here.
-    if os.environ.get("ASP_PYTHON_SOURCE") == "pointer":
-        if read_pointer(root / "settings/python.path") != selected:
-            raise ValueError("Python pointer changed during selection")
+    if os.environ.get("ASP_PYTHON_SOURCE") == "pointer" and \
+            read_pointer(root / "settings/python.path") != selected:
+        raise ValueError("Python pointer changed during selection")
 
 
 def main(argv=None):

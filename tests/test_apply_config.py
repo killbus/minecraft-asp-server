@@ -620,13 +620,20 @@ class SelectedConfigTests(unittest.TestCase):
             path = self.root / relative
             old = path.read_bytes() if path.exists() else None
 
-            @contextmanager
-            def changed_while_waiting(*args, **kwargs):
-                path.write_bytes((old or b"value: true") + b"\n")
-                with offline_writer(*args, **kwargs) as fresh:
-                    yield fresh
+            # The factory binds the loop variables; the patched callable itself
+            # must keep the original (*args, **kwargs) passthrough signature.
+            def make_changed_while_waiting(_path=path, _old=old):
+                def changed_while_waiting(*args, **kwargs):
+                    @contextmanager
+                    def effect():
+                        _path.write_bytes((_old or b"value: true") + b"\n")
+                        with offline_writer(*args, **kwargs) as fresh:
+                            yield fresh
+                    return effect()
+                return changed_while_waiting
 
-            with self.subTest(relative=relative), patch("instance_guard.offline_writer", changed_while_waiting):
+            with self.subTest(relative=relative), patch("instance_guard.offline_writer",
+                                                        make_changed_while_waiting()):
                 code, _, errors = self.run_tool()
                 self.assertEqual(2, code, errors)
                 self.assertIn("changed", errors)

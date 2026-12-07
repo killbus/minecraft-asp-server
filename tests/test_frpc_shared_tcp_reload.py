@@ -87,8 +87,7 @@ class ReloadTests(unittest.TestCase):
         environ.update(environment)
         return subprocess.run(
             [SH, self.scene_script.as_posix(), "reload", *arguments],
-            cwd=ROOT, capture_output=True, text=True, env=environ,
-        )
+            cwd=ROOT, capture_output=True, text=True, env=environ, check=False)
 
     def recorded(self):
         if not self.signals.is_file():
@@ -129,8 +128,7 @@ class ReloadTests(unittest.TestCase):
 
     def test_reload_is_in_the_usage(self):
         result = subprocess.run(
-            [SH, self.scene_script.as_posix(), "help"], cwd=ROOT, capture_output=True, text=True,
-        )
+            [SH, self.scene_script.as_posix(), "help"], cwd=ROOT, capture_output=True, text=True, check=False)
 
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertIn("frpc-shared-tcp.sh reload", result.stdout)
@@ -143,8 +141,7 @@ class ReloadTests(unittest.TestCase):
 
         result = subprocess.run(
             [SH, self.scene_script.as_posix(), "up", "--config", configs.as_posix(), "--dry-run"],
-            cwd=ROOT, capture_output=True, text=True,
-        )
+            cwd=ROOT, capture_output=True, text=True, check=False)
 
         self.assertEqual(0, result.returncode, result.stdout + result.stderr)
         command = [line for line in result.stdout.splitlines() if "haproxy" in line and "respawn-window" in line]

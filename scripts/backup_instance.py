@@ -42,9 +42,9 @@ def perform_offline_backup(context, root_lease, deployment_lease):
 
 def dispatch_backup(context):
     reject_backup_environment()
-    with Lease(deployment_lease_path(context.control_dir)) as deployment_lease:
-        with Lease(root_lease_path(context.data_dir)) as root_lease:
-            result = perform_offline_backup(context, root_lease, deployment_lease)
+    with Lease(deployment_lease_path(context.control_dir)) as deployment_lease, \
+            Lease(root_lease_path(context.data_dir)) as root_lease:
+        result = perform_offline_backup(context, root_lease, deployment_lease)
     return {"code": 0 if result.success else 1, "message": [str(path) for path in result.paths],
             "failures": [failure.message for failure in result.failures], "revision": result.revision}
 

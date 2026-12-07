@@ -82,8 +82,7 @@ class FrpcSceneSpawnTests(unittest.TestCase):
         environment.update(env or {})
         return subprocess.run(
             [SH, (self.scenes / scene.name).as_posix(), "up", *arguments],
-            cwd=ROOT, capture_output=True, text=True, env=environment,
-        )
+            cwd=ROOT, capture_output=True, text=True, env=environment, check=False)
 
     def commands(self):
         text = self.log.read_text(encoding="utf-8")

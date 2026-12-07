@@ -455,10 +455,10 @@ def build_selected_plan(context, sources, values, environment):
     manifest, payloads = sources.manifest, sources.payloads
     missing = set(manifest) - set(payloads)
     if missing:
-        raise VerificationError(f"{sorted(missing)[0]} is in the manifest but missing from {context.config_dir}")
+        raise VerificationError(f"{min(missing)} is in the manifest but missing from {context.config_dir}")
     extra = set(payloads) - set(manifest)
     if extra:
-        raise VerificationError(f"{sorted(extra)[0]} is in {context.config_dir} but not in the manifest")
+        raise VerificationError(f"{min(extra)} is in {context.config_dir} but not in the manifest")
     values, settings = _ordinary_inputs(context.settings_document, values, environment)
     results = plan(context.config_dir, context.data_dir, manifest, values, settings,
                    payloads=payloads, environment=environment, generated=project_entry(context.entry))
@@ -502,9 +502,9 @@ def _build_artifact_plan(args, values, environment):
                 raise VerificationError("artifact templates must not reference catalog entry inputs")
             payloads[relative] = payload
     if set(manifest) - set(payloads):
-        raise VerificationError(f"{sorted(set(manifest) - set(payloads))[0]} is in the manifest but missing from {args.config_dir}")
+        raise VerificationError(f"{min(set(manifest) - set(payloads))} is in the manifest but missing from {args.config_dir}")
     if set(payloads) - set(manifest):
-        raise VerificationError(f"{sorted(set(payloads) - set(manifest))[0]} is in {args.config_dir} but not in the manifest")
+        raise VerificationError(f"{min(set(payloads) - set(manifest))} is in {args.config_dir} but not in the manifest")
     document = read_host_settings(args.settings)
     values, settings = _ordinary_inputs(document, values, environment)
     return plan(args.config_dir, args.server_dir, manifest, values, settings,

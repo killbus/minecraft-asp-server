@@ -17,8 +17,8 @@ class StrictScratchTests(unittest.TestCase):
 
     def test_other_cleanup_error_is_not_retried_or_hidden(self):
         with patch.object(scratch.shutil, "rmtree", side_effect=PermissionError("denied")) as remove, \
-                patch.object(scratch.time, "sleep") as sleep:
-            with self.assertRaises(PermissionError):
+                patch.object(scratch.time, "sleep") as sleep, \
+                self.assertRaises(PermissionError):
                 scratch.remove_strict(scratch.SCRATCH / "fixture")
         remove.assert_called_once()
         sleep.assert_not_called()
@@ -27,8 +27,8 @@ class StrictScratchTests(unittest.TestCase):
     def test_persistent_not_empty_fails_after_bounded_retries(self):
         import ctypes
         with patch.object(scratch.shutil, "rmtree", side_effect=ctypes.WinError(145)) as remove, \
-                patch.object(scratch.time, "sleep") as sleep:
-            with self.assertRaises(OSError) as failure:
+                patch.object(scratch.time, "sleep") as sleep, \
+                self.assertRaises(OSError) as failure:
                 scratch.remove_strict(scratch.SCRATCH / "fixture")
         self.assertEqual(145, failure.exception.winerror)
         self.assertEqual(6, remove.call_count)

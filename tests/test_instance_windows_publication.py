@@ -80,8 +80,8 @@ class WindowsPublicationTests(unittest.TestCase):
             return 0
 
         with patch.object(self.windows, "MoveFileExW", side_effect=invalid_parameter) as move, \
-                patch.object(self.windows.time, "sleep") as sleep:
-            with self.assertRaises(OSError) as failure:
+                patch.object(self.windows.time, "sleep") as sleep, \
+                self.assertRaises(OSError) as failure:
                 atomic_json(self.target, {"generation": "replacement"})
         self.assertEqual(87, failure.exception.winerror)
         move.assert_called_once()

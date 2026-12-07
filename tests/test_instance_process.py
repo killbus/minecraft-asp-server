@@ -67,8 +67,7 @@ class InstanceProcessTests(unittest.TestCase):
             contender = subprocess.run(
                 [PYTHON, "-B", "-c", command,
                  str(HELPER.parents[2] / "scripts"), str(self.instance_path)],
-                capture_output=True, timeout=8,
-            )
+                capture_output=True, timeout=8, check=False)
             self.assertNotEqual(0, contender.returncode)
             self.assertIn(b"LeaseBusy", contender.stderr)
         with process.Lease(self.instance_path):
@@ -76,8 +75,7 @@ class InstanceProcessTests(unittest.TestCase):
 
     def test_canonical_aliases_share_lease(self):
         alias = self.root / "data" / ".." / "data" / ".instance-control" / "lease.lock"
-        with process.Lease(self.instance_path):
-            with self.assertRaises(process.LeaseBusy):
+        with process.Lease(self.instance_path), self.assertRaises(process.LeaseBusy):
                 process.Lease(alias).acquire()
 
     @unittest.skipUnless(os.name == "nt", "Windows adapter imports msvcrt")

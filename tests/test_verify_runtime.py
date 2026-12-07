@@ -358,22 +358,19 @@ class RuntimeVerificationTests(unittest.TestCase):
     def test_relative_overrides_use_caller_working_directory(self):
         result = subprocess.run(
             [sys.executable, "-B", str(SCRIPT), "--lock", "runtime.lock.json", "--server-dir", "server"],
-            cwd=self.directory, capture_output=True, text=True,
-        )
+            cwd=self.directory, capture_output=True, text=True, check=False)
         self.assertEqual(0, result.returncode, result.stderr)
         self.assertEqual(3, result.stdout.count("OK"))
 
     def test_missing_required_flags_exits_two(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPT)], cwd=self.directory, capture_output=True, text=True,
-        )
+            [sys.executable, "-B", str(SCRIPT)], cwd=self.directory, capture_output=True, text=True, check=False)
         self.assertEqual(2, result.returncode, result.stderr)
         self.assertIn("ERROR:", result.stderr)
 
     def test_cli_invalid_arguments_exit_two(self):
         result = subprocess.run(
-            [sys.executable, "-B", str(SCRIPT), "--retired-argument"], capture_output=True, text=True,
-        )
+            [sys.executable, "-B", str(SCRIPT), "--retired-argument"], capture_output=True, text=True, check=False)
         self.assertEqual(2, result.returncode)
         self.assertIn("ERROR:", result.stderr)
         self.assertNotIn("Traceback", result.stderr)

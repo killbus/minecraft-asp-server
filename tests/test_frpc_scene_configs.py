@@ -38,8 +38,7 @@ class FrpcConfigDiscoveryTests(unittest.TestCase):
     def dry_run(self, scene, *arguments):
         return subprocess.run(
             [SH, (self.scenes / scene.name).as_posix(), "up", "--dry-run", *arguments],
-            cwd=ROOT, capture_output=True, text=True,
-        )
+            cwd=ROOT, capture_output=True, text=True, check=False)
 
     def windows(self, output):
         return sorted(re.findall(r"-n (frpc-\S+)", output))

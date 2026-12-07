@@ -177,6 +177,7 @@ def main(argv):
     try:
         checked = subprocess.run(
             [haproxy, "-c", "-f", str(config)], capture_output=True, text=True,
+            check=False,
         )
         if checked.returncode != 0:
             print("FAIL: haproxy rejected the generated configuration")

@@ -36,19 +36,19 @@ def lease_holder(root, lifetime):
     from instance_process import Lease, deployment_lease_path, root_lease_path
 
     root = Path(root)
-    with Lease(deployment_lease_path(root / "control")) as deployment:
-        with Lease(root_lease_path(root / "data")) as instance:
-            deployment.set_inheritable()
-            instance.set_inheritable()
-            (root / "ready").write_text("ready")
-            command = [sys._base_executable, "-B", str(Path(__file__).resolve()),
-                       "child", str(root), lifetime]
-            if os.name == "nt":
-                from subprocess import run
-                code = run(command, cwd=root).returncode
-            else:
-                os.chdir(root)
-                os.execv(command[0], command)
+    with Lease(deployment_lease_path(root / "control")) as deployment, \
+            Lease(root_lease_path(root / "data")) as instance:
+        deployment.set_inheritable()
+        instance.set_inheritable()
+        (root / "ready").write_text("ready")
+        command = [sys._base_executable, "-B", str(Path(__file__).resolve()),
+                   "child", str(root), lifetime]
+        if os.name == "nt":
+            from subprocess import run
+            code = run(command, cwd=root, check=False).returncode
+        else:
+            os.chdir(root)
+            os.execv(command[0], command)
     raise SystemExit(code)
 
 

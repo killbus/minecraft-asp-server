@@ -86,13 +86,13 @@ def publish(repository, source, name=None):
         temporary = root.parent / (".pack-publication-" + uuid.uuid4().hex + ".tmp")
         temporary_identity = None
         try:
-            with open_regular(source) as (incoming, source_identity):
-                with temporary.open("xb") as output:
-                    protect(temporary)
-                    temporary_identity = _signature(temporary.lstat())[:2]
-                    sha1, sha256, size = stream_hash(incoming, output)
-                    output.flush()
-                    os.fsync(output.fileno())
+            with open_regular(source) as (incoming, source_identity), \
+                    temporary.open("xb") as output:
+                protect(temporary)
+                temporary_identity = _signature(temporary.lstat())[:2]
+                sha1, sha256, size = stream_hash(incoming, output)
+                output.flush()
+                os.fsync(output.fileno())
             temporary_identity = _signature(temporary.lstat())
             selected = asset_name(name if name is not None else sha256 + ".zip")
             _check_case(root, selected)

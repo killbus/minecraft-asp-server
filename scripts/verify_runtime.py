@@ -42,7 +42,9 @@ def require_url(value, label):
     try:
         parsed = urlsplit(value)
         valid = parsed.scheme in ("http", "https") and parsed.hostname
-        parsed.port  # Validate malformed ports as well as malformed host syntax.
+        # Attribute access alone (B018) is suppressed intentionally: reading
+        # parsed.port is what validates malformed ports as well as host syntax.
+        parsed.port  # noqa: B018
     except ValueError as error:
         raise VerificationError(f"{label} is not a valid HTTP(S) URL: {error}") from error
     if not valid or any(character.isspace() for character in value):

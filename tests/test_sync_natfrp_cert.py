@@ -221,8 +221,8 @@ class SyncNatfrpCertTests(unittest.TestCase):
 
     def run_sync(self, *arguments, token="secret"):
         output, errors = io.StringIO(), io.StringIO()
-        with patch.dict(os.environ, {"NATFRP_TOKEN": token} if token else {"NATFRP_TOKEN": ""}):
-            with redirect_stdout(output), redirect_stderr(errors):
+        with patch.dict(os.environ, {"NATFRP_TOKEN": token} if token else {"NATFRP_TOKEN": ""}), \
+                redirect_stdout(output), redirect_stderr(errors):
                 try:
                     code = sync.main(list(arguments))
                 except SystemExit as exit_request:  # argparse reports usage this way
