@@ -842,3 +842,27 @@ Closed the GriefPrevention follow-up review. Original task remains completed at 
 ### Next Steps
 
 - Bedrock entry, chest item transfers and sustained combat remain outside the executed validation scope; exact local evidence and replay limits are documented in docs/GRIEFPREVENTION-VALIDATION.md.
+
+
+## Session 28: Per-world per-instance enforcement, backup fixes, and offline restore
+<!-- trellis-session: v=2 fp=6759cda854ef170c -->
+
+**Date**: 2026-12-07
+**Task**: Per-world per-instance enforcement, backup fixes, and offline restore
+**Branch**: `feat/griefprevention-plugin`
+
+### Summary
+
+Completed external backup/restore review decision (per-world per-instance) and executed full Paseo Agent Profiles loop (Design Reviewer R1 PASS -> Implementer R1/R2 -> Code Reviewer R2 PASS). Retired --world CLI option, enforced single-world-per-instance in code, fixed 4 Duplicacy backup pipeline defects, added safe offline instance restore (serverctl.py restore with dual leases, staging hash/level.dat verification, and Windows/Linux state-only stash-and-swap), replaced stale layout6 restore SOP, synced 4 backend specs, and migrated local instances/main/trials to independent catalog v2 instance instances/trials with live backup/verify/restore drills passing.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ae9e332` | feat(backup): enforce single-world instances and add offline restore |
+| `c3a0227` | chore: satisfy ruff lint baseline across scripts and tests |
+| `25a9f4d` | docs(backup): update restore SOP and sync backend specs |
+
+### Status
+
+[OK] **Completed**
