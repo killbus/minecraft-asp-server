@@ -78,8 +78,8 @@ python -B scripts/apply_config.py --instance main --check
 Selected mode obtains settings/profile/destination paths from catalog2; do not
 combine it with raw path flags. Raw apply/check/dry-run still requires an exact
 catalog declaration and explicit selected `--settings`. Apply takes the canonical
-root lease. An unmarked declared root can be prepared before adoption, installed
-runtime. Undeclared/nested roots refuse. Startup retains automatic checks. Previews create
+root lease. A declared root can be prepared before runtime installation.
+Undeclared/nested roots refuse. Startup retains automatic checks. Previews create
 no files or leases.
 
 For a generic bundle with no reserved entry inputs, use explicit
@@ -90,7 +90,7 @@ never falls back to artifact mode.
 Ordinary precedence is `--set` > settings > environment > allowed manifest
 default, except resource-pack policy below. Unknown settings names and duplicate/
 unknown JSON keys refuse. Settings require schema1/values and optional
-resource_packs. The retired backup member also refuses; its sole owner is
+resource_packs. The retired backup member also refuses; its sole location is
 catalog2.
 
 Before upgrading from duplicate entry settings, stop and back up with the prior
@@ -123,53 +123,48 @@ to exact local bytes; omit asset for remote-only dependencies. See the
 
 ## Deployment backup policy
 
-Catalog v2 requires one complete object:
+Catalog v2 requires one complete `backup` object. The current schema is
+Duplicacy-native:
 
 ```json
 {
   "backup": {
-    "targets": ["backups"],
-    "keep": 5,
+    "targets": ["backups/duplicacy"],
+    "retention": ["0:180", "7:30", "1:7"],
     "require_all": false,
     "cold_start": {"enabled": true, "min_interval_minutes": 60}
   }
 }
 ```
 
-Add this member to the complete instances.json catalog. Targets resolve from repository root;
-first is primary, others mirrors. Every instance uses these bases but gets its
-own `<base>/<instance-id>` namespace. Keep is positive, interval nonnegative,
-and flags are JSON booleans. All fields are explicit. Target overlap, aliases,
-links/junctions and unsafe paths refuse. `serverctl list` shows resolved policy.
+Required keys are `targets`, `retention`, `require_all` and `cold_start`.
+Optional keys are `password` (`env:NAME`), `zstd` (default `true`), `binary`
+(explicit `duplicacy` executable) and `exclude` (extra filter lines). `targets`
+is an ordered nonempty list of local paths and/or remote Duplicacy storage URLs;
+the first target is primary and later targets are bit-identical mirrors.
+Instances share the same storages and isolate snapshots by catalog instance ID.
+Local targets must not overlap instance data, protected paths or each other.
+Legacy integer `keep` is rejected with a migration error; replace it with GFS
+`retention` rules such as `["0:180", "7:30", "1:7"]`.
 
-Policy is fixed for an owner lifetime. Stop, confirm exit, edit, then start a
-new owner. Switch/manual snapshots are always fresh; cold enable/interval only
-controls startup preservation. Stop itself does not create a snapshot. A failed
-primary fails backup; mirrors are required only with require_all=true.
+The Duplicacy binary must be installed as `duplicacy` on `PATH` or named by
+`backup.binary`. Each instance keeps its external preference workspace under
+`<control_dir>/duplicacy/<instance_id>/`; no `.duplicacy` files are written
+inside the instance data directory. Snapshots exclude runtime JARs, libraries,
+versions, logs, crash reports, caches and `.instance-control/`, while retaining
+worlds, datapacks, plugin data, player JSON and server configuration. Backups
+are strictly offline: a running instance holds its leases and `serverctl.py
+backup` exits `3`. Cold-start backup is optional; failures warn and still launch
+Paper. Manual backups always create a fresh revision; mirrors are required only
+with `require_all: true`.
 
 Nonempty KEEP, BACKUP_REQUIRE_ALL, BACKUP_MIN_INTERVAL, ASP_SKIP_BACKUP,
 ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS now refuse mutation,
 even when set to `0`. Remove them from launch shells/service definitions. There
 is no per-instance or environment policy override.
 
-Current layout6 history alone counts toward keep/freshness. Removed targets and
-historical flat/layout2/layout3/layout4/layout5 snapshots are not moved/pruned. Verify old snapshots
-with the standalone `scripts/legacy_backup.py`; core does not call this tool.
-See the instance SOP for migration and restore requirements.
-
-Layout6 saves the full catalog byte-for-byte as `provenance/deployment.json` and
-the selected resolved mapping as `provenance/catalog.json`. Other declarations
-provide context, not backup coverage for their source/data files. Recovery may
-derive a separate working catalog for the selected instance while preserving the
-original full document as evidence.
-
-`provenance/recovery.json` lists ordinary placeholder input names and their kinds:
-literal, explicit environment reference, ambient-required, or ambient-with-default.
-It records variable names and whether all occurrences have defaults, never resolved
-values or secret hashes. Catalog entry inputs and policy-managed PACK_URL are
-excluded. Explicit env references still need their variables because settings
-resolution is eager, even when a later CLI override masks them. A default does not
-prove that an earlier environment/CLI override was absent. Preserve actual secrets
-through the operator's existing private storage; existing literal settings/native
-bytes are captured privately and are not silently converted. Restoring archived
-native bytes and rerendering are separate actions: compare a rerender before apply.
+Historical full-copy directories under `backups/` are not moved or pruned by
+Duplicacy. Verify or restore them with their matching historical tooling; the
+current engine only manages Duplicacy storages configured in `targets`.
+See [INSTANCE-SOP.md](../docs/INSTANCE-SOP.md#snapshots-and-restoration) for
+backup, verification and restore commands.

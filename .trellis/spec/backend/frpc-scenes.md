@@ -71,13 +71,15 @@ scripts/scenes/frpc-shared-tcp.sh up --scene <file> --packs 127.0.0.1:8000
 
 `--config` and `--scene` are mutually exclusive in both scripts.
 
-Both `up` verbs accept one optional `--world NAME`. It uses exactly the direct
-launcher's ASCII `[A-Za-z0-9_-]+` grammar and existing native `level.dat` check,
-rejecting linked directories/markers before tmux or sidecar effects. Append
-the quoted name to `bash scripts/start.sh`; absent selection leaves that
-command unchanged. The shared wrapper forwards selection into its deferred
-frpc invocation too. A plain `server = false` scene refuses it unless deferred.
-No scene file key or environment world registry is added.
+Both `up` verbs accept one optional `--instance ID`. The ID must match the
+catalog grammar and is validated by scene preflight before any tmux or sidecar
+effect. The selected instance owns exactly one native save, named by its
+`server.properties` `level-name`; append `--instance ID` to the deferred
+`scripts/start.sh` command, and absent selection uses the catalog default. The
+shared wrapper forwards selection into its deferred frpc invocation too. A
+plain `server = false` scene refuses instance selection unless deferred. The
+retired `--world` option is refused with exit code 2. No scene file key or
+environment world registry is added.
 
 Other verbs remain unchanged:
 

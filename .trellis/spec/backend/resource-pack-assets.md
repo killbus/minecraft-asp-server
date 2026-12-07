@@ -32,7 +32,7 @@ matching file exists; no URL/host/basename guess or network fetch. Asset metadat
 does not become a native Minecraft property.
 
 Publisher is explicit offline maintenance under the deployment lease and proven
-owner/child exit. Stream one regular unlinked source to private staging outside
+server exit. Stream one regular unlinked source to private staging outside
 HTTP root, hash/sync and publish with no clobber. Default name is <sha256>.zip;
 explicit name preserves a migration URL. Same-name equal bytes are idempotent;
 different bytes refuse. No overwrite/GC/extraction/build. Emit asset/SHA1/SHA256

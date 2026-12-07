@@ -1,8 +1,8 @@
 # Single-world Paper startup
 
-For lifecycle ownership, required catalog v2, deployment backup policy,
-layout6 snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This
-page covers native save preparation and resource packs within that model.
+For the current catalog v2 lifecycle, deployment backup policy, Duplicacy
+snapshots and migration, see [INSTANCE-SOP.md](INSTANCE-SOP.md). This page
+covers native save preparation and resource packs within that model.
 Every server requires catalog v2 and automatic startup checks.
 Prepare or select the persistent Python environment once using
 [environment setup](INSTANCE-SOP.md#requirements-and-files); wrappers need no
@@ -420,7 +420,7 @@ launcher while the scene still owns Paper.
 Backup policy belongs only to the top-level backup object in catalog v2, shared
 by every declared instance. Instance settings contain values/resource_packs,
 not destinations. See [INSTANCE-SOP.md](INSTANCE-SOP.md) for the complete policy,
-owner lifetime, namespace identity, migration and restore procedure.
+snapshot layout, verification and restore procedure.
 
 ```sh
 python -B scripts/serverctl.py list
@@ -429,26 +429,22 @@ scripts/backup.sh --instance legacy
 ```
 
 CMD/debug wrappers use the same gateway. Selected instance must be stopped;
-a different owned instance may run. Policy has explicit targets, keep,
-require_all and cold_start enabled/min_interval_minutes. Switch/manual snapshots
-are always fresh; stop alone does not snapshot. Retired environment overrides
+a different instance may run. The policy has explicit Duplicacy `targets`, GFS
+`retention`, `require_all` and `cold_start` enabled/min_interval_minutes.
+Manual backups are always fresh; stopping alone does not snapshot. A running
+instance holds its leases and backup exits `3`. Retired environment overrides
 are errors, including ASP_SKIP_BACKUP, KEEP and ALLOW_ONLINE.
 
-Current layout6 copies contain all native saves and non-regenerable player/
-plugin/identity state, with selected launch/offline provenance, the full catalog,
-referenced local pack ZIPs and
-explicit tooling/secret recovery prerequisites. Runtime JARs,
-libraries and known caches remain reinstallable exclusions. Do not restore
-control/IPC state as server data or overwrite a running instance.
+Current Duplicacy 3.x snapshots contain the selected instance's native saves,
+non-regenerable player/plugin state and configuration. Runtime JARs, libraries,
+versions, logs, crash reports, caches and `.instance-control/` are excluded as
+reinstallable or volatile. Each instance uses an external preference workspace
+under `<control_dir>/duplicacy/<instance_id>/`; no `.duplicacy` files are written
+into the instance data directory. The snapshot does not embed the implementation
+checkout, Python/Java, runtime JARs, secrets or scene/frpc/HAProxy/TLS
+configuration; retain matching profile/runtime/config sources separately.
+Referenced local pack ZIPs are included; remote-only packs remain external.
 
-Old flat/layout2/layout3/layout4/layout5 snapshots remain untouched and excluded from current retention
-and freshness. Verify them using the separate read-only script:
-
-```sh
-python -B scripts/legacy_backup.py /path/to/old/snapshot --json
-```
-
-The script does not copy, delete or restore anything, and current core never
-imports it. Flat snapshots have MANIFEST.txt and no deployment identity; their
-historical restore layout differs from current data/provenance. Preserve current
-state before any manual restore and migrate configuration to v2 before running.
+Historical full-copy directories under `backups/` remain untouched and are not
+managed by current retention. Verify or restore them with their matching
+historical tooling; do not treat them as Duplicacy snapshots.

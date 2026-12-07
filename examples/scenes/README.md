@@ -1,8 +1,9 @@
 # Example frpc scenes
 
-Both scene entrypoints support `--instance ID` alongside `--world NAME` and
-validate the selected instance before starting sidecars. The server pane runs
-the lifecycle owner; `down` requests normal shutdown and waits for owner exit.
+Both scene entrypoints support optional `--instance ID` and validate the
+selected instance before starting sidecars. The retired `--world` option is
+refused with exit code 2. The server pane runs the direct Paper launcher;
+`down` requests normal shutdown and waits for the server pane to exit.
 Owned pack serving uses the deployment's `public/packs/` directory with the fixed
 `/packs/` URL prefix. See [INSTANCE-SOP.md](../../docs/INSTANCE-SOP.md) for catalog/preflight
 requirements and stable entry contracts; the examples below remain host-owned

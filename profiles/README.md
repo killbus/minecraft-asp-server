@@ -39,11 +39,13 @@ NetherNet forwarding/authentication contract. Missing, malformed and v1 catalogs
 refuse with migration guidance; there is no implicit operating fallback.
 
 Every server requires an explicit v2 catalog and an explicit `profiles/<profile-id>` bundle.
-Offline preparation/adoption can precede runtime installation. Startup and backup
+Offline catalog preparation can precede runtime installation. Startup and backup
 require valid sources and matching installed runtime bytes. Stop and back up with
-the previous release before migrating. An explicit `--world` requires an existing
-native `level.dat`. Starts require prepared native saves even when selected
-from `server.properties`; selection never upgrades, imports or downgrades saves.
+the previous release before migrating. Every instance owns exactly one native
+save, named by its `server.properties` `level-name` (default `world`), and
+startup requires that save's regular `level.dat`. The retired `--world` option
+is refused with exit code 2; a second world requires a separate catalog v2
+instance. Selection never upgrades, imports or downgrades saves.
 
 All catalog paths resolve from the deployment root. IDs use lowercase ASCII
 letters/digits, `_` or `-`, begin with a letter/digit, and exclude Windows device
@@ -71,24 +73,21 @@ sources before upgrade, then explicitly apply each stopped instance.
 
 ## Recovery and previously tracked profiles
 
-Valid layout6 snapshots capture selected descriptor/locks/templates/settings
-and selected and complete deployment catalogs. The full catalog describes the
-deployment; only the selected instance's data and source files are covered. Hashed tooling and
-recovery metadata identify external prerequisites without embedding a checkout or
-reading environment secrets. Obtain matching tools, Python/dependencies, Java,
-pinned runtime JARs and required secret sources separately. Enabled resource-pack
-ZIPs explicitly linked by asset are included for all selected-instance worlds;
-remote-only packs and scene/frpc/HAProxy/TLS configuration remain external. See the
-[recovery procedure](../docs/INSTANCE-SOP.md#snapshots-and-restoration), including
-selected-only recovery when other catalog instances' sources are unavailable.
+Current Duplicacy 3.x snapshots capture the selected instance's native saves,
+player state, plugin databases and non-regenerable configuration. Runtime JARs,
+libraries, versions, logs, crash reports, caches and `.instance-control/` are
+excluded as reinstallable or volatile. The selected descriptor/locks/templates/
+settings and the full catalog are not embedded; retain matching profile/runtime/
+config sources and the catalog separately. Local pack ZIPs explicitly referenced
+by `asset` are included; remote-only packs and scene/frpc/HAProxy/TLS
+configuration remain external. See the
+[recovery procedure](../docs/INSTANCE-SOP.md#snapshots-and-restoration).
 
-Historical layout3 contains selected sources and catalog mapping, but lacks the
-full catalog and report bytes. Verify it with `scripts/legacy_backup.py` and retain
-those missing inputs separately. Never assume the new format retroactively closes
-the gaps in old archives. Snapshot provenance is not a reason to publish local
-profiles in this repository.
+Historical full-copy directories under `backups/` remain untouched and are not
+read by the current engine. Verify or restore them with their matching historical
+tooling; do not assume the current snapshot format applies to old archives.
 
-Current core backup protects a safely stopped instance with valid sources and
+Current backup protects a safely stopped instance with valid sources and
 matching runtime bytes. Damaged-source salvage is outside this command; retain a
 separate verified copy when these prerequisites cannot be met.
 

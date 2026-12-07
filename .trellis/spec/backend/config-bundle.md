@@ -132,7 +132,7 @@ Reserved names in settings, CLI or render environment refuse by presence,
 including equal/empty/unused names, before credential resolution. Source/key
 migration diagnostics must not echo values or secret-bearing YAML excerpts.
 Settings refusal applies to full current consumers; render-environment refusal
-is not added to startup/status/stop. Narrow stop/status ignores those settings.
+is not added to startup/preflight. Preflight ignores those settings.
 
 `--artifact` accepts only check/dry-run, cannot combine with instance selection,
 and refuses all reserved declarations/tokens/default references/inputs. It is
@@ -187,7 +187,7 @@ past it.
 
 Instance-state comparisons are case-insensitive on every platform so a bundle
 cannot overwrite Windows state through a differently cased path. Preserve the
-original native path for rendering and keep source-root admission unchanged.
+original native path for rendering and keep source-root acceptance unchanged.
 New plugin protections need both case-variant classification and selected
 profile/manifest refusal tests; see [plugin-integration.md](plugin-integration.md).
 
@@ -370,8 +370,9 @@ operator-recovered. Legacy layout6 provenance and `settings/<instance>.json`
 - raw mutations require exact v2 declaration/settings/profile under lease; no
   registration required for preparation, no unmarked-root escape
 - named-save manifest injection and native save/configuration root collision refusal
-- current snapshots capture selected settings plus catalog policy as hashed
-  layout6 provenance, independent of environment credential resolution
+- current Duplicacy snapshots capture selected-instance native state and applied
+  configuration under the catalog policy, independent of environment credential
+  resolution
 
 - selected/raw parity, explicit artifact boundary, no preview writes/control leases
 - all reserved conflicts before secrets, exact token mapping and rendered semantics

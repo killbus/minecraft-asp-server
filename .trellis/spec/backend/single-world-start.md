@@ -3,8 +3,8 @@
 ## 1. Scope / Trigger
 
 Applies to start wrappers, native save selection, Java Properties parsing and
-optional resource-pack projection. Process ownership/switch transactions belong
-to [instance-lifecycle.md](instance-lifecycle.md); backup/history/migration belong
+optional resource-pack projection. Process ownership and instance start/stop
+belong to [instance-lifecycle.md](instance-lifecycle.md); backup/history/migration belong
 to [deployment-backup.md](deployment-backup.md). Every deployment requires
 catalog2. There is no implicit no-catalog/first-boot operation, fixed global
 settings discovery or old flat copier in core.
@@ -88,7 +88,7 @@ at deployment public/packs and explicit asset references; see resource-pack-asse
 
 Check lexical ancestors and file types, refusing links/junctions. --check is
 read-only. A standalone mutating projection resolves exact declared v2 context,
-holds the canonical offline writer lease and revalidates sources. The owner
+holds the canonical offline writer lease and revalidates sources. The caller
 already holds lifecycle leases when calling the internal selector. Low-level
 artifact parsing may remain generic; it grants no public undeclared-root escape.
 CLI exits 0 for generated selection, 3 for native fallback (or busy), 2 for
@@ -143,7 +143,7 @@ old formats. Windows helper tests are authorized.
 ## 7. Wrong vs Correct
 
 Wrong: read fixed settings/minecraft-server.json and start server/ without catalog.
-Correct: select catalog2 root/settings, validate runtime/config/save and use the owner
+Correct: select catalog2 root/settings, validate runtime/config/save and use the launcher
 with canonical leases.
 
 Wrong: rewrite canonical server.properties to switch packs at startup.

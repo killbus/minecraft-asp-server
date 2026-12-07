@@ -1,14 +1,15 @@
 # Isolated Paper instances
 
-The lifecycle controller runs one Paper game-server JVM per deployment. Each
-instance owns its complete saves, player files, plugin databases, configuration
-and runtime artifacts. Geyser-Spigot runs inside the selected Paper JVM. A switch
-disconnects players; they reconnect through the same public Java/Bedrock entry
-after the next instance becomes ready.
+The lifecycle runs one Paper game-server JVM per deployment. Each catalog v2
+instance owns exactly one native save plus its player files, plugin databases,
+configuration and runtime artifacts (`per-world per-instance`). Geyser-Spigot
+runs inside the selected Paper JVM. To change worlds, stop the current instance
+and start the target instance; players reconnect through the same public
+Java/Bedrock entry.
 
-Prepare and adopt the instance, run normal preflight, then start through the usual
-launcher. Startup checks configuration, installed runtime, Java, prepared saves,
-process ownership and ports; RUNNING requires actual Paper/Geyser readiness.
+Run `serverctl.py list` to inspect declared instances, `--check run <id>` to
+validate one, then start it through the usual launcher. Startup checks
+configuration, installed runtime, Java, the prepared save and backup targets.
 Every server requires catalog v2 and an explicit `profiles/<profile-id>` bundle
 (the historical `server/` root adapter is retired). There is no admission file,
 approval step or acceptance report to maintain.
@@ -50,11 +51,12 @@ are external recovery prerequisites; the pointer does not package an environment
 Commands below written as `python -B scripts/...` mean an explicit invocation
 using that same prepared interpreter: substitute `.venv/bin/python`,
 `.venv\Scripts\python.exe`, or the external executable path. Direct `.py` calls
-use the interpreter you invoke. Wrappers, nested scenes, tmux panes and detached
-owners preserve the selected environment. `status`/`stop` need Python but no YAML;
-runtime operations require the pinned YAML reader. Genuine serverless scene
-operations remain independent of Python. If a live owner needs stopping and Python
-is unavailable, scene teardown refuses before removing its sidecars.
+use the interpreter you invoke. Launchers, nested scenes and tmux panes preserve
+the selected environment. Python is required for preflight, backup, restore and
+scene teardown; runtime operations use only the standard library. Genuine
+serverless scene operations remain independent of Python. If a running scene
+must be stopped and Python is unavailable, teardown refuses before removing its
+sidecars.
 
 Process ownership supports Linux and Windows; macOS refuses safely. Java is
 selected per instance and must match its declared major. The public reference
@@ -87,7 +89,7 @@ settings/python.path                    optional ignored external Python pointer
 .venv/                                  optional ignored deployment Python environment
 public/packs/                           ignored immutable shared resource-pack ZIPs
 instances/<instance>/                   ignored complete runtime and mutable state
-var/instance-control/                   private owner state and local IPC credentials
+var/instance-control/                   private control/lease and backup state
 .tmp/startup/<instance>/                disposable native properties projection
 ```
 
@@ -96,11 +98,11 @@ Every instance requires a complete `profiles/<profile>/` bundle with an on-disk
 retired). No 26.3 or 1.21.x profile, unverified build, compatibility claim or
 automatic data conversion is supplied.
 
-## Prepare and adopt a catalog
+## Prepare a catalog
 
 1. Stop the old server using its actual console or supported scene teardown.
-   Confirm process exit and make a verified offline backup before adoption.
-   The controller does not adopt or kill externally launched Java processes.
+   Confirm process exit and make a verified offline backup before migration.
+   The tooling does not take over or kill externally launched Java processes.
 2. Copy the v2 `settings/instances.example.json` to ignored `settings/instances.json`
    only if it does not already exist. Set an operator-created deployment UUID,
    real Java executable, public advertised address and per-instance paths.
@@ -126,7 +128,7 @@ automatic data conversion is supplied.
 
    These paths require a prepared v2 declaration/profile; this repository does
    not create `profiles/baseline` for you. Unmarked roots resolve to an exact
-   catalog declaration before writes, so installation can precede adoption.
+   catalog declaration before writes, so installation can precede the first start.
    Undeclared roots refuse. Registered raw-path writers must
    match their selected bundle/settings and acquire the same offline root lease.
    Raw apply/check/dry-run requires explicit selected `--settings`; `--instance`
@@ -135,80 +137,68 @@ automatic data conversion is supplied.
    apply alone takes the existing offline lease. Installed semantics remain a
    startup check, never an implicit request to apply.
 5. Prepare or copy the entire compatible native save offline into its instance.
-   Catalog startup requires an existing regular `level.dat`, even when selection
-   comes from `level-name`. Explicit `--world` always requires that marker.
-   Copies diverge after play; switching back neither downgrades nor merges saves.
-6. Bind the selected instance identity explicitly while offline:
-
-   ```sh
-   python -B scripts/serverctl.py adopt legacy
-   python -B scripts/serverctl.py list
-   ```
-
-   `adopt` writes only the private identity binding. It does not move data or
-   certify gameplay. It can convert this checkout's implicit legacy
-   identity to the declared catalog UUID; another deployment's identity refuses.
-7. Run `python -B scripts/serverctl.py --check run legacy` (substitute the actual
+   Catalog startup requires an existing regular `level.dat`. Every instance owns
+   exactly one native save, named by its `server.properties` `level-name`
+   (default `world`); the retired `--world` option is refused. A second world
+   requires a separate catalog v2 instance. Copies diverge after play; switching
+   instances neither downgrades nor merges saves.
+6. Run `python -B scripts/serverctl.py list` and
+   `python -B scripts/serverctl.py --check run <id>` (substitute the actual
    instance), then use the normal launcher. Successful preflight reports its
    result and selected instance.
 
 IDs are lowercase `[a-z0-9][a-z0-9_-]*` and exclude Windows device names. Paths
 resolve from the deployment root, not caller cwd. Links/junctions, Windows path
 aliases, nested data roots, shared settings and overlapping source/control/backup
-paths refuse. Never remove identity or launch evidence to bypass a refusal.
+paths refuse. Never remove leases or control state to bypass a refusal.
 
 ## Migrate configuration and policy
 
-Stop and take a verified offline backup with the previous release before
-replacing code. Save the previous code/configuration references. New commands,
-including status/stop, refuse missing/v1 catalogs; do not upgrade under a live
-owner. Never automatically overwrite host files with examples.
+Stop the server and take a verified offline backup with the previous release
+before replacing code. Save the previous code/configuration references. Missing
+or v1 catalogs refuse with migration guidance; do not upgrade under a running
+instance. Never automatically overwrite host files with examples.
 
-For a no-catalog source, declare the exact root adapter with existing server/
-and settings paths, stable UUID, Java executable and entry. For catalog v1,
-preserve UUID/control directory/instance IDs/data paths. Reconcile all previous
-per-instance targets and effective environment into one deliberate policy:
+For a no-catalog source, declare the existing `server/` directory as a catalog
+v2 instance. For catalog v1, preserve UUID/control directory/instance IDs/data
+paths. Reconcile all previous per-instance targets into one deliberate
+Duplicacy policy:
 
 ```json
 {
   "backup": {
-    "targets": ["backups"],
-    "keep": 5,
+    "targets": ["backups/duplicacy"],
+    "retention": ["0:180", "7:30", "1:7"],
     "require_all": false,
     "cold_start": {"enabled": true, "min_interval_minutes": 60}
   }
 }
 ```
 
-All fields are required. Targets are repository-relative or absolute literal
-bases, first primary, others mirrors. Every instance derives its own namespace.
-Keep is >=1, interval >=0, flags actual booleans. Remove backup from instance
-settings and unset KEEP, BACKUP_REQUIRE_ALL, BACKUP_MIN_INTERVAL, ASP_SKIP_BACKUP,
-ALLOW_ONLINE, SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS. Nonempty values,
-including `0`, refuse mutations rather than override the catalog.
+`targets`, `retention`, `require_all` and `cold_start` are required. Optional
+`password` (`env:NAME`), `zstd`, `binary` and `exclude` keys are documented in
+[settings/README.md](../settings/README.md#deployment-backup-policy). Targets
+are repository-relative or absolute local paths and/or remote Duplicacy storage
+URLs; the first is primary and later targets are bit-identical mirrors. All
+instances share the storage list and isolate snapshots by instance ID. Legacy
+integer `keep` refuses with a migration error.
 
-List shows declared policy/bases; status identifies the running owner's policy.
-Policy is frozen for that owner's lifetime: stop/prove exit, edit, start a new
-owner. Safe edits never redirect an already captured outgoing snapshot; layout/
-protected-path changes refuse writes. Changed policy prevents new switch/manual
-operations until restart. V2 status/stop ignores malformed backup/settings and
-backup-media errors as long as catalog JSON/control fields remain intact.
-Arbitrary JSON/control corruption requires existing console/process recovery.
+Remove any `backup` member from instance settings and unset KEEP,
+BACKUP_REQUIRE_ALL, BACKUP_MIN_INTERVAL, ASP_SKIP_BACKUP, ALLOW_ONLINE,
+SETTINGS_DIR, BACKUP_ROOT and BACKUP_TARGETS. Nonempty values, including `0`,
+refuse mutations rather than override the catalog.
 
-Existing native saves are not moved. Old flat snapshots remain at their old
-base/timestamps; managed histories retain namespaces and OWNER identity. New
-core creates layout6 only. No automatic format conversion, historical cleanup,
-restore or save upgrade/downgrade occurs. Existing layout5 backups remain intact
-and can be verified with `legacy_backup.py`. No settings or native configuration
-change is needed solely to remove admission from this release.
+`serverctl.py list` shows the declared policy and resolved targets. Backup is
+strictly offline: stop the instance, prove exit, then run
+`serverctl.py backup <id>`. A running instance holds its leases and backup exits
+`3`. Manual backups always create a fresh revision; cold-start backup is
+optional and non-fatal. Historical full-copy directories under `backups/` are
+not moved or pruned; verify or restore them with their matching historical
+tooling.
 
-Rollback requires stop and coordinated code/configuration restore. After an
-implicit root has been adopted, do not delete/restore markers or control trees
-to force implicit operation. The prior release can use an explicit v1 root
-adapter with the adopted identity and its admission requirements; any other
-identity rollback needs separate offline review. Older code cannot read newer backup formats; leave the archives intact and
-retain the matching verifier. Flat/layout2/layout3/layout4/layout5 are verified
-by the standalone historical tool, without rewriting their contents.
+Rollback requires stopping the server and restoring compatible code,
+configuration and native state. Older code cannot read newer snapshot formats;
+leave archives intact and retain the matching verifier.
 
 ## Migrate entry inputs
 
@@ -219,7 +209,7 @@ reserved `PAPER_SERVER_PORT`, `GEYSER_SIGNAL_PORT`, `GEYSER_MEDIA_PORT` and
 refuse even when equal, empty or unused. Listener binds and forwarding/trust
 options remain profile-owned; an incompatible bind refuses before application.
 
-1. Stop the owner and take/verify any required backup using the prior matching
+1. Stop the instance and take/verify any required backup using the prior matching
    code, settings and templates/locks. Preserve those sources and native files
    before upgrading.
 2. Update code and every affected profile's complete templates/lock. Keep
@@ -230,7 +220,8 @@ options remain profile-owned; an incompatible bind refuses before application.
    The full rendered semantic contract is checked before native replacement.
    Each file replacement is atomic, but a later write failure/source edit may
    leave partial application. Correct the cause, explicitly reapply and check.
-   Stop/status remain usable with retired settings; they do not render.
+   A stopped instance remains configurable with retired settings; rendering
+   refuses them.
 4. Review external scene target arguments and media relay/public routing
    separately. No frpc/HAProxy/DNS/TLS configuration is generated by apply.
    Run normal preflight and verify native/network behavior after starting.
@@ -238,65 +229,56 @@ options remain profile-owned; an incompatible bind refuses before application.
 An entry-only change still requires stopped explicit apply and native/network
 checks appropriate to its new coordinates, even if no lock digest changes.
 Rollback restores compatible code, profile/locks, settings and native files; putting a retired settings key back under new code refuses.
-This migration does not rewrite backup history: the standalone legacy verifier
-checks old valid layout3 settings as captured evidence, without the new
-current-settings decoder.
+This migration does not rewrite backup history; historical full-copy directories
+remain untouched.
 
 Generic file comparison requires explicit `--artifact --check` or
 `--artifact --dry-run`. It accepts only bundles without reserved entry inputs,
 never writes or makes a deployment claim, and does not depend on a
 catalog. It cannot apply or silently replace failed selected validation.
 
-## Start, inspect, switch and stop
+## Start, inspect, back up and stop
 
 ```sh
 python -B scripts/serverctl.py list
-python -B scripts/serverctl.py status
-python -B scripts/serverctl.py run legacy
-python -B scripts/serverctl.py start legacy
-python -B scripts/serverctl.py switch trials --world Adventure_A
-python -B scripts/serverctl.py stop
-python -B scripts/serverctl.py backup legacy
+python -B scripts/serverctl.py --check run main
+python -B scripts/serverctl.py run main
+python -B scripts/serverctl.py backup main
+python -B scripts/serverctl.py restore main --dry-run
 ```
 
-Choose either foreground `run` or background `start`. `run` owns a serialized
-console, remains alive across successful switches and recovered failures, and
-propagates the final child's exit status. Console `stop`, Ctrl+C and normal close
-request graceful shutdown. Commands are refused during transitions so queued
-input cannot reach a different instance. Background mode records owner output at
-`<control_dir>/owner.log` and exposes lifecycle commands only.
+`run` performs preflight and then hands the foreground TTY directly to Paper;
+there is no resident supervisor or background lifecycle owner. Paper's console
+`stop`, Ctrl+C and normal close request graceful shutdown. Omitting the instance
+selects the catalog default. The retired verbs `adopt`, `start`, `switch`,
+`status`, `stop` and `_owner`, and the retired `--world` option, are refused with
+exit code 2.
 
 The familiar launchers delegate to `run`:
 
 ```sh
-scripts/start.sh --instance legacy --world Adventure_A
-scripts\start.cmd --instance legacy --world Adventure_A -pause
+scripts/start.sh --instance main
+scripts\start.cmd --instance main -pause
 ```
 
-Omitting the instance selects the catalog default; omitting the world selects
-that instance's native `level-name` from prepared properties and a complete
-existing save. Missing/v1/invalid catalogs refuse with migration guidance.
-Automatic switch requires explicit instance identity and successful automatic preflight.
+Each instance owns exactly one native save, named by its `server.properties`
+`level-name` (default `world`). To switch worlds, stop the current instance,
+prove Java exit, optionally back it up, and start the target instance. There is
+no automatic stop/snapshot/start transaction. Independent frp, HAProxy, TLS and
+pack HTTP processes may keep running; players reconnect after the target starts.
+Missing/v1/invalid catalogs refuse with migration guidance.
 
-Before interrupting A, switching reserves both A and B and checks B's installed
-runtime, Java, existing save, settings, entry semantics, listener ownership and
-both instances' snapshot paths. It announces interruption, issues `save-all flush` and `stop`,
-confirms actual exit, creates a fresh offline snapshot of A, then starts B.
-Readiness requires fresh Paper/Geyser output plus live owned listeners and a
-Minecraft status response with the required PROXY header. These checks do not test the external network route from each player.
-
-Exit codes are `0` success, `1` runtime failure (including successful recovery
-from a failed switch), `2` invalid or unsafe preflight, and `3` busy. Foreground
-run additionally preserves final-child exit status after startup. If a command
-connection is lost, inspect status before retrying.
+Exit codes are `0` success, `1` runtime/backup/restore failure, `2` invalid or
+unsafe preflight/usage, and `3` busy. `run` preserves Paper's exit status.
 
 ## Entry processes and packs
 
-Both scenes accept `--instance ID` and `--world NAME`; preflight runs before any
-sidecar. The shared scene requires catalog Java/signalling targets to match its
-arguments and requires `--proxy-protocol`. Catalog mode uses generated HAProxy
-configuration; arbitrary custom HAProxy semantics are not validated by this
-release. Keep these existing listener roles:
+Both scenes accept optional `--instance ID` and refuse the retired `--world`
+option with exit code 2; preflight runs before any sidecar. The shared scene
+requires catalog Java/signalling targets to match its arguments and requires
+`--proxy-protocol`. Catalog mode uses generated HAProxy configuration;
+arbitrary custom HAProxy semantics are not validated by this release. Keep
+these existing listener roles:
 
 | Role | Existing local endpoint |
 | --- | --- |
@@ -307,8 +289,8 @@ release. Keep these existing listener roles:
 | LAN Java entry | `0.0.0.0:25564` |
 | Pack HTTP | `127.0.0.1:8000` |
 
-Switching does not down/up/reload frp, HAProxy, TLS or pack HTTP. Scene `down`
-requests authenticated lifecycle stop and waits for the owner pane to finish
+Starting another instance does not down/up/reload frp, HAProxy, TLS or pack
+HTTP. Scene `down` sends the server pane a normal stop and waits for it to exit
 before teardown. If shutdown fails, the session, mux and entry state remain.
 Serverless scenes and deferred server composition remain supported.
 
@@ -316,8 +298,8 @@ Serverless scenes and deferred server composition remain supported.
 
 The Minecraft deployment owns `public/packs/`, ignored by Git and separate from
 instance/private/control data. Its URL prefix is fixed `/packs/`. Publish complete
-ZIPs while the lifecycle owner is stopped; the publisher copies without overwriting
-a different file at an existing name:
+ZIPs while the instance is stopped; the publisher copies without overwriting a
+different file at an existing name:
 
 ```sh
 python -B scripts/publish_pack.py /path/to/pack.zip
@@ -558,92 +540,35 @@ checks as pending; successful JAR enablement and unit tests do not replace them.
 
 ## Snapshots and restoration
 
-Current layout6 snapshots live under `<backup-base>/<instance>/<UTC-timestamp>/`.
-`OWNER.json` and the namespace lease bind retention to deployment UUID and
-instance ID. An occupied unmarked namespace, another deployment's namespace or
-unsafe path refuses. Adoption creates a new `legacy/` namespace; historical flat
-snapshots are neither moved nor pruned automatically.
+Duplicacy 3.x snapshots are stored in the ordered catalog `backup.targets`
+(local paths and/or remote storage URLs). The first target is primary; later
+targets are bit-identical mirrors. Instances share the storage list and isolate
+snapshots by snapshot ID equal to the catalog instance ID. Each instance keeps
+its preference workspace under `<control_dir>/duplicacy/<instance_id>/`; no
+`.duplicacy` files are written inside the instance data directory.
 
-```text
-snapshot.json                         layout_version: 6
-data/<runtime-relative native state>
-provenance/profile.json
-provenance/runtime.lock.json
-provenance/config.lock.json
-provenance/config/<locked templates>
-provenance/settings.json              exact unresolved settings
-provenance/catalog.json               selected resolved mapping
-provenance/deployment.json            exact complete catalog
-provenance/packs.json                 complete selected-instance pack inventory
-assets/packs/<sha256>.zip             deduplicated referenced local ZIPs
-provenance/tooling.json               external tools/dependencies identity
-provenance/recovery.json              schema3 scope/bindings/input requirements
-manifest.sha256
-COMPLETE                             empty, published last
-```
+Managed `.duplicacy/filters` exclude `.instance-control/`, `.tmp/`, `.duplicacy/`,
+logs, crash reports, caches, `libraries/`, `versions/`, `paper-server.jar` and
+top-level `plugins/*.jar`. Worlds, datapacks, plugin data, player JSON and server
+configuration remain in scope. Before invoking Duplicacy, the engine enforces
+the single-world invariant and refuses symlinks, junctions, hardlinked regular
+files or special files in non-excluded source trees.
 
-All native saves and non-regenerable player/plugin/identity state enter `data/`.
-Runtime JARs and known caches remain reinstallable exclusions. Generation
-provenance contains the captured sources used at launch; later source edits do
-not silently replace it. A manual backup without a captured generation is
-labelled `offline-observed`, checks installed locks and records current sources.
-All provenance files are hashed in both source metadata and the payload manifest.
-Verification checks their semantic relations as well as file hashes.
+`duplicacy backup` creates a revision and `duplicacy prune -keep <rule>` applies
+the GFS `retention` list. Primary failure fails the snapshot and aborts before
+mirrors. Mirror failures warn unless `require_all` is true. Cold-start backups
+honor `cold_start.enabled`/`min_interval_minutes` and degrade to a warning;
+manual backups always create a fresh revision. A running instance holds its
+leases, so manual backup exits `3` rather than falling back to a live copy.
 
-The complete catalog preserves other declarations, default, control directory,
-timeouts and shared policy. Only the selected instance's data/profile/settings
-are backed up. Retired admission files and their referenced reports are not
-read or included in new provenance.
-Local profiles do not need public Git tracking for capture.
+Snapshots do not embed the implementation checkout, Python/Java, runtime JARs,
+environment secrets or scene/frpc/HAProxy/TLS configuration. Referenced local
+pack ZIPs are included; remote-only packs remain external. Historical full-copy
+directories under `backups/` are not moved or pruned and are not Duplicacy
+snapshots; verify or restore them with their matching historical tooling.
 
-The archive does not embed the implementation checkout, Python, Java, runtime
-JARs, environment secrets or scene/frpc/HAProxy/TLS configuration. Local ZIPs
-explicitly referenced by asset are included; remote-only references remain external.
-`tooling.json` inventories exactly operational `.py`, `.sh` and `.cmd` files under
-`scripts/`, plus `requirements.txt`, with a digest for each and exact dependency
-text. A Git revision is a locator only: `git_match: matched` proves the observed
-tree matched that commit at capture; `modified` or `unavailable` requires an
-independently retained matching source copy. Extra operational files also change
-the identity. Stop owners before updating sources; fresh operations refuse
-observed tooling drift while stop/status and frozen outgoing snapshots remain
-available. The archive itself cannot prove remote Git/source availability.
-
-`recovery.json` identifies literal and environment input requirements by name,
-without reading process values or storing their hashes. Existing exact settings
-and rendered native data may already contain secrets and remain private. A default
-does not prove that no environment/CLI override was used. Explicit `env:NAME`
-references remain required even when a later CLI override masked them. Restoring
-native bytes and rerendering from declared inputs are separate operations.
-Catalog-generated entry and policy-managed PACK_URL do not appear as ambient
-inputs. Pack coverage includes the default and every named world in the selected
-instance policy. Referenced local bytes are streamed into assets/packs; unreferenced
-public files and other instances' packs are excluded. Remote-only and native-fallback
-URLs remain external requirements. The latter retain canonical URL/hash strings,
-including an omitted hash; backup does not infer local ownership from a URL.
-
-A safely stopped instance can produce a current snapshot with valid selected
-sources, matching installed runtime and required local pack bytes. Source drift
-and unsafe required files refuse; this is not damaged-source salvage.
-When an incoming source update removes a formerly tracked profile, first save
-and verify that bundle outside the repository under deployment/root leases,
-then restore its exact bytes to the ignored path before releasing the leases.
-See [profiles/README.md](../profiles/README.md#recovery-and-previously-tracked-profiles).
-
-The first target is primary; mirrors are independently attempted. Optional
-failures warn; catalog require_all=true makes every copy required. Keep applies
-only to verified complete layout6 snapshots in that owned namespace, after a
-successful new copy. Flat/layout2/layout3/layout4/layout5 and unknown history is never counted/pruned and can make
-total directories exceed keep. It does not satisfy cold freshness. Removing a
-destination from policy never cleans it.
-
-Cold backups use catalog enabled/interval and retain copy-failure warning-and-
-continue; invalid policy/unsafe paths still fail preflight. Switch/manual always
-use interval zero. Selected instance must be offline. A stopped B may be backed
-up through A's live owner; every CLI/wrapper/raw root shares authenticated owner
-dispatch. Truly offline copy holds deployment then root leases throughout copy/
-retention. Failed or uncertain live IPC never falls back to a direct copy.
-Snapshots restrict their files to the current operator because native state and
-rendered configuration may contain identity keys or credentials.
+Snapshots may contain identity keys or credentials; restrict their files to the
+current operator.
 
 Restore is an explicit offline operation backed by Duplicacy 3.x and
 `serverctl.py restore`. Every world lives in its own catalog v2 instance
@@ -651,8 +576,8 @@ Restore is an explicit offline operation backed by Duplicacy 3.x and
 and expect the tooling to refuse any data directory holding more than one
 native save (dimension companions `<save>_nether` / `<save>_the_end` aside).
 
-1. Stop the owner/child, prove exit, preserve current state. A free lock or port
-   alone does not prove exit; check durable launch evidence and actual processes.
+1. Stop the server, prove exit, preserve current state. A free lock or port
+   alone does not prove exit; check the actual process and console.
    Restore holds the deployment lease and the canonical instance root lease for
    the entire transaction.
 2. Verify the storage and pick the target read-only first:
@@ -711,24 +636,24 @@ open the upgraded copy as a rollback.
 
 | Observed failure | Operator action |
 | --- | --- |
-| Target preflight fails | A keeps running; correct B's source/runtime/settings and retry. |
-| Stop timeout or ambiguous identity | Inspect the actual process/console; no automatic forced kill or new launch. |
-| `BACKUP_FAILED` | Deployment stays stopped; fix preservation failure and take a verified backup before explicit restart. |
-| Target fails, original recovers | Caller receives exit 1 and `SWITCH_FAILED_RECOVERED`; inspect B's logs. |
-| Recovery fails or source drifts | Explicit operator recovery; no restart loop or file rollback. |
-| `RECOVERY_REQUIRED` after owner loss | Prove game exit using OS process evidence and its actual console before explicit start. |
+| `--check` or preflight fails | Correct the reported catalog/profile/runtime/save/settings/target; no JVM was started. |
+| Lease busy (exit 3) | Another process owns the deployment or instance. Prove exit before retrying; never delete lock files. |
+| Manual backup fails | Keep the instance stopped; fix the primary/mirror failure and take a verified revision before reopening service. |
+| Cold-start backup fails | Paper still launches; the warning identifies primary versus optional mirror. Investigate before relying on that revision. |
+| Restore fails or rolls back | The instance remains at its previous state (or reports the stash path); fix the failure and retry the reviewed plan. |
+| Ambiguous process exit | Inspect the actual process and console; a free port or PID file alone proves nothing. |
 
-Linux children inherit deployment and instance lifetime leases. Windows atomic
-Job association kills the contained child when the owner is forcibly lost;
-unsaved state can be lost in that crash-containment case. Normal stop timeouts
-do not trigger forced killing. PID files or a free TCP port alone cannot prove
-ownership or exit. Do not delete locks/state to force a second start.
+On Linux the Java process inherits the deployment and instance leases until
+kernel process exit. On Windows the launcher holds both leases for the duration
+of the foreground `subprocess.run` and releases them in `finally`. A free TCP
+port or stale PID file cannot prove ownership or exit. Do not delete locks or
+control state to force a second start.
 
 ## Future Velocity migration
 
 Velocity adds performance cost and is deferred because there is no current need.
 This release adds no proxy JVM, lobby or standalone Geyser process. A future
-approved migration can retain instance IDs, directories, snapshot namespaces
+approved migration can retain instance IDs, directories, Duplicacy snapshot IDs
 and lifecycle commands while moving the entry to Velocity and Geyser-Velocity.
 It must change both ends of forwarding together and repeat authentication,
 UUID, Floodgate keys/linking, permissions, Java/Bedrock, real-IP and pack checks.
