@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Current Duplicacy backup policy, filters, mirror copy, and read-only verify contracts"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Catalog v2 instance lifecycle, OS Lease invariants, Windows durable replace, and CLI exit codes"}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Existing native save selection and resource-pack projection contracts affected by retiring --world"}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Host settings schema and protected instance-state rules"}
+{"file": ".trellis/tasks/12-06-backup-restore-facts-review/research/backup-restore-pipeline-facts.md", "reason": "Verified codebase facts and the 4 backup pipeline defects"}
+{"file": ".trellis/tasks/12-06-backup-restore-facts-review/research/external-review-decision.md", "reason": "Architectural decisions from external review (per-world per-instance and safe instance restore)"}

@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Verify backup policy, filter safety, mirror ordering, and verify_storage invariants"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Verify OS lease ownership, Windows handle safety, and CLI surface/exit codes"}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Verify clean --world retirement and preserved resource-pack projection behavior"}
+{"file": ".trellis/tasks/12-06-backup-restore-facts-review/research/backup-restore-pipeline-facts.md", "reason": "Cross-check all 4 defects and stale SOP evidence"}
+{"file": ".trellis/tasks/12-06-backup-restore-facts-review/research/external-review-decision.md", "reason": "Cross-check architectural boundary decisions"}

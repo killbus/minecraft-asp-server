@@ -1,0 +1,25 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 1,
+  "criteria": {
+    "D1": "met",
+    "D2": "met",
+    "D3": "met",
+    "D4": "met",
+    "D5": "met",
+    "D6": "met",
+    "D7": "met",
+    "D8": "met"
+  },
+  "blocking_findings": [],
+  "assumptions_for_human_review": [
+    "DEC-6（design.md §1）：[ASSUMPTION] 原地恢复在 data_dir 同父目录创建同盘临时目录 .restore-staging-<instance_id>-<ts>-<pid> 与 .restore-stash-<instance_id>-<ts>-<pid>，持 lease.lock 期间保留 .instance-control/ 与被排除运行时条目原地不动；用于同时满足 Windows NTFS 句柄约束与 instance_process.py 永不 unlink 锁文件不变量。",
+    "DEC-7（design.md §1）：[ASSUMPTION] plugins/ 混合目录（顶层 plugins/*.jar 被排除 + 插件数据目录需恢复）按直接子项粒度 stash/swap：保留顶层 .jar 原地，其余子项移入 stash 并从 staging 切入（design.md §7.6）。",
+    "design.md §7.5.1：[ASSUMPTION] 原地恢复若 staging 发现 .duplicacy 或 .instance-control，直接剔除不予切入 data_dir，防止历史脏快照污染运行目录。",
+    "未标注：design.md §7.1 决定 restore 始终输出结构化 JSON，--json 仅为兼容 no-op 且不改变有效载荷结构；prd.md R4 仅列出 --json 选项，spec 无对应约定。",
+    "未标注：design.md §6.2.1 将 e: 正则解码校验扩展到 i: 前缀过滤行（re.compile(line[2:])）；prd.md R3 仅要求对 e: 正则做纯校验。属超集扩展，不改变 e: 行为。",
+    "未标注：design.md §7.4.3 staging 还原命令在 prd.md R4 的 restore -r <rev> -hash 之外附加 -overwrite -delete；与 external-review-decision.md 对人工遗漏 -overwrite/-delete/-hash 的警示一致，且 staging 为新建空目录，两标志无副作用。"
+  ],
+  "escalation_reason": ""
+}

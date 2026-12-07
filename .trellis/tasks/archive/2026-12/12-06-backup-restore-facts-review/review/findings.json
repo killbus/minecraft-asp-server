@@ -1,0 +1,67 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 2,
+  "system_context": {
+    "production_entries": [
+      "scripts/start.sh:36 (execs serverctl.py run)",
+      "scripts/serverctl.py:72-73 (run dispatches to run_instance)",
+      "scripts/serverctl.py:78-84 (restore dispatches to instance_restore.dispatch_restore)",
+      "scripts/instance_restore.py:425 (direct module entry via main)"
+    ],
+    "upstream_callers": [
+      "scripts/start.sh:36 -> scripts/serverctl.py:73 run_instance",
+      "scripts/serverctl.py:73 -> scripts/instance_lifecycle.py:85 run_instance",
+      "scripts/serverctl.py:81 -> scripts/instance_restore.py:375 dispatch_restore",
+      "scripts/instance_lifecycle.py:100 -> create_snapshot (cold start backup, before projection refresh at 114-117)"
+    ],
+    "downstream_dependencies": [
+      "scripts/instance_restore.py:27-37 -> backup_policy.reject_backup_environment, instance_backup primitives, instance_process Lease/LeaseBusy, verify_runtime.VerificationError",
+      "scripts/instance_restore.py:109 -> instance_context.read_native_level_name / validate_single_world (local import)",
+      "scripts/instance_restore.py:123-143 -> safe_paths.checked_path (local import, gate 2)",
+      "scripts/instance_context.py:302-320 -> select_resource_pack.read_properties (local import, shared properties parser)",
+      "scripts/instance_lifecycle.py:55,88,97 -> select_resource_pack.select; scripts/instance_lifecycle.py:119-120 -> executor/JVM handoff"
+    ],
+    "module_and_spec_responsibility": "scripts/instance_restore.py owns the whole-instance restore engine (scripts/instance_restore.py:1-11); scripts/instance_context.py owns catalog decoding, the shared native level-name decode helper and validate_single_world (scripts/instance_context.py:302-320, 345-391); scripts/instance_lifecycle.py owns read-only preflight plus the mutating projection refresh before JVM handoff (scripts/instance_lifecycle.py:52-69, 111-120); select_resource_pack.py owns the properties parser/projection (scripts/select_resource_pack.py:83-114, 162-208). This matches design.md §3 and §4.1."
+  },
+  "spec_conformance_summary": "Round 2 resolves F1-F4: restore now decodes level-name through the shared select_resource_pack.read_properties parser, run_instance passes check=False so the --config projection is actually written, staging gate 2 uses safe_paths.checked_path with the hard-link rule limited to regular files, and staging cleanup plus .instance-control stripping run as specified. The fixes introduce no new dependency-direction or module-boundary violation.",
+  "test_assertion_review": "The round-2 additions assert the intended design rather than an implementation shortcut: tests/test_instance_restore.py:143-192 asserts Latin-1, escaping/continuation and last-definition-wins parity with parse_properties; :194-268 asserts POSIX directories are exempt from the file hard-link rule while symlinks, Windows junctions and hard-linked files are refused; :354-417 asserts staging cleanup on both success and failure with the stash retained. tests/test_instance_lifecycle.py:225-274 asserts the projection file exists before executor handoff with the selected pack fields and that preflight alone writes nothing. The only removed lifecycle assertions are the retired '--world' FakeDeployment signature, the old 'pre-start backup failed' warning text (replaced per design.md §6.4) and the check=False subprocess signature; none loosens a ticket-relevant contract.",
+  "blocking_findings": [],
+  "resolved_previous": [
+    {
+      "id": "F1",
+      "resolution": "Resolved. instance_restore.py no longer contains PROPERTIES_LEVEL_NAME or _read_level_name; _validate_staging:144 calls instance_context.read_native_level_name, which decodes via select_resource_pack.read_properties (instance_context.py:308-314) and applies _checked_save_name plus _path. tests/test_instance_restore.py:143-192 asserts parser parity and rejection of path-like/reserved names."
+    },
+    {
+      "id": "F2",
+      "resolution": "Resolved. run_instance calls select(..., check=False) at instance_lifecycle.py:114-117 after read-only preflight at :60-64, so write_properties executes (select_resource_pack.py:204-207) before executor handoff at :118-120. tests/test_instance_lifecycle.py:225-274 asserts the projection exists with pack fields and that preflight alone writes nothing."
+    },
+    {
+      "id": "F3",
+      "resolution": "Resolved. _validate_staging gate 2 now validates each os.walk entry with safe_paths.checked_path (instance_restore.py:128-141) and applies st_nlink == 1 only to S_ISREG files (:142-143); ordinary POSIX directories pass and junctions/reparse points are refused. tests/test_instance_restore.py:194-268 covers these cases."
+    },
+    {
+      "id": "F4",
+      "resolution": "Resolved. _restore_in_place removes staging in the finally block (instance_restore.py:256-258), so success and failure both clean .restore-staging-* while the stash survives; gate 1 strips both .duplicacy and .instance-control when strip_excluded is set (instance_restore.py:111-118). tests/test_instance_restore.py:354-417 asserts both paths."
+    }
+  ],
+  "withdrawn": [],
+  "follow_ups": [
+    {
+      "location": "docs/INSTANCE-SOP.md:559-647",
+      "issue": "'Snapshots and restoration' still describes the retired layout6 backup engine (OWNER.json, snapshot.json, provenance/, tooling.json, recovery.json) as the current snapshot model.",
+      "why_out_of_scope": "Pre-existing backup-model text outside design.md §8.1's scoped restore-step replacement; deferred to the Phase 3 spec/doc sync."
+    },
+    {
+      "location": "docs/SINGLE-WORLD-SOP.md (Backups and restore, end of file)",
+      "issue": "Still references layout6 copies and the retired legacy_backup.py verification block.",
+      "why_out_of_scope": "Pre-existing backup-model text outside R5's --world/restore-step scope; deferred with the other layout6 documentation cleanup."
+    }
+  ],
+  "discarded_count": {
+    "unreachable": 0,
+    "out_of_scope": 0,
+    "no_clause": 0
+  },
+  "escalation_reason": ""
+}

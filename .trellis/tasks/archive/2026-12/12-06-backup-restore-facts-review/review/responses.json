@@ -1,0 +1,56 @@
+{
+  "round": 2,
+  "scope_summary": "Round 2：仅针对 findings.json F1–F4 做最小修复，未扩大改动面。F1 删除 instance_restore.py 私有 PROPERTIES_LEVEL_NAME 正则与 _read_level_name 私有实现，改在 instance_context.py 新增 read_native_level_name(directory)——经 select_resource_pack.read_properties 共享解析器解码 level-name（沿用 UTF-8→Latin-1 回退、转义/续行/last-definition-wins 语义），复用既有 _checked_save_name 原生存档名安全规则（拒绝 ../、/、\\、控制/保留目录名，允许合法带空格的原生存档名如 \"My World\"），并经 _path 平台路径规则绑定；instance_restore._validate_staging 直接调用该共享辅助函数（局部导入，保持 design.md §4.1 单向无环依赖）。F2 修复 run_instance 启动前投影刷新误传 check=\"resource_packs\" in context.settings_document 的回归，恢复为 check=False（select 仅在 check=False 时 write_properties），preflight 保持只读 check=True 不变。F3 _validate_staging 第 2 道门改用共享 safe_paths.checked_path 逐条目校验（覆盖软链与 Windows FILE_ATTRIBUTE_REPARSE_POINT 联结点、祖先链检查），st_nlink == 1 硬链规则仅作用于普通文件（目录不再适用，POSIX 目录 st_nlink >= 2 正常通过），os.walk 补 onerror 拒绝不可遍历项。F4 _restore_in_place 将 shutil.rmtree(staging, ignore_errors=True) 从 except 分支移入 finally 块（成功与失败均清理 .restore-staging-*，.restore-stash-* 保留），Gate 1 在 strip_excluded 时同时剔除 .duplicacy 与 .instance-control。测试补充：tests/test_instance_restore.py 新增共享解析器对齐（Latin-1、转义/续行、重复 level-name last-definition-wins、My World 带空格存档、路径型/保留名拒绝）、POSIX 目录多链接通过（含伪造 st_nlink=2 目录）与软链拒绝、Windows junction（_winapi.CreateJunction）拒绝、硬链普通文件拒绝、成功恢复后无 .restore-staging-* 残留且 .restore-stash-* 保留、失败路径 staging 清理与 stash 保留、Gate 1 剔除 .instance-control 断言；tests/test_instance_lifecycle.py 新增带 resource_packs 的 run_instance 在 executor 移交前已写入 context.generated_properties_path（含 level-name/resource-pack/resource-pack-sha1 字段且 --config 指向该投影）以及单独 preflight 不写盘的用例。验证：ruff check scripts tests 退出码 0；.\\.venv\\Scripts\\python.exe -m unittest discover -s tests 全部通过（详见 test_notes）。未触碰 prd.md/design.md/implement.md/approval.md/.trellis/spec/ 与本地 gitignored instances/、settings/*.json；未 git commit。",
+  "changes": [
+    {"file": "scripts/instance_context.py", "intent": "F1：抽出 _checked_save_name（原生存档名安全规则）供 _save_marker 复用；新增 read_native_level_name(directory)——经 select_resource_pack.read_properties 共享解析器读取 level-name（默认 world），无 server.properties 时返回 world，OSError 升级为 VerificationError，并经 _checked_save_name + _path 校验原生存档名（拒绝 ..、/、\\、保留目录名，允许带空格的原生名）", "spec_clause": ".trellis/spec/backend/single-world-start.md §3 共享 Properties 解析器契约、design.md §4.1、§7.5.3"},
+    {"file": "scripts/instance_restore.py", "intent": "F1：删除 PROPERTIES_LEVEL_NAME 正则与私有 _read_level_name；_validate_staging 局部导入 instance_context.read_native_level_name。F3：Gate 2 改用 safe_paths.checked_path 逐条目校验（软链/REPARSE_POINT 联结点/祖先链），st_nlink==1 仅限普通文件（S_ISREG），目录不再做 nlink 检查，os.walk 补 onerror。F4：Gate 1 在 strip_excluded 时同时剔除 .duplicacy 与 .instance-control；_restore_in_place 的 shutil.rmtree(staging, ignore_errors=True) 移入 finally（成功/失败均清理，stash 保留）", "spec_clause": "design.md §4.1, §7.4.3, §7.5.1, §7.5.2, §7.5.3；single-world-start.md §3"},
+    {"file": "scripts/instance_lifecycle.py", "intent": "F2：run_instance 启动前的投影刷新恢复 select(..., check=False)（使 select 真正 write_properties 写出 context.generated_properties_path），preflight 保持只读 check=True；附注释说明该调用为变更性刷新且 preflight 已只读先行", "spec_clause": "single-world-start.md §3 'Regenerate the instance-private projection atomically'；design.md §5.1.4"},
+    {"file": "tests/test_instance_restore.py", "intent": "F1：新增 test_staging_level_name_follows_shared_properties_parser（Latin-1 wörld、转义/续行 My World、重复 level-name last-definition-wins second、\\uXXXX 转义 v=1、../escape 与 plugins 拒绝、与共享 parse_properties 对齐断言）。F3：新增 test_staging_gate_2_accepts_posix_directory_links_and_rejects_symlinks（POSIX st_nlink>=2 目录通过+软链拒绝，非 Windows 平台实跑）、test_staging_rejects_windows_junction（_winapi.CreateJunction 联结点拒绝，Windows 实跑）、test_staging_gate_2_uses_lstat_hardlink_rule_for_files_only（伪造目录 st_nlink=2 通过、硬链普通文件拒绝，跨平台）。F4：新增 test_in_place_success_cleans_staging_and_keeps_stash（成功后无 .restore-staging-* 残留、stash 保留、Gate 1 剔除 .duplicacy 与 .instance-control）、test_in_place_failure_cleans_staging_and_keeps_stash（失败路径 staging 清理、stash 保留）", "spec_clause": "design.md §9 AC4、§7.4.3、§7.5"},
+    {"file": "tests/test_instance_lifecycle.py", "intent": "F2：新增 test_run_instance_writes_projection_with_packs_before_executor_handoff（resource_packs 策略下 run_instance 在 executor 移交前 generated_properties_path 已写盘，含 level-name/resource-pack/resource-pack-sha1 且 argv --config 指向投影）与 test_preflight_alone_writes_no_projection（单独 preflight 不写盘）", "spec_clause": "design.md §9 AC3、§5.1.4"}
+  ],
+  "test_notes": "Windows 实测：ruff check scripts tests 退出码 0（All checks passed）；.\\.venv\\Scripts\\python.exe -m unittest discover -s tests 退出码 0，Ran 482 tests — OK (skipped=16)（Round 1 基线 474 项，本轮新增 8 个用例：restore 共享解析器对齐、POSIX 目录多链接/软链拒绝/junction 拒绝/伪造 nlink 目录/硬链文件、in-place 成功与失败 staging 清理、lifecycle 投影写盘与 preflight 只读）。read_native_level_name 另经独立脚本验证：无 server.properties 返回 world、Latin-1 解码 wörld、续行+last-definition 解析 'My World'、保留名 plugins 抛 VerificationError。Windows junction 检测经 safe_paths.checked_path 的 FILE_ATTRIBUTE_REPARSE_POINT 分支生效（探测脚本确认 junction lstat reparse 属性为 True）。这些测试不构成架构合规的证明，架构合规判断归 Code Reviewer。",
+  "finding_responses": [
+    {
+      "id": "F1",
+      "status": "ACCEPTED",
+      "response": "已修复。删除 instance_restore.py 的 PROPERTIES_LEVEL_NAME 正则与私有 _read_level_name，_validate_staging 改为局部导入 instance_context.read_native_level_name（instance_restore→instance_context 为 §4.1 允许方向，与文件内其他局部导入风格一致，不引入环）。instance_context.read_native_level_name 经 select_resource_pack.read_properties 共享解析器解码（自动获得 UTF-8→iso-8859-1 回退、\\ 转义、续行、last-definition-wins），复用既有 _checked_save_name（拒绝 ../、含 / 或 \\、保留目录名，允许带空格的合法原生名如 'My World'）并经 _path 绑定平台路径规则；无 server.properties 时返回默认 'world'，读取失败抛 VerificationError 而非静默回退。测试覆盖 Latin-1（wörld）、转义/续行（My World）、重复 level-name last-definition-wins（second）、\\uXXXX 转义（v=1）、路径型/保留名拒绝，并断言与共享 parse_properties 结果一致；原 level-name=world 与 'My Save' 简单用例保留。",
+      "evidence": [
+        "scripts/instance_context.py:302 read_native_level_name",
+        "scripts/instance_restore.py:144 level_name = read_native_level_name(staging)",
+        "tests/test_instance_restore.py test_staging_level_name_follows_shared_properties_parser"
+      ]
+    },
+    {
+      "id": "F2",
+      "status": "ACCEPTED",
+      "response": "已修复。run_instance 中启动前的第二次 select 调用恢复为 check=False（select_resource_pack.select 仅在 not check 时执行 write_properties，故投影文件被真正写出）；preflight 保持原 check=True 只读分支不变，且 prepared.argv 中 preflight 已附带的 --config <generated_properties_path> 现在指向真实存在的投影文件。测试：带 resource_packs 的实例调用 run_instance（注入 executor），在 executor 内断言 generated_properties_path.is_file()、内容含 level-name=world 与选中的 resource-pack/resource-pack-sha1 字段、argv 的 --config 参数指向该投影；单独调用 preflight 断言投影文件不落盘。",
+      "evidence": [
+        "scripts/instance_lifecycle.py:111-117 select(context.repository, check=False, ...)",
+        "tests/test_instance_lifecycle.py test_run_instance_writes_projection_with_packs_before_executor_handoff",
+        "tests/test_instance_lifecycle.py test_preflight_alone_writes_no_projection"
+      ]
+    },
+    {
+      "id": "F3",
+      "status": "ACCEPTED",
+      "response": "已修复。_validate_staging Gate 2 不再自行 lstat/st_nlink 判目录，改为对 os.walk 展开的每个条目调用共享 safe_paths.checked_path（覆盖全祖先链的软链与 Windows FILE_ATTRIBUTE_REPARSE_POINT 联结点检测，任何非常规路径成分直接拒绝），仅对普通文件保留 st_nlink == 1 硬链规则；目录不再应用 nlink 检查，Linux 上 st_nlink >= 2 的普通目录正常通过。os.walk 增加 onerror 使不可遍历的 staging 子树直接失败。测试：非 Windows 平台断言真实嵌套目录（st_nlink>=2）通过 Gate 2；Windows 平台以 _winapi.CreateJunction 构造联结点断言拒绝；跨平台伪造目录 st_nlink=2（lstat 代理）通过、硬链普通文件拒绝；symlink 条目拒绝（无符号链接权限环境跳过）。",
+      "evidence": [
+        "scripts/instance_restore.py:119-143 Gate 2 via safe_paths.checked_path, S_ISREG-only st_nlink rule",
+        "tests/test_instance_restore.py test_staging_gate_2_accepts_posix_directory_links_and_rejects_symlinks",
+        "tests/test_instance_restore.py test_staging_rejects_windows_junction",
+        "tests/test_instance_restore.py test_staging_gate_2_uses_lstat_hardlink_rule_for_files_only"
+      ]
+    },
+    {
+      "id": "F4",
+      "status": "ACCEPTED",
+      "response": "已修复。_restore_in_place 将 shutil.rmtree(staging, ignore_errors=True) 从 except BaseException 分支移入 finally 块，成功与失败路径均清理 .restore-staging-*（stash 目录不在 finally 清理之列，成功后保留并随结果返回 stash_path）；Gate 1 在 strip_excluded=True 时同时剔除 .duplicacy 与 .instance-control 两个排除目录。测试：成功路径（fake stage 写入脏 .duplicacy 与 .instance-control、fake swap 将 staging 捕获进 stash）断言 data_dir.parent 下无 .restore-staging-* 残留、result['stash_path'] 指向的目录存在且内容保留；失败路径（swap 抛 RestoreFailure）断言 staging 已清理且存在 .restore-stash-*；现有 extract/validate 用例继续覆盖 Gate 1 的剔除行为。",
+      "evidence": [
+        "scripts/instance_restore.py:253-258 finally 清理 staging 与 pref_root",
+        "scripts/instance_restore.py:111-118 Gate 1 剔除 .duplicacy 与 .instance-control",
+        "tests/test_instance_restore.py test_in_place_success_cleans_staging_and_keeps_stash",
+        "tests/test_instance_restore.py test_in_place_failure_cleans_staging_and_keeps_stash"
+      ]
+    }
+  ]
+}
