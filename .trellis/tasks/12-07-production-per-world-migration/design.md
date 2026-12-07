@@ -156,9 +156,11 @@ literal, `resource_packs.default: null`, `worlds: {}`). The literal secret stays
 as-is to keep this migration behaviour-neutral; converting it to `env:` is a
 separate hardening change because it requires an operator-managed environment.
 
-`main.json` keeps `worlds: {"trials": null}`. Under the new model the pack key
-is the instance's own `level-name` (`world`), so that entry becomes inert. It
-selects no pack either way and is left untouched to minimize the diff.
+`main.json` drops the stale `worlds: {"trials": null}` entry and uses
+`worlds: {}`. The pack key is decoded from the instance's own `level-name`
+(`world`), so the old entry could never be selected; removing it is
+behaviour-neutral and was confirmed with `apply_config.py --instance main
+--check` (`server.properties` stayed `UNCHANGED`).
 
 ## 6. GriefPrevention lifecycle
 

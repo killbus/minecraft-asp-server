@@ -47,6 +47,11 @@ checkout `/root/srv/minecraft-asp-server`.
 - `settings/instances.json` gained `trials`; deployment UUID, `control_dir`,
   `entry`, timeouts and Duplicacy policy unchanged.
 - `settings/trials.json` created from `main.json` with `worlds: {}`.
+- `settings/main.json` corrected from `worlds: {"trials": null}` to
+  `worlds: {}`; the key is decoded from the instance's own `level-name`
+  (`world`), so the old entry was unreachable. Re-running
+  `apply_config.py --instance main --check` kept `server.properties`
+  `UNCHANGED` and `--check run main` still exited 0.
 
 ## Offline checks
 
