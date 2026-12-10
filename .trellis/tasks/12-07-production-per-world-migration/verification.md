@@ -98,3 +98,41 @@ checkout `/root/srv/minecraft-asp-server`.
 - An unpacked operator datapack (`trials_arrival/`) is world content, so the
   trials runtime lock declares `datapack_directories: []`. A declared datapack
   directory would make the verifier report the pack as `UNMANAGED`.
+
+## 2026-12-10 follow-up: CoreProtect 25.0, 26.3 preview, Geyser 2.12.2
+
+### CoreProtect 25.0 (SQLite, plan A)
+
+- Both 26.2 instances upgraded from CE 24.1 to CE 25.0 (Modrinth `PTDli43x`,
+  SHA-256 `830ae2ed...c06fed`); the old 24.1 JAR was removed so only one
+  CoreProtect JAR loads.
+- `config.yml` now pins `database-type: sqlite`. The plugin upgraded
+  `database.db` in place (`Initial DB: 24.1`) and pre-upgrade history remained
+  readable (`co lookup u:yinyue111 t:30d` returned 2026-12-06 records).
+- CE 25.0 has no `/co migrate-db`; the migration extension ships only in
+  Patreon builds. No DuckDB migration was performed. Details:
+  `research/coreprotect-duckdb-migration.md`.
+- Backup: `/mnt/HD2/Documents/minecraft-asp-server/cp25-20261210T062751Z`.
+
+### mc263 Paper 26.3 preview
+
+- Deployment-local `profiles/paper-26-3-b273`; `instances/mc263` was created
+  from a copy of `instances/main/world` and plugin data, excluding all JARs.
+- Paper 26.3-273, GriefPrevention 16.18.8, Geyser 2.12.2-b1332,
+  GrimAC 2.3.75-2771209, ViaVersion/ViaBackwards 5.12.4 (1517/831),
+  CoreProtect 25.0 and the 1.2.9-MC26.3 sleeping datapack.
+- Boot `Done (33.097s)`, zero `ERROR`/`Exception` lines, CoreProtect old
+  history readable. Details: `research/mc263-stack.md`.
+
+### Geyser 2.12.2-b1332
+
+- Applied to `main`, `trials` and `mc263`; `/geyser version` reports
+  `Bedrock: 26.40 - 26.70` and `No updates available`.
+- Verified on Paper 26.2 (`main`) and 26.3 (`mc263`); no Geyser config drift.
+- Backup: `/mnt/HD2/Documents/minecraft-asp-server/geyser-20261210T085024Z`.
+
+### State
+
+- All instances stopped after verification; root filesystem 1.5G free.
+- Remaining post-boot drift is the documented CommandWhitelist/GP rewrite;
+  Paper line-ending rewrites were synced into the preview profile.

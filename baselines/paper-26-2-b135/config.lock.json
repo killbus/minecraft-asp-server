@@ -52,13 +52,13 @@
     {
       "path": "plugins/CoreProtect/config.yml",
       "class": "source",
-      "sha256": "8a1a59ca1f1dec45f0f23c96030536ddff3bfcebdcf2358072a7ed28fd9633dc",
+      "sha256": "21bbe2cffe792678bfed0525840602c74076b8c59640337fb291f0bb8c0617d7",
       "placeholders": []
     },
     {
       "path": "plugins/CoreProtect/language.yml",
       "class": "source",
-      "sha256": "346632931844d94588ec5c3c8945477513ce6d54e331d813aaf48a548a34f802",
+      "sha256": "978df7e608232554d3b416163316cae2f56f57f04a2bfe3a547d7b0c7a52d453",
       "placeholders": []
     },
     {

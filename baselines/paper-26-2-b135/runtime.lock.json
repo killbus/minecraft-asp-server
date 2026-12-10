@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "notes": "Paper 26.2 build 135 runs one native primary save. Build-specific download URLs and existing artifact hashes retain the verification recorded on 2026-11-18; source URLs remain project references, and no latest endpoint is used. The datapack belongs to the default world only; selecting another save does not install it there.",
+  "notes": "Paper 26.2 build 135 runs one native primary save. Build-specific download URLs and existing artifact hashes retain the verification recorded on 2026-11-18, with CoreProtect 25.0 re-verified on 2026-12-10; source URLs remain project references, and no latest endpoint is used. The datapack belongs to the default world only; selecting another save does not install it there.",
   "datapack_directories": [
     "world/datapacks"
   ],
@@ -28,12 +28,12 @@
     {
       "id": "coreprotect",
       "kind": "plugin",
-      "path": "plugins/CoreProtect-CE-24.1.jar",
-      "version": "24.1",
+      "path": "plugins/CoreProtect-CE-25.0.jar",
+      "version": "25.0",
       "source": "https://coreprotect.net/",
-      "download_url": "https://cdn.modrinth.com/data/Lu3KuzdV/versions/3sehX6Sg/CoreProtect-CE-24.1.jar",
-      "notes": "coreprotect.net answers 403 to scripted clients; the Modrinth file is byte-identical to the locked JAR.",
-      "sha256": "a2acef7c06ef201355cef07d591a6055dfed358ad768faaaaaf4e276865ecc97"
+      "download_url": "https://cdn.modrinth.com/data/Lu3KuzdV/versions/PTDli43x/CoreProtect-CE-25.0.jar",
+      "notes": "Modrinth 25.0 release, declared support for Minecraft 26.3; sha256 computed from the downloaded file. The CE build does not include the Patreon database-migration extension.",
+      "sha256": "830ae2ed497dd9859444bc7ac675b1c23f064bfdb5edeae19a5d319279c06fed"
     },
     {
       "id": "floodgate",
@@ -49,11 +49,12 @@
       "id": "geyser-spigot",
       "kind": "plugin",
       "path": "plugins/Geyser-Spigot.jar",
-      "version": "2.12.1-SNAPSHOT",
-      "build": "b1302-cbd42b8a0c47cef046b408411508c67f82cd8e3c",
+      "version": "2.12.2-SNAPSHOT",
+      "build": "b1332-5ad2f9b",
       "source": "https://geysermc.org/download/",
-      "download_url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1302/downloads/spigot",
-      "sha256": "e13592d8ef907657eb9bae6f778dcb6ccb7f4a5b4641baeeb298ff5d13ccc92f"
+      "download_url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1332/downloads/spigot",
+      "notes": "Geyser 2.12.2 build 1332 adds Bedrock 26.70 support; verified on Paper 26.2 and 26.3.",
+      "sha256": "f70f53b6151619388d1fdc5ddf3df5862480aec790a6a7e084a4958608993199"
     },
     {
       "id": "griefprevention",
