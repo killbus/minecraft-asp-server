@@ -99,3 +99,17 @@ therefore pairs a 15.12.7 JAR with a 15.12.6 lock; restoring both returns to a
 known-inconsistent state and preflight will refuse. To roll `mc263` back
 operationally, either restore a 15.12.6 JAR from upstream or keep the 15.12.7
 JAR and re-pin the lock.
+
+## Follow-up cleanup (2026-12-14)
+
+- Deployment-local profile bundles `paper-26-2-b135`,
+  `paper-26-2-b135-trials`, and `paper-26-3-b273` now contain
+  `config/plugins/SkinsRestorer/noautoupdate.txt` and declare it in their
+  `config.lock.json` manifests.
+- `profiles/paper-26-3-b273/runtime.lock.json` no longer carries the obsolete
+  ViaVersion/ViaBackwards Jenkins `build` fields.
+- The mc263 rollback backup now also holds `SkinsRestorer-15.12.6.jar`
+  (`a85b4a370f988741c9a38f4d0498262edacbf3220314790ac1c127461996359c`), so it
+  pairs with the backed-up 15.12.6 lock.
+- `verify_runtime.py` stays exit `0` for `main`, `trials`, and `mc263` after the
+  profile and lock edits.
