@@ -212,10 +212,10 @@ Download endpoints:
   The legacy `api.geysermc.org/v1` and `download.geysermc.org/v1` APIs
   are gone (Not Found); the GeyserMC GitHub repos publish no
   Releases/tags.
-- ViaVersion / ViaBackwards (official CI lastStableBuild):
-  `https://ci.viaversion.com/job/<ViaVersion|ViaBackwards>/lastStableBuild/artifact/build/libs/<Name>-<ver>.jar`
-  Query the artifact name first via
-  `api/json?tree=buildNumber,artifacts[fileName]`.
+- ViaVersion / ViaBackwards (GitHub releases):
+  `https://github.com/ViaVersion/<ViaVersion|ViaBackwards>/releases/download/<ver>/<Name>-<ver>.jar`
+  These are version-specific artifacts; the retired Jenkins `lastStableBuild`
+  URL is a moving target and must not be pinned.
 
 Generic acceptance: the boot log shows `[Plugin] Enabling Plugin vX`
 with no `Failed to load plugin` / stack traces; plugin visible in
@@ -707,10 +707,10 @@ list at the end).
 | --- | --- | --- | --- | --- |
 | AdvancedSlimePaper | server (MC 26.1+ needs Java 25+) | https://github.com/InfernalSuite/AdvancedSlimePaper | https://infernalsuite.com/download/asp/ | 26.2.build.128-stable @ `817eeca` (2026-09-22, experimental) |
 | SWP (ASPaperPlugin) | slime-world management plugin, released with the server jar | as above | as above | 4.2.0-SNAPSHOT @ `817eeca` (same build as server) |
-| SkinsRestorer | skin restore/change | https://github.com/SkinsRestorer/SkinsRestorer | https://skinsrestorer.net/ | 15.12.6 |
+| SkinsRestorer | skin restore/change | https://github.com/SkinsRestorer/SkinsRestorer | https://skinsrestorer.net/ | 15.12.7 |
 | Geyser | Bedrock bridge; NetherNet signalling + UDP 19132 data plane (see 4.2) | https://github.com/GeyserMC/Geyser | https://geysermc.org/download/ | 2.12.1-b1302 |
 | Floodgate | Bedrock accounts joining Java servers | https://github.com/GeyserMC/Floodgate | https://geysermc.org/wiki/floodgate/ | 2.2.5-SNAPSHOT (b141) |
-| ViaVersion / ViaBackwards | cross-version protocol bridge | https://github.com/ViaVersion/ViaVersion | https://viaversion.com | 5.12.2-SNAPSHOT |
+| ViaVersion / ViaBackwards | cross-version protocol bridge | https://github.com/ViaVersion/ViaVersion | https://viaversion.com | 5.13.0 |
 
 Deprecated sources (do not cite):
 - https://docs.geysermc.org/ (404; current docs live under https://geysermc.org/wiki/)

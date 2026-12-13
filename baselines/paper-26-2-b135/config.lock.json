@@ -176,6 +176,12 @@
       "placeholders": []
     },
     {
+      "path": "plugins/SkinsRestorer/noautoupdate.txt",
+      "class": "source",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "placeholders": []
+    },
+    {
       "path": "plugins/spark/config.json",
       "class": "source",
       "sha256": "992ba9f3a4a7ce3de112eb95575328956fdc3ce6781c455ebce7b23db7e7da42",

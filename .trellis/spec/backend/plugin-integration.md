@@ -110,6 +110,12 @@ that materially change the requested gameplay. Do not leave requirements as
   post-boot drift and reapply behavior; never copy generated player state into
   the bundle just to make a directory match. Apply compares bytes, not YAML
   meaning. Do not promise post-boot `--check` cleanliness without checking it.
+- A plugin with an in-place self-updater must have that updater disabled in the
+  bundle before its JAR is hash-pinned; otherwise a successful boot can replace
+  a locked file and make the next preflight fail. SkinsRestorer uses the
+  `plugins/SkinsRestorer/noautoupdate.txt` sentinel (legacy `noupdate.txt`);
+  bundle the empty file and declare it like any other source. The remote
+  version check may remain enabled, because it does not rewrite the JAR.
 - Keep live instances out of source research. Stop and back up with the prior
   valid sources before changing local locks/templates; follow the current
   [backup contract](deployment-backup.md). Retain compatible binaries and state

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "notes": "Paper 26.2 build 135 runs one native primary save. Build-specific download URLs and existing artifact hashes retain the verification recorded on 2026-11-18, with CoreProtect 25.0 re-verified on 2026-12-10; source URLs remain project references, and no latest endpoint is used. The datapack belongs to the default world only; selecting another save does not install it there.",
+  "notes": "Paper 26.2 build 135 runs one native primary save. Build-specific download URLs and existing artifact hashes retain the verification recorded on 2026-11-18, with CoreProtect 25.0 re-verified on 2026-12-10 and SkinsRestorer 15.12.7 plus ViaVersion/ViaBackwards 5.13.0 re-verified on 2026-12-13; source URLs remain project references, and no latest endpoint is used. The datapack belongs to the default world only; selecting another save does not install it there.",
   "datapack_directories": [
     "world/datapacks"
   ],
@@ -91,30 +91,28 @@
       "id": "skinsrestorer",
       "kind": "plugin",
       "path": "plugins/SkinsRestorer.jar",
-      "version": "15.12.6",
+      "version": "15.12.7",
       "source": "https://skinsrestorer.net/",
-      "download_url": "https://github.com/SkinsRestorer/SkinsRestorer/releases/download/15.12.6/SkinsRestorer.jar",
-      "sha256": "a85b4a370f988741c9a38f4d0498262edacbf3220314790ac1c127461996359c"
+      "download_url": "https://github.com/SkinsRestorer/SkinsRestorer/releases/download/15.12.7/SkinsRestorer.jar",
+      "sha256": "d0e39d8bb2032e53a23ef9c9fc19bc2b8d0c08a130e28a77a9754089b4a1ccc3"
     },
     {
       "id": "viabackwards",
       "kind": "plugin",
       "path": "plugins/ViaBackwards.jar",
-      "version": "5.12.2-SNAPSHOT",
+      "version": "5.13.0",
       "source": "https://viaversion.com/backwards",
-      "download_url": "https://ci.viaversion.com/job/ViaBackwards/806/artifact/build/libs/ViaBackwards-5.12.2-SNAPSHOT.jar",
-      "notes": "Jenkins build 806 (2aec244) is the only build whose bytes match; Jenkins may prune it.",
-      "sha256": "a88617fa001469c3be0c8ba7f24a5bb2593294d176c1f81041d6bf4482c5d726"
+      "download_url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.0/ViaBackwards-5.13.0.jar",
+      "sha256": "29bf2a19ea4cb32029694053646fb4f60cddf71987394c1fd6e48444854bc0bf"
     },
     {
       "id": "viaversion",
       "kind": "plugin",
       "path": "plugins/ViaVersion.jar",
-      "version": "5.12.2-SNAPSHOT",
+      "version": "5.13.0",
       "source": "https://viaversion.com/",
-      "download_url": "https://ci.viaversion.com/job/ViaVersion/1478/artifact/build/libs/ViaVersion-5.12.2-SNAPSHOT.jar",
-      "notes": "Jenkins build 1478 (08776de) is the only build whose bytes match; Jenkins may prune it.",
-      "sha256": "5b76329e2c832746dac7cae47a8b688bcba8d31254b6872134e98ae7d5c561d4"
+      "download_url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.0/ViaVersion-5.13.0.jar",
+      "sha256": "ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f"
     },
     {
       "id": "mcpeachpies-multiplayer-sleeping",

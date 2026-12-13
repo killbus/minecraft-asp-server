@@ -1,0 +1,7 @@
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "Verify lock and hash changes preserve exact inventory semantics."}
+{"file": ".trellis/spec/backend/plugin-integration.md", "reason": "Check baseline/config/permission boundary and validation matrix."}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Check manifest/tree agreement and instance-state classification for the sentinel file."}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Check preflight, lease, and startup evidence requirements."}
+{"file": ".trellis/spec/guides/commit-discipline.md", "reason": "Commit scope and message discipline for the finished change."}
+{"file": ".trellis/tasks/12-13-skinsrestorer-via-5-13/design.md", "reason": "Acceptance source for exact versions, hashes, and rollback."}
+{"file": ".trellis/tasks/12-13-skinsrestorer-via-5-13/implement.md", "reason": "Checklist used to verify every rollout and validation step."}

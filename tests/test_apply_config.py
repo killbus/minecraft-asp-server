@@ -1018,6 +1018,13 @@ class RepositoryConfigTests(unittest.TestCase):
         self.assertEqual(
             "0ae3a85f123a2410db2a2ffd3b3357b71a15c069236e9bb07b5476fb32b3dddf",
             manifest["plugins/GriefPreventionData/config.yml"]["sha256"])
+        sentinel = manifest["plugins/SkinsRestorer/noautoupdate.txt"]
+        self.assertEqual("source", sentinel["class"])
+        self.assertEqual(
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            sentinel["sha256"])
+        self.assertEqual(
+            0, (BASELINE / "config/plugins/SkinsRestorer/noautoupdate.txt").stat().st_size)
         for relative in (
                 "plugins/GriefPreventionData/messages.yml",
                 "plugins/GriefPreventionData/PlayerData/069a79f4-44e9-4726-a5be-fca90238a0ea",

@@ -1,0 +1,8 @@
+{"file": ".trellis/spec/backend/runtime-inventory.md", "reason": "Exact runtime lock grammar, hash pinning, and installer/verifier contracts for the three plugin upgrades."}
+{"file": ".trellis/spec/backend/plugin-integration.md", "reason": "Required boundary for upgrading a plugin in the public baseline."}
+{"file": ".trellis/spec/backend/config-bundle.md", "reason": "Config bundle membership, manifest hashes, and classify() rules for adding noautoupdate.txt."}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Preflight refuses modified runtime JARs; production instances must be stopped and re-verified."}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Backup and rollback rules before replacing production JARs and locks."}
+{"file": ".trellis/tasks/12-13-skinsrestorer-via-5-13/design.md", "reason": "Exact artifact hashes, URLs, and rollout/rollback design."}
+{"file": ".trellis/tasks/12-13-skinsrestorer-via-5-13/implement.md", "reason": "Ordered implementation and validation checklist."}
+{"file": ".trellis/tasks/12-07-production-per-world-migration/research/mc263-stack.md", "reason": "mc263 is deployment-local; this records its profile and artifact context."}
