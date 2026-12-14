@@ -69,13 +69,13 @@
     {
       "id": "grimac",
       "kind": "plugin",
-      "path": "plugins/grimac-bukkit-2.3.75-1299a2a.jar",
-      "version": "2.3.75-1299a2a",
-      "build": "1299a2a",
+      "path": "plugins/grimac-bukkit-2.3.75-b87e1eb.jar",
+      "version": "2.3.75-b87e1eb",
+      "build": "b87e1eb",
       "source": "https://grim.ac/",
-      "download_url": "https://cdn.modrinth.com/data/LJNGWSvH/versions/QNc4r5Qj/grimac-bukkit-2.3.75-1299a2a.jar",
-      "notes": "Published on Modrinth's alpha channel; the GitHub release publishes no binary asset.",
-      "sha256": "080e01c5545695b7e755f705d73da49c5eae9b86d67f1425f88f2c7b414f8da9"
+      "download_url": "https://cdn.modrinth.com/data/LJNGWSvH/versions/qGw0ZWYM/grimac-bukkit-2.3.75-b87e1eb.jar",
+      "notes": "Published on Modrinth's alpha channel; the GitHub release publishes no binary asset. Pins PacketEvents 2.15.1+f34860d-SNAPSHOT.",
+      "sha256": "acfe67388d64bac7e48c125bde93f08873ccf321f3cd07f884721a49978e0e9e"
     },
     {
       "id": "luckperms",
