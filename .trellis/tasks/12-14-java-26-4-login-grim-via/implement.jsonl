@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Keep disposable deployments isolated and use the supported run and stop paths."}
+{"file":".trellis/spec/backend/runtime-inventory.md","reason":"Pin each comparison to a matching artifact inventory."}
+{"file":".trellis/spec/backend/plugin-integration.md","reason":"Verify the bundled dependency and use a real client for admission."}
+{"file":".trellis/tasks/12-14-java-26-4-login-grim-via/research/login.md","reason":"Keep prior observations and the 26.2-specific fix separate from 26.3 evidence."}

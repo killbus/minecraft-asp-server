@@ -1,0 +1,4 @@
+{"file":".trellis/spec/backend/instance-lifecycle.md","reason":"Check fixture isolation, preflight and clean shutdown."}
+{"file":".trellis/spec/backend/plugin-integration.md","reason":"Require client join evidence for the tested plugin combinations."}
+{"file":".trellis/spec/backend/runtime-inventory.md","reason":"Verify exact pins and absence of undeclared JARs."}
+{"file":".trellis/tasks/12-14-java-26-4-login-grim-via/research/login.md","reason":"Check upstream claims against actual observed versions and reported outcomes."}
