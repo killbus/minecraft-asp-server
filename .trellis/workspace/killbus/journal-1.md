@@ -866,3 +866,26 @@ Completed external backup/restore review decision (per-world per-instance) and e
 ### Status
 
 [OK] **Completed**
+
+
+## Session 29: Java 26.4 login: Grim PacketEvents state desync
+<!-- trellis-session: v=2 fp=1038ea5ded31119d -->
+
+**Date**: 2026-12-14
+**Task**: Java 26.4 login: Grim PacketEvents state desync
+**Branch**: `feat/griefprevention-plugin`
+
+### Summary
+
+Reproduced 26.3 login failures against original Grim (PE 2.14.1), passed no-Grim control and candidate b87e1eb (PE 2.15.1); confirmed with real 26.4 client; shipped Grim b87e1eb to production main/trials/mc263 and synced 26.2 baseline lock.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `480f677` | chore(runtime): pin Grim 2.3.75-b87e1eb for 26.2 and 26.3 |
+| `0fa2ed8` | docs(task): record Java 26.4 login Grim/Via investigation |
+
+### Status
+
+[OK] **Completed**

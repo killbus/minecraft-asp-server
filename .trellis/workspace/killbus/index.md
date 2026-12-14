@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 28
-- **Last Active**: 2026-12-07
+- **Total Sessions**: 29
+- **Last Active**: 2026-12-14
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~868 | Active |
+| `journal-1.md` | ~891 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 29 | 2026-12-14 | Java 26.4 login: Grim PacketEvents state desync | `480f677`, `0fa2ed8` | `feat/griefprevention-plugin` |
 | 28 | 2026-12-07 | Per-world per-instance enforcement, backup fixes, and offline restore | `ae9e332`, `c3a0227`, `25a9f4d` | `feat/griefprevention-plugin` |
 | 27 | 2026-12-06 | Complete GriefPrevention review and runtime validation | `6b3c643`, `9e9219e` | `feat/griefprevention-plugin` |
 | 26 | 2026-11-30 | Remove paper_profile, adopt ceremony, and heavy backup layers | `77fb1f9`, `bc2027a` | `main` |
