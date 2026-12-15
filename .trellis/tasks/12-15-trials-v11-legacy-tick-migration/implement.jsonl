@@ -1,0 +1,6 @@
+{"file": ".trellis/spec/backend/python-entry-environment.md", "reason": "The migration utility and tests must run on Python 3.11+ using only the standard library"}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "The world-only package preserves the one-native-save and level-name contract and must not package a second save or runtime projection"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Production instances are independent mutable roots; all migration and Paper validation work must remain outside them"}
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "The artifact remains pre-cutover and the eventual replacement requires an offline, verified rollback snapshot"}
+{"file": ".trellis/tasks/archive/2026-12/12-15-trials-v11-block-ticks-investigation/verification.md", "reason": "Established root cause, exact source counts, block-ID failures, Paper behavior, and command-block/force-load audit results"}
+{"file": ".trellis/tasks/12-15-trials-v11-legacy-tick-migration/design.md", "reason": "World-only composition, no-tick validation boundary, stale-tick preservation, evidence contract, and fail-closed migration rules"}
