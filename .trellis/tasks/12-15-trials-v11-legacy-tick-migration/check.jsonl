@@ -1,0 +1,5 @@
+{"file": ".trellis/tasks/12-15-trials-v11-legacy-tick-migration/prd.md", "reason": "Acceptance gate: source completeness, world-only content, no-tick preservation, pack behavior, immutability, and auditable packaging"}
+{"file": ".trellis/tasks/12-15-trials-v11-legacy-tick-migration/design.md", "reason": "Acceptance gate: only permitted NBT deltas, exact Paper tick multiset, no logging fallback, clean exclusion policy, and verified manifest"}
+{"file": ".trellis/spec/backend/python-entry-environment.md", "reason": "Acceptance gate: migration and verification commands execute with Python 3.11+ and no undeclared dependency"}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Acceptance gate: package has exactly one native save root and compatible level-name, with no server/runtime projection"}
+{"file": ".trellis/tasks/archive/2026-12/12-15-trials-v11-block-ticks-investigation/verification.md", "reason": "Acceptance gate: no accidental air/dirt remap, no dropped block-tick list, and no inferred command-block dependency"}

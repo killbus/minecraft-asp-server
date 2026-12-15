@@ -38,6 +38,7 @@ system. Rows marked `To fill` are scaffolding, not established project rules.
 | [Logging Guidelines](./logging-guidelines.md) | Structured logging, log levels | To fill |
 | [frpc Scenes](./frpc-scenes.md) | Declarative optional frpc process composition | Active |
 | [Single-world Startup](./single-world-start.md) | Native primary-save selection and single-world enforcement | Active |
+| [World Tick Migration](./world-tick-migration.md) | Offline legacy scheduled-tick normalization, safety bounds, and artifact ownership | Active |
 | [Instance Lifecycle](./instance-lifecycle.md) | Isolated instances, OS leases, direct JVM launch and per-instance snapshots | Active |
 | [Deployment Backup](./deployment-backup.md) | Duplicacy-native catalog v2 policy, offline state-only snapshots, mirrors and verification | Active |
 | [Historical Admission Observation](./admission-observation.md) | Frozen layout5 archive semantics, standalone verification only | Historical |

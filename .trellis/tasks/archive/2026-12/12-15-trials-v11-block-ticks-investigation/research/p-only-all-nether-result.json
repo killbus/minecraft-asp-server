@@ -1,0 +1,24 @@
+{
+  "pid": 22264,
+  "exit_code": 0,
+  "startup_done": true,
+  "startup_line": "Done (5.106s)!",
+  "preparing_trials": true,
+  "fire_probe_ok": true,
+  "socket_lines": [
+    "TCP    10.1.1.120:2660        198.18.46.32:443       ESTABLISHED     22264",
+    "TCP    10.1.1.120:2664        198.18.46.57:443       ESTABLISHED     22264",
+    "TCP    10.1.1.120:5709        198.18.48.161:443      ESTABLISHED     22264",
+    "TCP    10.1.1.120:5710        198.18.102.229:443     ESTABLISHED     22264",
+    "TCP    10.1.1.120:5711        198.18.102.229:443     ESTABLISHED     22264",
+    "TCP    10.1.1.120:9195        198.18.105.209:443     ESTABLISHED     22264",
+    "TCP    127.0.0.1:25566        0.0.0.0:0              LISTENING       22264"
+  ],
+  "public_listeners": [],
+  "geyser_loopback_error": true,
+  "block_tick_errors": [],
+  "fatal_markers": [
+    "at java.base/java.lang.Thread.run(Thread.java:1474) ~[?:?]"
+  ],
+  "log": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\12-15-trials-v11-block-ticks-investigation\\research\\repair-all-nether-console.log"
+}

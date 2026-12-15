@@ -1,0 +1,10 @@
+{
+  "startup_done": true,
+  "exit_code": 0,
+  "ground_below_ok": true,
+  "ground_below_water": false,
+  "armor_stand_positions": [],
+  "block_tick_error_count_second_boot": 0,
+  "geyser_loopback_error": true,
+  "log": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\12-15-trials-v11-local-pilot\\research\\ground-probe-console.log"
+}

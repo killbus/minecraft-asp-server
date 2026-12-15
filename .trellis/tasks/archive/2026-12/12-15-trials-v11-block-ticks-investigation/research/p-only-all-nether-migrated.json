@@ -1,0 +1,169 @@
+[
+  {
+    "region": "r.-1.0.mca",
+    "chunk": [
+      -11,
+      19
+    ],
+    "data_version": 4903,
+    "expected_ticks": 1,
+    "block_ticks": [
+      {
+        "z": 306,
+        "y": 81,
+        "x": -161,
+        "t": 24,
+        "p": 0,
+        "i": "minecraft:dirt"
+      }
+    ]
+  },
+  {
+    "region": "r.0.-1.mca",
+    "chunk": [
+      0,
+      -11
+    ],
+    "data_version": 4903,
+    "expected_ticks": 1,
+    "block_ticks": [
+      {
+        "z": -162,
+        "y": 10,
+        "x": 8,
+        "t": 25,
+        "p": 0,
+        "i": "minecraft:dirt"
+      }
+    ]
+  },
+  {
+    "region": "r.0.0.mca",
+    "chunk": [
+      0,
+      19
+    ],
+    "data_version": 4903,
+    "expected_ticks": 5,
+    "block_ticks": [
+      {
+        "z": 309,
+        "y": 59,
+        "x": 8,
+        "t": 0,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 304,
+        "y": 58,
+        "x": 8,
+        "t": 14,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 308,
+        "y": 58,
+        "x": 10,
+        "t": 14,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 305,
+        "y": 59,
+        "x": 4,
+        "t": 21,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 306,
+        "y": 59,
+        "x": 4,
+        "t": 32,
+        "p": 0,
+        "i": "minecraft:dirt"
+      }
+    ]
+  },
+  {
+    "region": "r.1.-1.mca",
+    "chunk": [
+      33,
+      -9
+    ],
+    "data_version": 4903,
+    "expected_ticks": 2,
+    "block_ticks": [
+      {
+        "z": -130,
+        "y": 79,
+        "x": 538,
+        "t": 15,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": -130,
+        "y": 79,
+        "x": 533,
+        "t": 32,
+        "p": 0,
+        "i": "minecraft:dirt"
+      }
+    ]
+  },
+  {
+    "region": "r.1.0.mca",
+    "chunk": [
+      32,
+      17
+    ],
+    "data_version": 4903,
+    "expected_ticks": 5,
+    "block_ticks": [
+      {
+        "z": 278,
+        "y": 91,
+        "x": 517,
+        "t": 3,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 278,
+        "y": 91,
+        "x": 513,
+        "t": 18,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 279,
+        "y": 91,
+        "x": 513,
+        "t": 30,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 279,
+        "y": 91,
+        "x": 512,
+        "t": 31,
+        "p": 0,
+        "i": "minecraft:dirt"
+      },
+      {
+        "z": 278,
+        "y": 92,
+        "x": 512,
+        "t": 33,
+        "p": 0,
+        "i": "minecraft:dirt"
+      }
+    ]
+  }
+]

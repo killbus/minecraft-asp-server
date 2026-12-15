@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/index.md", "reason": "Discover the project's active backend contracts and decide where the durable migration spec belongs"}
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "Align the asset boundary with native save preparation, startup preparation, and deployment ownership"}
+{"file": ".trellis/spec/backend/python-entry-environment.md", "reason": "Keep the generalized migration CLI standard-library-only and compatible with the repository's Python 3.11+ execution contract"}
+{"file": ".trellis/tasks/12-15-trials-migration-asset-boundaries/research/asset-inventory.md", "reason": "Ground the ownership decision in the actual assets, paths, sizes, and current git-ignore policy"}

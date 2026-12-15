@@ -1,0 +1,46 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 2,
+  "system_context": {
+    "production_entries": [
+      "scripts/migrate_legacy_block_ticks.py:1242 defines the `check` and `migrate` CLI parsers via `build_parser()`.",
+      "scripts/migrate_legacy_block_ticks.py:1257 defines `main()` and reads the parsed arguments before calling `run()`.",
+      "scripts/migrate_legacy_block_ticks.py:1269 is the `__main__` process entrypoint."
+    ],
+    "upstream_callers": [
+      "No repository launcher or service wraps this CLI; it is an operator-invoked standalone script.",
+      "tests/test_migrate_legacy_block_ticks.py:147 parses CLI arguments and tests/test_migrate_legacy_block_ticks.py:165 calls `run()` directly."
+    ],
+    "downstream_dependencies": [
+      "scripts/migrate_legacy_block_ticks.py:3-22 uses only the Python standard library and has no repository-module dependency.",
+      "scripts/migrate_legacy_block_ticks.py:1007 reads the explicit source ZIP and scripts/migrate_legacy_block_ticks.py:1226 writes the explicit report path."
+    ],
+    "module_and_spec_responsibility": "scripts/migrate_legacy_block_ticks.py:431 validates the datapack segment, scripts/migrate_legacy_block_ticks.py:546 validates output and report paths, and scripts/migrate_legacy_block_ticks.py:983-1084 transforms only explicit inputs into a world-only tree. tests/test_migrate_legacy_block_ticks.py:134 pins the CLI behavior with synthetic fixtures. The locked contract is .trellis/tasks/12-15-generalize-legacy-tick-tooling/design.md sections 3-6."
+  },
+  "spec_conformance_summary": "All Round 2 revisions conform to the locked design. The CLI has no Trials-specific defaults, requires explicit source/hash/datapack policy inputs for both subcommands and explicit output/report for migrate, validates datapack names before staging, rejects migrate report paths inside explicit inputs before staging, preserves NBT/world-only/atomic/no-overwrite behavior, and introduces no second launcher or migration path.",
+  "test_assertion_review": "The focused suite passes 17 tests and Ruff reports no issues. The revision replaces the Trials-specific fixture label with `SAVE_ROOT = 'Synthetic Save'`, adds runtime refusal coverage for source-hash mismatch, existing output, output/input overlap, and migrate reports inside the datapack input, and asserts no output/report creation plus input preservation. Existing transformation, stale-tick, path, and unsafe-name tests remain neutral and production/Paper/network independent.",
+  "blocking_findings": [],
+  "resolved_previous": [
+    {
+      "id": "F1",
+      "resolution": "Resolved: tests/test_migrate_legacy_block_ticks.py:14 uses the neutral `Synthetic Save`; tests/test_migrate_legacy_block_ticks.py:119-127 constructs archive paths from it, and no Trials literal remains in the test file."
+    },
+    {
+      "id": "F2",
+      "resolution": "Resolved: tests/test_migrate_legacy_block_ticks.py:388 adds source-hash mismatch refusal, tests/test_migrate_legacy_block_ticks.py:417 adds existing-output refusal, and tests/test_migrate_legacy_block_ticks.py:430 adds output/input overlap refusal with no staging or report artifacts."
+    },
+    {
+      "id": "F3",
+      "resolution": "Resolved: scripts/migrate_legacy_block_ticks.py:566-569 rejects a report equal to or inside either input before staging; tests/test_migrate_legacy_block_ticks.py:470 verifies refusal and byte-identical datapack contents."
+    }
+  ],
+  "withdrawn": [],
+  "follow_ups": [],
+  "discarded_count": {
+    "unreachable": 0,
+    "out_of_scope": 0,
+    "no_clause": 0
+  },
+  "escalation_reason": ""
+}

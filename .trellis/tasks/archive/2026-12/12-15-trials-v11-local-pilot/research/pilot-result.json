@@ -1,0 +1,22 @@
+{
+  "pid": 20860,
+  "exit_code": 0,
+  "startup_done": true,
+  "startup_line": "Done (5.749s)!",
+  "preparing_trials": true,
+  "datapack_enabled": true,
+  "respawn_radius_zero": true,
+  "waiting_floor_ok": true,
+  "waiting_center_air_ok": true,
+  "waiting_glass_ok": true,
+  "spawn_feet_air_ok": true,
+  "spawn_head_air_ok": true,
+  "armor_stand_pos_lines": [],
+  "no_entity_lines": 0,
+  "fatal_markers": [
+    "java.net.ConnectException: 127.0.0.1:19142 is this host's own media endpoint, which players only reach through the PROXY protocol relays",
+    "at java.base/java.lang.Thread.run(Thread.java:1474) ~[?:?]",
+    "Suppressed: java.util.concurrent.CompletionException: Rethrowing promise failure cause"
+  ],
+  "log": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\12-15-trials-v11-local-pilot\\research\\pilot-console.log"
+}

@@ -1,0 +1,44 @@
+{
+  "chunk": [
+    -31,
+    -180
+  ],
+  "patched_legacy_tick": {
+    "i": "minecraft:water",
+    "p": 0
+  },
+  "after_paper_migration": [
+    {
+      "z": -2874,
+      "y": 36,
+      "x": -496,
+      "t": 5,
+      "p": 0,
+      "i": "minecraft:water"
+    },
+    {
+      "z": -2875,
+      "y": 36,
+      "x": -496,
+      "t": 5,
+      "p": 0,
+      "i": "minecraft:water"
+    },
+    {
+      "z": -2876,
+      "y": 36,
+      "x": -495,
+      "t": 5,
+      "p": 0,
+      "i": "minecraft:water"
+    },
+    {
+      "z": -2875,
+      "y": 36,
+      "x": -495,
+      "t": 5,
+      "p": 0,
+      "i": "minecraft:water"
+    }
+  ]
+}

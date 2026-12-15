@@ -1,0 +1,3 @@
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "native save and startup contract for the isolated Trials v1.1 copy"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "isolated instance boot, lease and graceful-stop constraints"}
+{"file": "docs/SINGLE-WORLD-SOP.md", "reason": "operator procedure for prepared saves and Trials coordinates"}

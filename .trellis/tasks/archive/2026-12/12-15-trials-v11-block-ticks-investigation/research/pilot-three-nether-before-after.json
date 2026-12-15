@@ -1,0 +1,216 @@
+{
+  "dimension": "the_nether",
+  "region": "r.0.-1.mca",
+  "chunks": [
+    {
+      "chunk": [
+        1,
+        -8
+      ],
+      "source": {
+        "data_version": null,
+        "root_keys": [
+          "Level"
+        ],
+        "tile_ticks": [
+          {
+            "t": 17,
+            "z": -119,
+            "y": 99,
+            "x": 25,
+            "i": 51
+          },
+          {
+            "t": 25,
+            "z": -120,
+            "y": 99,
+            "x": 23,
+            "i": 51
+          },
+          {
+            "t": 25,
+            "z": -119,
+            "y": 99,
+            "x": 29,
+            "i": 51
+          },
+          {
+            "t": 2,
+            "z": -119,
+            "y": 99,
+            "x": 30,
+            "i": 51
+          }
+        ],
+        "legacy_block_entities": [],
+        "tick_target_blocks": [
+          {
+            "position": [
+              25,
+              99,
+              -119
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          },
+          {
+            "position": [
+              23,
+              99,
+              -120
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          },
+          {
+            "position": [
+              29,
+              99,
+              -119
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          },
+          {
+            "position": [
+              30,
+              99,
+              -119
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          }
+        ]
+      },
+      "after_first_pilot_boot": {
+        "data_version": 4903,
+        "block_ticks": [],
+        "tile_ticks": null
+      }
+    },
+    {
+      "chunk": [
+        1,
+        -9
+      ],
+      "source": {
+        "data_version": null,
+        "root_keys": [
+          "Level"
+        ],
+        "tile_ticks": [
+          {
+            "t": 19,
+            "z": -130,
+            "y": 98,
+            "x": 30,
+            "i": 51
+          },
+          {
+            "t": 31,
+            "z": -134,
+            "y": 98,
+            "x": 29,
+            "i": 51
+          },
+          {
+            "t": 26,
+            "z": -131,
+            "y": 98,
+            "x": 28,
+            "i": 51
+          },
+          {
+            "t": 10,
+            "z": -132,
+            "y": 97,
+            "x": 25,
+            "i": 51
+          }
+        ],
+        "legacy_block_entities": [],
+        "tick_target_blocks": [
+          {
+            "position": [
+              30,
+              98,
+              -130
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          },
+          {
+            "position": [
+              29,
+              98,
+              -134
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          },
+          {
+            "position": [
+              28,
+              98,
+              -131
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          },
+          {
+            "position": [
+              25,
+              97,
+              -132
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          }
+        ]
+      },
+      "after_first_pilot_boot": {
+        "data_version": 4903,
+        "block_ticks": [],
+        "tile_ticks": null
+      }
+    },
+    {
+      "chunk": [
+        0,
+        -11
+      ],
+      "source": {
+        "data_version": null,
+        "root_keys": [
+          "Level"
+        ],
+        "tile_ticks": [
+          {
+            "t": 25,
+            "z": -162,
+            "y": 10,
+            "x": 8,
+            "i": 51
+          }
+        ],
+        "legacy_block_entities": [],
+        "tick_target_blocks": [
+          {
+            "position": [
+              8,
+              10,
+              -162
+            ],
+            "legacy_block_id": 51,
+            "legacy_metadata": 15
+          }
+        ]
+      },
+      "after_first_pilot_boot": {
+        "data_version": 4903,
+        "block_ticks": [],
+        "tile_ticks": null
+      }
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "overworld": {
+    "ticket_types": {
+      "minecraft:forced": 127
+    },
+    "forced_chunk_count": 127,
+    "affected_force_loaded_chunks": []
+  },
+  "the_nether": {
+    "ticket_types": {},
+    "forced_chunk_count": 0,
+    "affected_force_loaded_chunks": []
+  },
+  "the_end": {
+    "ticket_types": {},
+    "forced_chunk_count": 0,
+    "affected_force_loaded_chunks": []
+  }
+}
