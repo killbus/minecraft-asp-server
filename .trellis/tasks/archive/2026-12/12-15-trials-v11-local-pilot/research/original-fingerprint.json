@@ -1,0 +1,13 @@
+{
+  "world": {
+    "files": 718,
+    "bytes": 1010973737,
+    "tree_sha256": "4a714d6e6accb70cce2b11d24875b1c9e129590de525d633080b2c8c3e1058ce"
+  },
+  "trials_arrival": {
+    "files": 7,
+    "bytes": 1335,
+    "tree_sha256": "44d22f4f1b8e9bf219988ba35e849306d3185d47ee7426fc8ad0d4f09a82fb2d"
+  },
+  "level_dat_sha256": "f48762391fe4250bfca76353be7ab462710d46f562cd2c69fcc1406134a16589"
+}

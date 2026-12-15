@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/backend/single-world-start.md", "reason": "verify the pilot preserves the single-save and level.dat contract"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "verify loopback isolation and graceful shutdown"}

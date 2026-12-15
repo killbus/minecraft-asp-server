@@ -1,0 +1,648 @@
+Starting org.bukkit.craftbukkit.Main
+[11:09:11 INFO]: [bootstrap] Running Java 25 (OpenJDK 64-Bit Server VM 25.0.4+7-LTS; Eclipse Adoptium Temurin-25.0.4+7) on Windows 11 10.0 (amd64)
+[11:09:11 INFO]: [bootstrap] Loading Paper 26.2-135-ver/26.2@e4d6dfd (2026-10-25T11:18:00Z) for Minecraft 26.2
+[11:09:11 INFO]: [PluginInitializerManager] Initializing plugins...
+[33;1m[11:09:11 WARN]: [oshi.util.platform.windows.WmiQueryHandler] COM exception querying Win32_Processor, which might not be on your system. Will not attempt to query it again. Error was -2147217405: (HRESULT: 80041003)
+[m[33;1m[11:09:11 WARN]: [oshi.util.platform.windows.WmiQueryHandler] COM exception querying Win32_Processor, which might not be on your system. Will not attempt to query it again. Error was -2147217405: (HRESULT: 80041003)
+[m[33;1m[11:09:11 WARN]: [oshi.util.platform.windows.WmiQueryHandler] COM exception querying Win32_PhysicalMemory, which might not be on your system. Will not attempt to query it again. Error was -2147217405: (HRESULT: 80041003)
+[m[11:09:11 INFO]: [PluginInitializerManager] Initialized 9 plugins
+[11:09:11 INFO]: [PluginInitializerManager] Bukkit plugins (9):
+ - CommandWhitelist (2.13.1), CoreProtect (24.1), Geyser-Spigot (2.12.1-SNAPSHOT), GrimAC (2.3.75-b87e1eb), LuckPerms (5.5.71), SkinsRestorer (15.12.7), ViaBackwards (5.13.0), ViaVersion (5.13.1-SNAPSHOT), floodgate (2.2.5-SNAPSHOT (b141-81b65cc))
+[33;1m[11:09:12 WARN]: [oshi.util.platform.windows.WmiQueryHandler] COM exception querying Win32_OperatingSystem, which might not be on your system. Will not attempt to query it again. Error was -2147217405: (HRESULT: 80041003)
+[mWARNING: A terminally deprecated method in sun.misc.Unsafe has been called
+WARNING: sun.misc.Unsafe::objectFieldOffset has been called by org.joml.MemUtil$MemUtilUnsafe (file:/D:/Repositories/minecraft-asp-server/.tmp/trials-v11-pilot-20261215-r2/libraries/org/joml/joml/1.10.8/joml-1.10.8.jar)
+WARNING: Please consider reporting this to the maintainers of class org.joml.MemUtil$MemUtilUnsafe
+WARNING: sun.misc.Unsafe::objectFieldOffset will be removed in a future release
+[11:09:17 INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Initialising converters for DataConverter...
+[11:09:17 INFO]: Environment: Environment[sessionHost=https://sessionserver.mojang.com, servicesHost=https://api.minecraftservices.com, profilesHost=https://api.mojang.com, name=PROD]
+[11:09:17 INFO]: [ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry] Finished initialising converters for DataConverter in 789.8ms
+[11:09:20 INFO]: Loaded 1585 recipes
+[11:09:20 INFO]: Loaded 1688 advancements
+[11:09:20 INFO]: Starting minecraft server version 26.2
+[11:09:20 INFO]: Loading properties
+[11:09:20 INFO]: This server is running Paper version 26.2-135-ver/26.2@e4d6dfd (2026-10-25T11:18:00Z) (Implementing API version 26.2.build.135-stable)
+[11:09:20 INFO]: [spark] This server bundles the spark profiler. For more information please visit https://docs.papermc.io/paper/profiling
+[11:09:20 INFO]: Using 4 threads for Netty based IO
+[11:09:20 INFO]: Server Ping Player Sample Count: 12
+[11:09:21 INFO]: [MoonriseCommon] Paper is using 1 worker threads, 1 I/O threads
+[11:09:21 INFO]: Default game type: SURVIVAL
+[11:09:21 INFO]: Generating keypair
+[11:09:21 INFO]: Starting Minecraft server on 127.0.0.1:25566
+> 
+  
+[11:09:21 INFO]: Paper: Using Java compression from Velocity.
+> 
+  
+[11:09:21 INFO]: Paper: Using Java cipher from Velocity.
+> 
+  
+[11:09:22 INFO]: [ViaVersion] Loading server plugin ViaVersion v5.13.1-SNAPSHOT
+> 
+  
+[11:09:22 INFO]: [ViaVersion] ViaVersion 5.13.1-SNAPSHOT is now loaded. Registering protocol transformers and injecting...
+> 
+  
+[11:09:23 INFO]: [ViaBackwards] Loading translations...
+> 
+  
+[11:09:23 INFO]: [ViaBackwards] Registering protocols...
+> 
+  
+[11:09:23 INFO]: [floodgate] Loading server plugin floodgate v2.2.5-SNAPSHOT (b141-81b65cc)
+> 
+  
+[11:09:24 INFO]: [floodgate] Took 1,089ms to boot Floodgate
+> 
+  
+[11:09:24 INFO]: [ViaBackwards] Loading server plugin ViaBackwards v5.13.0
+> 
+  
+[11:09:24 INFO]: [Geyser-Spigot] Loading server plugin Geyser-Spigot v2.12.1-SNAPSHOT
+> 
+  
+[11:09:25 INFO]: [Geyser-Spigot] Loading extensions...
+> 
+  
+[11:09:25 INFO]: [Geyser-Spigot] Loaded 0 extension(s)
+> 
+  
+[11:09:25 INFO]: [LuckPerms] Loading server plugin LuckPerms v5.5.71
+> 
+  
+[11:09:25 INFO]: [LuckPerms] Loading configuration...
+> 
+  
+[11:09:25 INFO]: [SkinsRestorer] Loading server plugin SkinsRestorer v15.12.7
+> 
+  
+[11:09:25 INFO]: [GrimAC] Loading server plugin GrimAC v2.3.75-b87e1eb
+> 
+  
+[11:09:25 INFO]: [GrimAC] Loading PacketEvents...
+> 
+  
+[11:09:26 INFO]: [96m[packetevents] [0mLoading packetevents...
+> 
+  
+[11:09:27 INFO]: [96m[packetevents] [0mLoading block mappings for V_26_4/24...
+> 
+  
+[11:09:27 INFO]: [96m[packetevents] [0mFinished loading block mappings for V_26_4/24 in 429.6529ms
+> 
+  
+[11:09:28 INFO]: [96m[packetevents] [0mLoaded packetevents v2.15.1+f34860d-SNAPSHOT for GrimAC
+> 
+  
+[11:09:28 INFO]: [96m[packetevents] [0mLoading block mappings for V_26_2/22...
+> 
+  
+[11:09:28 INFO]: [CoreProtect] Loading server plugin CoreProtect v24.1
+> 
+  
+[11:09:28 INFO]: [CommandWhitelist] Loading server plugin CommandWhitelist v2.13.1
+> 
+  
+[11:09:28 INFO]: [LuckPerms] Enabling LuckPerms v5.5.71
+> 
+  
+[11:09:28 INFO]: [96m       [36m __    [0m
+> 
+  
+[11:09:28 INFO]: [96m  |    [36m|__)   [32mLuckPerms[0m [96mv5.5.71[0m
+> 
+  
+[11:09:28 INFO]: [96m  |___ [36m|      [90mRunning on Bukkit - Paper[0m
+> 
+  
+[11:09:28 INFO]: 
+> 
+  
+[11:09:28 INFO]: [LuckPerms] Loading storage provider... [H2]
+> 
+  
+[11:09:28 INFO]: [96m[packetevents] [0mFinished loading block mappings for V_26_2/22 in 491.2834ms
+> 
+  
+[11:09:29 INFO]: [LuckPerms] Loading internal permission managers...
+> 
+  
+[11:09:29 INFO]: [LuckPerms] Performing initial data load...
+> 
+  
+[11:09:29 INFO]: [LuckPerms] Successfully enabled. (took 1286ms)
+> 
+  
+[11:09:29 INFO]: [SkinsRestorer] Enabling SkinsRestorer v15.12.7
+> 
+  
+[11:09:30 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1mRunning on Minecraft [33;1m26.2.0[32;1m.[0;39m
+> 
+  
+[11:09:30 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39mFloodgate skin listener registered[0;39m
+> 
+  
+[11:09:31 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39mUsing paper join listener![0;39m
+> 
+  
+[11:09:31 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39mAuto updater was manually disabled. This is not recommended, as it will prevent the plugin from updating automatically. See why at: https://skinsrestorer.net/docs/configuration/auto-update[0;39m
+> 
+  
+[33;1m[11:09:31 WARN]: **** SERVER IS RUNNING IN OFFLINE/INSECURE MODE!
+[m> 
+  
+[33;1m[11:09:31 WARN]: The server will make no attempt to authenticate usernames. Beware.
+[m> 
+  
+[33;1m[11:09:31 WARN]: While this makes the game possible to play without internet access, it also opens up the ability for hackers to connect with any username they choose.
+[m> 
+  
+[33;1m[11:09:31 WARN]: To change this, set "online-mode" to "true" in the server.properties file.
+[m> 
+  
+[11:09:31 INFO]: Preparing level "trials"
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m----------------------------------------------[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    +===================+[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    |   SkinsRestorer   |[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    |-------------------|[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    |  [34;1m[4m[21mStandalone Mode[0;39m[32;1m  |[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m    +===================+[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m----------------------------------------------[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[36;1m    Version: [32;1m15.12.7[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[36;1m    Commit: [32;1m14fdec7[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[33;1m    The updater is disabled using noautoupdate.txt[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[32;1m----------------------------------------------[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[34;1mDo you have issues? Read our troubleshooting guide: [33;1mhttps://skinsrestorer.net/docs/troubleshooting[0;39m
+> 
+  
+[11:09:32 INFO]: [33;1m[[32;22mSkinsRestorer[33;1m] [0;39m[34;1mWant to support SkinsRestorer or receive priority support? Become a supporter: [33;1mhttps://skinsrestorer.net/pricing[0;39m
+> 
+  
+[11:09:32 INFO]: Loading 355 persistent chunks for level 'minecraft:overworld'...
+> 
+  
+[11:09:32 INFO]: Preparing spawn area: 2%
+> 
+  
+[11:09:32 INFO]: Preparing spawn area: 2%
+> 
+  
+[11:09:33 INFO]: Preparing spawn area: 2%
+> 
+  
+[11:09:34 INFO]: Prepared spawn area in 2046 ms
+> 
+  
+[11:09:34 INFO]: Loading 0 persistent chunks for level 'minecraft:the_nether'...
+> 
+  
+[11:09:34 INFO]: Prepared spawn area in 1 ms
+> 
+  
+[11:09:34 INFO]: Loading 0 persistent chunks for level 'minecraft:the_end'...
+> 
+  
+[11:09:34 INFO]: Prepared spawn area in 2 ms
+> 
+  
+[11:09:34 INFO]: Done preparing level "trials" (3.124s)
+> 
+  
+[11:09:34 INFO]: [ViaVersion] Enabling ViaVersion v5.13.1-SNAPSHOT
+> 
+  
+[11:09:34 INFO]: [ViaVersion] ViaVersion detected server version: 26.2 (776)
+> 
+  
+[11:09:34 INFO]: [ViaVersion] The Vanilla protocol of Minecraft 1.20.5-1.21.4 is easily exploitable. If you don't need to support these versions, consider adding them to block-versions in the ViaVersion config: "1.20.5-1.20.6", "1.21-1.21.1", "1.21.2-1.21.3", "1.21.4"
+> 
+  
+[11:09:34 INFO]: [floodgate] Enabling floodgate v2.2.5-SNAPSHOT (b141-81b65cc)
+> 
+  
+[11:09:34 INFO]: [ViaBackwards] Enabling ViaBackwards v5.13.0
+> 
+  
+[11:09:34 INFO]: [Geyser-Spigot] Enabling Geyser-Spigot v2.12.1-SNAPSHOT
+> 
+  
+[11:09:36 INFO]: [GrimAC] Enabling GrimAC v2.3.75-b87e1eb
+> 
+  
+[11:09:36 INFO]: [GrimAC] Registering packets...
+> 
+  
+[11:09:36 INFO]: [GrimAC] Registering tick schedulers...
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [grim-datastore] SQLite engine 3.49.1 — using modern dialect
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [v2-bootstrap] grim:grim_players (players): 0 migration(s)
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [v2-bootstrap] grim:grim_settings (settings): 0 migration(s)
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [v2-bootstrap] grim:grim_violations (violations): 0 migration(s)
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [v2-bootstrap] grim:grim_checks (checks): 0 migration(s)
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [v2-bootstrap] grim:grim_sessions (sessions): 0 migration(s)
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [v2-bootstrap] grim:server_startups (server_startups): 0 migration(s)
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [grim-datastore] v2 cutover complete: 1 v2 backend(s), ac.grim.grimac.internal.storage.core.V2Routes@76cddf25 routes installed, 0 legacy backends
+> 
+  
+[11:09:36 INFO]: [grim-datastore] [grim-datastore] storage startup claimed: serverName='ChangeMe' instanceId=476f3e64-9210-4eb7-b427-412c55c06f18 startupId=59ee672c-010d-4d0b-986c-6b01cecf4aba fence=8061ea72-0944-4f09-ad4b-33a46e214dfc.
+> 
+  
+[33;1m[11:09:36 WARN]: [GrimAC] GrimAC has detected that you have installed ViaBackwards on a 1.21.2+ server.
+[m> 
+  
+[33;1m[11:09:36 WARN]: [GrimAC] This setup is currently unsupported and you will experience issues with older clients using vehicles.
+[m> 
+  
+[11:09:36 INFO]: [GrimAC] LuckPerms detected
+> 
+  
+[11:09:36 INFO]: [CoreProtect] Enabling CoreProtect v24.1
+> 
+  
+[33;1m[11:09:36 WARN]: [oshi.util.platform.windows.WmiQueryHandler] COM exception querying Win32_Processor, which might not be on your system. Will not attempt to query it again. Error was -2147217405: (HRESULT: 80041003)
+[m> 
+  
+[33;1m[11:09:36 WARN]: [oshi.util.platform.windows.WmiQueryHandler] COM exception querying Win32_Processor, which might not be on your system. Will not attempt to query it again. Error was -2147217405: (HRESULT: 80041003)
+[m> 
+  
+[11:09:37 INFO]: [CoreProtect] CoreProtect Community Edition has been successfully enabled![97m [0m
+> 
+  
+[11:09:37 INFO]: [CoreProtect] Using SQLite for data storage.
+> 
+  
+[11:09:37 INFO]: --------------------
+> 
+  
+[11:09:37 INFO]: [CoreProtect] Enjoy CoreProtect? Join our Discord!
+> 
+  
+[11:09:37 INFO]: [CoreProtect] Discord: www.coreprotect.net/discord/
+> 
+  
+[11:09:37 INFO]: --------------------
+> 
+  
+[11:09:37 INFO]: [CommandWhitelist] Enabling CommandWhitelist v2.13.1
+> 
+  
+[11:09:37 INFO]: [spark] Starting background profiler...
+> 
+  
+[11:09:37 INFO]: [spark] The async-profiler engine is not supported for your os/arch (windows11/amd64), so the built-in Java engine will be used instead.
+> 
+  
+[11:09:39 INFO]: [Geyser-Spigot] ******************************************
+> 
+  
+[11:09:39 INFO]: [Geyser-Spigot] 
+> 
+  
+[11:09:39 INFO]: [Geyser-Spigot] Loading Geyser version 2.12.1-b1302 (git-master-cbd42b8)
+> 
+  
+[11:09:39 INFO]: [Geyser-Spigot] 
+> 
+  
+[11:09:39 INFO]: [Geyser-Spigot] ******************************************
+> 
+  
+[11:09:41 INFO]: [Geyser-Spigot] Registered 199 custom block overrides.
+> 
+  
+[11:09:41 INFO]: [Geyser-Spigot] Registered 2 custom block item overrides.
+> 
+  
+[11:09:41 INFO]: [Geyser-Spigot] Registered 7 custom blocks.
+> 
+  
+[11:09:43 INFO]: [Geyser-Spigot] Registered 1 custom items
+> 
+  
+[33;1m[11:09:43 WARN]: [Geyser-Spigot] Geyser is configured to expect PROXY protocol on the WebRTC port, so players can only reach NetherNet through the relays in "webrtc-proxy-protocol-relays".
+[m> 
+  
+[33;1m[11:09:43 WARN]: [Geyser-Spigot] If you do not know what this is, open the Geyser config, and empty "webrtc-proxy-protocol-relays" under the "advanced/bedrock" section.
+[m> 
+  
+[33;1m[11:09:43 WARN]: [Geyser-Spigot] Geyser is configured to use proxy protocol when connecting to the Java server.
+[m> 
+  
+[33;1m[11:09:43 WARN]: [Geyser-Spigot] If you do not know what this is, open the Geyser config, and set "use-haproxy-protocol" under the  "advanced/java" section to "false".
+[m> 
+  
+[33;1m[11:09:44 WARN]: [Geyser-Spigot] The Bedrock "address" 127.0.0.1 is a loopback address which only accepts connections from this machine. NetherNet cannot work that way: every player will time out, including ones on this machine. Set "address" in the "bedrock" section to 0.0.0.0, or to this machine's local network address.
+[m> 
+  
+[33;1m[11:09:45 WARN]: [Geyser-Spigot] Built-in signaling could not start
+java.net.ConnectException: 127.0.0.1:19142 is this host's own media endpoint, which players only reach through the PROXY protocol relays
+	at Geyser-Spigot.jar//org.cloudburstmc.netty.channel.nethernet.signaling.NetherNetHTTPServerSignaling.bind(NetherNetHTTPServerSignaling.java:251) ~[?:?]
+	at Geyser-Spigot.jar//org.cloudburstmc.netty.channel.nethernet.NetherNetServerChannel.doBind(NetherNetServerChannel.java:122) ~[?:?]
+	at io.netty.channel.AbstractChannel$AbstractUnsafe.bind(AbstractChannel.java:431) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.channel.DefaultChannelPipeline$HeadContext.bind(DefaultChannelPipeline.java:1353) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.channel.AbstractChannelHandlerContext.bind(AbstractChannelHandlerContext.java:500) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.channel.DefaultChannelPipeline.bind(DefaultChannelPipeline.java:994) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.channel.Channel.bind(Channel.java:302) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.bootstrap.AbstractBootstrap$1.run(AbstractBootstrap.java:381) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.util.concurrent.AbstractEventExecutor.runTask(AbstractEventExecutor.java:148) ~[netty-common-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.util.concurrent.AbstractEventExecutor.safeExecute(AbstractEventExecutor.java:141) ~[netty-common-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.util.concurrent.SingleThreadEventExecutor.runAllTasks(SingleThreadEventExecutor.java:535) ~[netty-common-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.channel.SingleThreadIoEventLoop.run(SingleThreadIoEventLoop.java:201) ~[netty-transport-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.util.concurrent.SingleThreadEventExecutor$5.run(SingleThreadEventExecutor.java:1195) ~[netty-common-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74) ~[netty-common-4.2.15.Final.jar:4.2.15.Final]
+	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30) ~[netty-common-4.2.15.Final.jar:4.2.15.Final]
+	at java.base/java.lang.Thread.run(Thread.java:1474) ~[?:?]
+	Suppressed: java.util.concurrent.CompletionException: Rethrowing promise failure cause
+		at io.netty.util.concurrent.DefaultPromise.rethrowIfFailed(DefaultPromise.java:686)
+		at io.netty.util.concurrent.DefaultPromise.sync(DefaultPromise.java:420)
+		at io.netty.channel.DefaultChannelPromise.sync(DefaultChannelPromise.java:119)
+		at io.netty.channel.DefaultChannelPromise.sync(DefaultChannelPromise.java:30)
+		at Geyser-Spigot.jar//org.geysermc.geyser.network.bedrock.nethernet.NetherNetServer.startInbuilt(NetherNetServer.java:379)
+		at Geyser-Spigot.jar//org.geysermc.geyser.network.bedrock.nethernet.NetherNetServer.start(NetherNetServer.java:242)
+		at Geyser-Spigot.jar//org.geysermc.geyser.GeyserImpl.startInstance(GeyserImpl.java:532)
+		at Geyser-Spigot.jar//org.geysermc.geyser.GeyserImpl.initialize(GeyserImpl.java:277)
+		at Geyser-Spigot.jar//org.geysermc.geyser.GeyserImpl.start(GeyserImpl.java:843)
+		at Geyser-Spigot.jar//org.geysermc.geyser.platform.spigot.GeyserSpigotPlugin.onGeyserEnable(GeyserSpigotPlugin.java:235)
+		at Geyser-Spigot.jar//org.geysermc.geyser.platform.spigot.GeyserSpigotPlugin$1.onServerLoaded(GeyserSpigotPlugin.java:219)
+		at org.bukkit.plugin.RegisteredListener.callEvent(RegisteredListener.java:71)
+		at io.papermc.paper.plugin.manager.PaperEventManager.callEvent(PaperEventManager.java:54)
+		at io.papermc.paper.plugin.manager.PaperPluginManagerImpl.callEvent(PaperPluginManagerImpl.java:131)
+		at org.bukkit.plugin.SimplePluginManager.callEvent(SimplePluginManager.java:627)
+		at net.minecraft.server.MinecraftServer.initPostWorld(MinecraftServer.java:655)
+		at net.minecraft.server.dedicated.DedicatedServer.initServer(DedicatedServer.java:343)
+		at net.minecraft.server.MinecraftServer.runServer(MinecraftServer.java:1266)
+		at net.minecraft.server.MinecraftServer.lambda$spin$0(MinecraftServer.java:303)
+		... 1 more
+[m> 
+  
+[11:09:45 INFO]: [Geyser-Spigot] Done (5.853s)! Run /geyser help for help!
+> > 
+  
+[33;1m[11:09:45 WARN]: [spark] Timed out waiting for world statistics
+[m> 
+  
+[11:09:45 INFO]: Saving chunks for level 'ServerLevel[trials]'/minecraft:overworld
+> > 
+  
+[11:09:46 INFO]: [Geyser-Spigot] [92mThere's a new Geyser update available to support Bedrock version 26.70. Download it here: [4m[94mhttps://geysermc.org/download[0m
+> 
+  
+[11:09:48 INFO]: Saving chunks for level 'ServerLevel[trials]'/minecraft:the_nether
+> 
+  
+[11:09:48 INFO]: Saving chunks for level 'ServerLevel[trials]'/minecraft:the_end
+> 
+  
+[11:09:48 INFO]: ThreadedAnvilChunkStorage (world): All chunks are saved
+> 
+  
+[11:09:48 INFO]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+> 
+  
+[11:09:48 INFO]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+> 
+  
+[11:09:48 INFO]: ThreadedAnvilChunkStorage: All dimensions are saved
+> 
+  
+[11:09:48 INFO]: Running delayed init tasks
+> 
+  
+[11:09:48 INFO]: [ViaVersion] Finished mapping loading, shutting down loader executor.
+> 
+  
+[11:09:48 INFO]: [37mGrim Version: [96m2.3.75-b87e1eb[0m
+> 
+  
+[11:09:48 INFO]: Done (45.753s)! For help, type "help"
+> 
+  
+[11:09:48 INFO]: Marked chunk [-76, -9] in minecraft:overworld to be force loaded
+> 
+  
+[11:09:48 INFO]: Summoned new Armor Stand
+> 
+  
+[11:09:48 INFO]: [ViaVersion] You are running a development version of the plugin, please report any bugs to GitHub.
+> execute positioned -1216 68 -142 run data get entity @e[type=minecraft:armor_stand,sort=nearest,limit=1]> > > execute positioned -1216 68 -142 run kill @e[type=minecraft:armor_stand,distance=..20]> 
+  
+[11:09:49 INFO]: Armor Stand has the following entity data: [[33m-1215.5[91md[0m, [33m64.0[91md[0m, [33m-141.5[91md[0m]
+> 
+  
+[11:09:49 INFO]: Killed Armor Stand
+> 
+  
+[11:09:49 INFO]: [Not Secure] [Server] PILOT_GROUND_BELOW_OK
+> > 
+  
+[11:09:49 INFO]: [92mYou are using the latest version of GrimAC[0m
+> 
+  
+[11:09:49 INFO]: Unmarked chunk [-76, -9] in minecraft:overworld for force loading
+> > 
+  
+[11:09:49 INFO]: Stopping the server
+> 
+  
+[11:09:49 INFO]: Stopping server
+> 
+  
+[11:09:49 INFO]: [CommandWhitelist] Disabling CommandWhitelist v2.13.1
+> 
+  
+[11:09:49 INFO]: [CoreProtect] Disabling CoreProtect v24.1
+> 
+  
+[11:09:49 INFO]: [CoreProtect] Finishing up data logging. Please wait...
+> 
+  
+[11:09:50 INFO]: --------------------
+> 
+  
+[11:09:50 INFO]: [CoreProtect] Version 25.0 is now available.
+> 
+  
+[11:09:50 INFO]: [CoreProtect] Download: www.coreprotect.net/download/
+> 
+  
+[11:09:50 INFO]: --------------------
+> 
+  
+[11:09:50 INFO]: [CoreProtect] Success! Disabled CoreProtect v24.1
+> 
+  
+[11:09:50 INFO]: [GrimAC] Disabling GrimAC v2.3.75-b87e1eb
+> 
+  
+[11:09:50 INFO]: [GrimAC] Terminating PacketEvents...
+> 
+  
+[11:09:50 INFO]: [SkinsRestorer] Disabling SkinsRestorer v15.12.7
+> 
+  
+[11:09:50 INFO]: [LuckPerms] Disabling LuckPerms v5.5.71
+> 
+  
+[11:09:50 INFO]: [LuckPerms] Starting shutdown process...
+> 
+  
+[11:09:50 INFO]: [LuckPerms] Closing storage...
+> 
+  
+[11:09:56 INFO]: [LuckPerms] Goodbye!
+> 
+  
+[11:09:56 INFO]: [Geyser-Spigot] Disabling Geyser-Spigot v2.12.1-SNAPSHOT
+> 
+  
+[11:09:56 INFO]: [Geyser-Spigot] Shutting down Geyser.
+> 
+  
+[11:09:56 INFO]: [Geyser-Spigot] Geyser shutdown successfully.
+> 
+  
+[11:09:56 INFO]: [ViaBackwards] Disabling ViaBackwards v5.13.0
+> 
+  
+[11:09:56 INFO]: [floodgate] Disabling floodgate v2.2.5-SNAPSHOT (b141-81b65cc)
+> 
+  
+[11:09:56 INFO]: [ViaVersion] Disabling ViaVersion v5.13.1-SNAPSHOT
+> 
+  
+[11:09:56 INFO]: [ViaVersion] ViaVersion has been disabled; uninjected the platform and shut down the scheduler.
+> 
+  
+[11:09:56 INFO]: Saving players
+> 
+  
+[11:09:56 INFO]: Saving worlds
+> 
+  
+[11:09:56 INFO]: Saving chunks for level 'ServerLevel[trials]'/minecraft:overworld
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:overworld'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:overworld'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:overworld'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Saved 41 block chunks, 118 entity chunks, 0 poi chunks in world 'minecraft:overworld' in 0.18s
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:overworld'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:overworld'
+> 
+  
+[11:09:56 INFO]: Saving chunks for level 'ServerLevel[trials]'/minecraft:the_nether
+> 
+  
+[11:09:56 INFO]: [Geyser-Spigot] The skin uploader has been closed
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_nether'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_nether'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_nether'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_nether' in 0.00s
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_nether'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_nether'
+> 
+  
+[11:09:56 INFO]: Saving chunks for level 'ServerLevel[trials]'/minecraft:the_end
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Waiting 60s for chunk system to halt for world 'minecraft:the_end'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Halted chunk system for world 'minecraft:the_end'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Saving all chunkholders for world 'minecraft:the_end'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Saved 0 block chunks, 0 entity chunks, 0 poi chunks in world 'minecraft:the_end' in 0.00s
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Waiting 60s for chunk I/O to halt for world 'minecraft:the_end'
+> 
+  
+[11:09:56 INFO]: [ChunkHolderManager] Halted I/O scheduler for world 'minecraft:the_end'
+> 
+  
+[11:09:56 INFO]: ThreadedAnvilChunkStorage (world): All chunks are saved
+> 
+  
+[11:09:56 INFO]: ThreadedAnvilChunkStorage (DIM-1): All chunks are saved
+> 
+  
+[11:09:56 INFO]: ThreadedAnvilChunkStorage (DIM1): All chunks are saved
+> 
+  
+[11:09:56 INFO]: ThreadedAnvilChunkStorage: All dimensions are saved
+> 
+  
+[11:09:56 INFO]: Waiting for all RegionFile I/O tasks to complete...
+> 
+  
+[11:09:56 INFO]: All RegionFile I/O tasks to complete
+> 
+  
+[11:09:56 INFO]: [MoonriseCommon] Awaiting termination of worker pool for up to 60s...
+> 
+  
+[11:09:56 INFO]: [MoonriseCommon] Awaiting termination of I/O pool for up to 60s...
+> 

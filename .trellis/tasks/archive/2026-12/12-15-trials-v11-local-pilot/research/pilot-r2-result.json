@@ -1,0 +1,35 @@
+{
+  "pid": 20524,
+  "exit_code": 0,
+  "startup_done": true,
+  "startup_line": "Done (4.4s)!",
+  "preparing_trials": true,
+  "datapack_enabled": true,
+  "respawn_radius_zero": true,
+  "waiting_floor_ok": true,
+  "waiting_center_air_ok": true,
+  "waiting_glass_ok": true,
+  "spawn_feet_air_ok": true,
+  "spawn_head_air_ok": true,
+  "armor_stand_positions": [],
+  "socket_lines": [
+    "TCP    10.1.1.120:4465        198.18.102.234:443     FIN_WAIT_2      20524",
+    "TCP    10.1.1.120:5280        198.18.105.209:443     ESTABLISHED     20524",
+    "TCP    10.1.1.120:9693        198.18.46.57:443       ESTABLISHED     20524",
+    "TCP    10.1.1.120:12904       198.18.48.161:443      ESTABLISHED     20524",
+    "TCP    10.1.1.120:12905       198.18.102.229:443     ESTABLISHED     20524",
+    "TCP    10.1.1.120:12906       198.18.102.229:443     ESTABLISHED     20524",
+    "TCP    127.0.0.1:25566        0.0.0.0:0              LISTENING       20524"
+  ],
+  "public_listeners": [],
+  "geyser_loopback_error": true,
+  "block_tick_errors": [
+    "\u001b[31;1m[11:08:12 ERROR]: Failed to read field (block_ticks=[{i:\"minecraft:dirt\",t:17,x:25,y:99,z:-119}, {i:\"minecraft:dirt\",t:25,x:23,y:99,z:-120}, {i:\"minecraft:dirt\",t:25,x:29,y:99,z:-119}, {i:\"minecraft:dirt\",t:2,x:30,y:99,z:-119}]): No key p in MapLike[{i:\"minecraft:dirt\",t:2,x:30,y:99,z:-119}]; No key p in MapLike[{i:\"minecraft:dirt\",t:25,x:29,y:99,z:-119}]; No key p in MapLike[{i:\"minecraft:dirt\",t:25,x:23,y:99,z:-120}]; No key p in MapLike[{i:\"minecraft:dirt\",t:17,x:25,y:99,z:-119}]",
+    "\u001b[31;1m[11:08:12 ERROR]: Failed to read field (block_ticks=[{i:\"minecraft:dirt\",t:19,x:30,y:98,z:-130}, {i:\"minecraft:dirt\",t:31,x:29,y:98,z:-134}, {i:\"minecraft:dirt\",t:26,x:28,y:98,z:-131}, {i:\"minecraft:dirt\",t:10,x:25,y:97,z:-132}]): No key p in MapLike[{i:\"minecraft:dirt\",t:10,x:25,y:97,z:-132}]; No key p in MapLike[{i:\"minecraft:dirt\",t:26,x:28,y:98,z:-131}]; No key p in MapLike[{i:\"minecraft:dirt\",t:31,x:29,y:98,z:-134}]; No key p in MapLike[{i:\"minecraft:dirt\",t:19,x:30,y:98,z:-130}]",
+    "\u001b[31;1m[11:08:12 ERROR]: Failed to read field (block_ticks=[{i:\"minecraft:dirt\",t:25,x:8,y:10,z:-162}]): No key p in MapLike[{i:\"minecraft:dirt\",t:25,x:8,y:10,z:-162}]"
+  ],
+  "fatal_markers": [
+    "at java.base/java.lang.Thread.run(Thread.java:1474) ~[?:?]"
+  ],
+  "log": "D:\\Repositories\\minecraft-asp-server\\.trellis\\tasks\\12-15-trials-v11-local-pilot\\research\\pilot-r2-console.log"
+}
