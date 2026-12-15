@@ -889,3 +889,41 @@ Reproduced 26.3 login failures against original Grim (PE 2.14.1), passed no-Grim
 ### Status
 
 [OK] **Completed**
+
+
+## Session 30: Generalize legacy tick migration tooling
+<!-- trellis-session: v=2 fp=702dd4c45f6be2e8 -->
+
+**Date**: 2026-12-16
+**Task**: Generalize legacy tick migration tooling
+**Branch**: `feat/legacy-tick-tooling`
+
+### Summary
+
+Generalized the legacy block-tick migration CLI with explicit source/datapack inputs, added neutral safety tests, documented the Paper missing-priority failure mode and asset ownership boundary, and preserved external artifacts/production state.
+
+### Main Changes
+
+- Made migrate_legacy_block_ticks.py generic over explicit source ZIP, SHA-256, datapack path/name, output, and report.
+- Added durable world-tick migration spec, operator SOP guidance, and historical verification clarification.
+- Archived the completed implementation task after Paseo design/code review passed.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `97c3863` | feat(scripts): generalize legacy tick tooling |
+
+### Testing
+
+- [OK] python -m unittest tests.test_migrate_legacy_block_ticks -v (17 passed)
+- [OK] ruff check scripts/migrate_legacy_block_ticks.py tests/test_migrate_legacy_block_ticks.py
+- [OK] python ./.trellis/scripts/task.py validate .trellis/tasks/12-15-generalize-legacy-tick-tooling
+
+### Status
+
+[OK] **Completed**
+
+### Next Steps
+
+- Push feat/legacy-tick-tooling for review; production cutover remains separate.
