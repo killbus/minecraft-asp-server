@@ -116,6 +116,38 @@ or a Slime-format world is not automatically a complete primary save. Prepare
 and validate a complete native save in a separate disposable server first.
 This branch supplies no import or migration command.
 
+### Migrate legacy scheduled ticks offline
+
+Older Java saves can store pending block ticks as legacy `Level.TileTicks`
+without Paper's required priority field. Do not let the first Paper startup
+convert and run those ticks. Use the offline migration tool before first load:
+
+```sh
+python -B scripts/migrate_legacy_block_ticks.py check \
+  --source-zip /path/to/author.zip --source-sha256 <64-hex> \
+  --datapack /path/to/owned_pack --datapack-name <name> \
+  --report /path/to/check-report.json
+
+python -B scripts/migrate_legacy_block_ticks.py migrate \
+  --source-zip /path/to/author.zip --source-sha256 <64-hex> \
+  --datapack /path/to/owned_pack --datapack-name <name> \
+  --output /path/to/new/world --report /path/to/migrate-report.json
+```
+
+Pass explicit external inputs; the tool has no map-specific defaults and does
+not read `instances/` to discover them. `check` is read-only, and `migrate`
+writes a new world-only tree while refusing an existing output. Validate the
+result on a disposable Paper copy before any production cutover; never test
+against the only source copy. The complete NBT, validation, and ownership
+contract is in
+[world tick migration](../.trellis/spec/backend/world-tick-migration.md).
+
+Keep the source archive, datapack, clean world directory and ZIP, full
+manifest, checksums, raw validation reports and logs, validator JAR, and
+scratch worlds outside Git. The repository retains only the generic tool,
+tests, operator guidance, durable spec, and a small verification record with
+hashes and outcomes.
+
 ### Restart Trials from the original download
 
 The inspected `trials-of-the-past-52637.rar` from

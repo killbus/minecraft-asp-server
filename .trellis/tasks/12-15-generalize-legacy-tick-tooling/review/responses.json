@@ -1,0 +1,44 @@
+{
+  "round": 2,
+  "scope_summary": "Addressed all three round-1 blocking findings (F1-F3) within scripts/migrate_legacy_block_ticks.py and tests/test_migrate_legacy_block_ticks.py only.",
+  "changes": [
+    {
+      "file": "tests/test_migrate_legacy_block_ticks.py",
+      "intent": "F1: replaced the Trials-specific 'Trials of the past' archive save root with the neutral SAVE_ROOT = 'Synthetic Save' constant in make_archive(); rg -ni trials on the test file now returns no matches.",
+      "spec_clause": "prd.md R3 (neutral fixture names)"
+    },
+    {
+      "file": "tests/test_migrate_legacy_block_ticks.py",
+      "intent": "F2: added test_source_hash_mismatch_refuses_before_output (wrong 64-hex digest refused, no output/report, archive unchanged), test_existing_output_refuses (pre-existing output directory refused, its content preserved, no report), and test_output_overlapping_inputs_refuse (output equal to the archive, inside the datapack, and containing the datapack; each refused with no report and no staging directory left behind).",
+      "spec_clause": "design.md §5.2.5, §6"
+    },
+    {
+      "file": "scripts/migrate_legacy_block_ticks.py",
+      "intent": "F3: extended validate_paths() so a migrate --report path equal to or inside either explicit input (source archive or datapack) is refused before staging and before any report write, reusing the same protection the check branch had.",
+      "spec_clause": "design.md §6 (output/report overlap refuses before staging), §5.1.6"
+    },
+    {
+      "file": "tests/test_migrate_legacy_block_ticks.py",
+      "intent": "F3 verification: added test_report_inside_input_refuses_without_mutating_input (--report inside the datapack refused, no report file, no output promotion, datapack tree byte-identical before/after); the existing main migration test retains the positive case with the report outside both inputs.",
+      "spec_clause": "design.md §6"
+    }
+  ],
+  "test_notes": "python -m unittest tests.test_migrate_legacy_block_ticks -v: 17 tests OK (13 prior + 4 new). ruff check on both scoped files: all checks passed. rg -ni trials tests/test_migrate_legacy_block_ticks.py: no matches. Note: in the overlap test, the equal-archive and containing-datapack paths already exist on disk, so the pre-existing 'output already exists' guard refuses them before the overlap guard; the inside-datapack case (non-existent path under an input) reaches and asserts the overlap guard directly. All three refuse before staging, which is the §6 requirement.",
+  "finding_responses": [
+    {
+      "id": "F1",
+      "status": "ACCEPTED",
+      "response": "Renamed the archive save root to the neutral 'Synthetic Save' constant; no Trials literals remain in the test file (rg -ni trials returns nothing)."
+    },
+    {
+      "id": "F2",
+      "status": "ACCEPTED",
+      "response": "Added the three required runtime-guard tests: source-hash mismatch, existing-output refusal, and output/input overlap (equal, inside, and containing variants), each asserting refusal and no staged output/report."
+    },
+    {
+      "id": "F3",
+      "status": "ACCEPTED",
+      "response": "Extended validate_paths() to reject migrate --report paths equal to or inside either explicit input before staging; added a CLI-level test asserting refusal with an unchanged datapack tree and no output promotion."
+    }
+  ]
+}
