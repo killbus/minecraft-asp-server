@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "notes": "Paper 26.2 build 135 runs one native primary save. Build-specific download URLs and existing artifact hashes retain the verification recorded on 2026-11-18, with CoreProtect 25.0 re-verified on 2026-12-10 and SkinsRestorer 15.12.7 plus ViaVersion/ViaBackwards 5.13.0 re-verified on 2026-12-13; source URLs remain project references, and no latest endpoint is used. The datapack belongs to the default world only; selecting another save does not install it there.",
+  "notes": "Paper 26.2 build 135 runs one native primary save. Build-specific download URLs and existing artifact hashes retain the verification recorded on 2026-11-18, with CoreProtect 25.0 re-verified on 2026-12-10 and SkinsRestorer 15.12.7 verified on 2026-12-13 and ViaVersion/ViaBackwards 5.13.1 re-verified on 2026-12-16; source URLs remain project references, and no latest endpoint is used. The datapack belongs to the default world only; selecting another save does not install it there.",
   "datapack_directories": [
     "world/datapacks"
   ],
@@ -100,19 +100,19 @@
       "id": "viabackwards",
       "kind": "plugin",
       "path": "plugins/ViaBackwards.jar",
-      "version": "5.13.0",
+      "version": "5.13.1",
       "source": "https://viaversion.com/backwards",
-      "download_url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.0/ViaBackwards-5.13.0.jar",
-      "sha256": "29bf2a19ea4cb32029694053646fb4f60cddf71987394c1fd6e48444854bc0bf"
+      "download_url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.13.1/ViaBackwards-5.13.1.jar",
+      "sha256": "8dcec34eb9bb6bdd7cc474f0fe876f459538066694601372145108d041bf7739"
     },
     {
       "id": "viaversion",
       "kind": "plugin",
       "path": "plugins/ViaVersion.jar",
-      "version": "5.13.0",
+      "version": "5.13.1",
       "source": "https://viaversion.com/",
-      "download_url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.0/ViaVersion-5.13.0.jar",
-      "sha256": "ee701c51831df6a3e448fcbd25524c44a91fda0f5ce43b05cc4fe384c44f0c6f"
+      "download_url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.13.1/ViaVersion-5.13.1.jar",
+      "sha256": "93ec06d08a0c7d7e8bc869125d24ce43f155057c3ab74d41d0f6e06095944676"
     },
     {
       "id": "mcpeachpies-multiplayer-sleeping",

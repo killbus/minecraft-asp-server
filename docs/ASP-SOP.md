@@ -710,7 +710,7 @@ list at the end).
 | SkinsRestorer | skin restore/change | https://github.com/SkinsRestorer/SkinsRestorer | https://skinsrestorer.net/ | 15.12.7 |
 | Geyser | Bedrock bridge; NetherNet signalling + UDP 19132 data plane (see 4.2) | https://github.com/GeyserMC/Geyser | https://geysermc.org/download/ | 2.12.1-b1302 |
 | Floodgate | Bedrock accounts joining Java servers | https://github.com/GeyserMC/Floodgate | https://geysermc.org/wiki/floodgate/ | 2.2.5-SNAPSHOT (b141) |
-| ViaVersion / ViaBackwards | cross-version protocol bridge | https://github.com/ViaVersion/ViaVersion | https://viaversion.com | 5.13.0 |
+| ViaVersion / ViaBackwards | cross-version protocol bridge | https://github.com/ViaVersion/ViaVersion | https://viaversion.com | 5.13.1 |
 
 Deprecated sources (do not cite):
 - https://docs.geysermc.org/ (404; current docs live under https://geysermc.org/wiki/)
