@@ -110,6 +110,20 @@ that materially change the requested gameplay. Do not leave requirements as
   post-boot drift and reapply behavior; never copy generated player state into
   the bundle just to make a directory match. Apply compares bytes, not YAML
   meaning. Do not promise post-boot `--check` cleanliness without checking it.
+- Vendored data inputs are not exempt from the source-config contract.
+  CoreProtect's `config/plugins/CoreProtect/blacklist.txt` is declared as
+  `class: "source"` with exact bytes in `config.lock.json`, and its provenance
+  header records the upstream URL, pinned commit/release, license, local trims
+  and review trigger. CoreProtect treats `;` as a comment and `#` as a live
+  entry, so provenance comments must use `;`; a `#` comment would change
+  filtering behavior. Guard the reviewed trim policy against player names,
+  `minecraft:iron_golem@*`, `minecraft:wandering_trader@*`,
+  `minecraft:trader_llama@*`, and plain `#gravity`/`#hopper`/`#dispenser`
+  entries, while retaining `#guardian`/`#cramming`/`#bonemeal` and the remaining
+  `minecraft:<entity|block>@#<cause>` filters. Deduplicate with CoreProtect's
+  normalization rules and preserve first-occurrence order. Re-review the
+  upstream data, header, manifest hash and regression test whenever the plugin
+  is upgraded or the file is re-vendored; do not auto-follow an upstream branch.
 - A plugin with an in-place self-updater must have that updater disabled in the
   bundle before its JAR is hash-pinned; otherwise a successful boot can replace
   a locked file and make the next preflight fail. SkinsRestorer uses the
@@ -197,6 +211,11 @@ python -B -m unittest discover -s tests -p test_apply_config.py -v
   representative nonempty plugin state/settings retain their exact bytes
   across repeated writes. For GP include claim, counter and extensionless player
   records; empty directories cannot establish state preservation.
+- `tests/test_coreprotect_blacklist.py`: parse the vendored blacklist with
+  CoreProtect's normalization/comment semantics and assert the trim policy,
+  duplicate-free namespaced filters, reviewed counts, manifest `source` class,
+  empty placeholders and exact-byte SHA-256. Re-run it after any CoreProtect
+  upgrade or blacklist re-vendor.
 - Runtime fixtures cover inventory and installation behavior. Downloads in
   installer tests use local fixtures; these tests do not enable the real plugin.
 - In a disposable declared instance, verify plugin enablement on the pinned

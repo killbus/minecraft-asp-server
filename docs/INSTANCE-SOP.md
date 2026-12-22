@@ -538,6 +538,51 @@ Record instance/profile revision, each expected/actual result, post-boot config
 differences and the backup revision used. Mark unperformed two-player or restore
 checks as pending; successful JAR enablement and unit tests do not replace them.
 
+## CoreProtect logging blacklist
+
+The `paper-26-2-b135` baseline vendors a CoreProtect `blacklist.txt` at
+`config/plugins/CoreProtect/blacklist.txt`, derived from the community template
+[CoreProtect-Blacklist](https://github.com/DereC4/CoreProtect-Blacklist)
+(commit `74f0f65`, 2026-12-02, MIT license). Upstream is a `blacklist.txt`
+template, not a plugin or fork; it is pinned to that commit instead of tracked
+on `main`. The file is registered in `config.lock.json` as `source` with the
+exact SHA-256 of its bytes, and
+`tests/test_coreprotect_blacklist.py` guards the trim policy below.
+
+The vendored copy trims upstream entries: the player-name entries (`DerexXD`,
+`UT_Austin`) are removed — a player-name entry would hide that player's entire
+audit trail; the `minecraft:iron_golem@*`, `minecraft:wandering_trader@*` and
+`minecraft:trader_llama@*` filters are removed as grief-sensitive mobs; the
+plain `#gravity`, `#hopper` and `#dispenser` entries are omitted because those
+traces matter for movement/rollback and container investigation; `#guardian`,
+`#cramming` and `#bonemeal` plus all remaining `minecraft:<entity|block>@#<cause>`
+filters are kept. Only `;` starts a comment; a leading `#` is a live blacklist
+entry and must never be used to write comments.
+
+The blacklist suppresses only future writes; existing rows remain until an
+explicit `/co purge` (a purge is a separate operator decision, not part of
+applying this file). Renamed (custom-named) entities remain logged regardless
+of the list. CoreProtect loads the file at enablement and on `/co reload` or
+restart; no `config.yml` logging toggle changes with it.
+
+To apply the change to an existing deployment-local profile, stop the instance,
+take/verify the offline backup, then copy the reviewed file and its
+`config.lock.json` entry from `baselines/paper-26-2-b135/` into
+`profiles/<profile-id>/` — a Git pull never synchronizes existing local
+profiles — and verify:
+
+```sh
+python -B scripts/apply_config.py --instance <id> --dry-run
+python -B scripts/apply_config.py --instance <id>
+python -B scripts/apply_config.py --instance <id> --check
+```
+
+At every CoreProtect upgrade or re-vendor, review the upstream list against the
+trim policy again: refresh the vendored file and its provenance header, update
+the `config.lock.json` SHA-256, re-run `tests/test_coreprotect_blacklist.py`,
+and record the review. Upstream tracking and automatic refresh remain outside
+this baseline's scope.
+
 ## Snapshots and restoration
 
 Duplicacy 3.x snapshots are stored in the ordered catalog `backup.targets`

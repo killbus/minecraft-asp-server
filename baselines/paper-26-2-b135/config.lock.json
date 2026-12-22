@@ -50,6 +50,12 @@
       "placeholders": []
     },
     {
+      "path": "plugins/CoreProtect/blacklist.txt",
+      "class": "source",
+      "sha256": "923510895d6a5a96c4dbaf111b2074f5f56fdedc360a6e31b9e2ac95b915c002",
+      "placeholders": []
+    },
+    {
       "path": "plugins/CoreProtect/config.yml",
       "class": "source",
       "sha256": "21bbe2cffe792678bfed0525840602c74076b8c59640337fb291f0bb8c0617d7",
