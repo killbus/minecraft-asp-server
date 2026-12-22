@@ -8,8 +8,8 @@
 
 <!-- @@@auto:current-status -->
 - **Active File**: `journal-1.md`
-- **Total Sessions**: 30
-- **Last Active**: 2026-12-16
+- **Total Sessions**: 31
+- **Last Active**: 2026-12-22
 <!-- @@@/auto:current-status -->
 
 ---
@@ -19,7 +19,7 @@
 <!-- @@@auto:active-documents -->
 | File | Lines | Status |
 |------|-------|--------|
-| `journal-1.md` | ~929 | Active |
+| `journal-1.md` | ~962 | Active |
 <!-- @@@/auto:active-documents -->
 
 ---
@@ -29,6 +29,7 @@
 <!-- @@@auto:session-history -->
 | # | Date | Title | Commits | Branch |
 |---|------|-------|---------|--------|
+| 31 | 2026-12-22 | Adopt trimmed CoreProtect blacklist | `bb18463e9a43e6624be619a88337e41672b03898` | `main` |
 | 30 | 2026-12-16 | Generalize legacy tick migration tooling | `97c3863` | `feat/legacy-tick-tooling` |
 | 29 | 2026-12-14 | Java 26.4 login: Grim PacketEvents state desync | `480f677`, `0fa2ed8` | `feat/griefprevention-plugin` |
 | 28 | 2026-12-07 | Per-world per-instance enforcement, backup fixes, and offline restore | `ae9e332`, `c3a0227`, `25a9f4d` | `feat/griefprevention-plugin` |

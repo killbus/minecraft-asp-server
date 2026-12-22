@@ -927,3 +927,36 @@ Generalized the legacy block-tick migration CLI with explicit source/datapack in
 ### Next Steps
 
 - Push feat/legacy-tick-tooling for review; production cutover remains separate.
+
+
+## Session 31: Adopt trimmed CoreProtect blacklist
+<!-- trellis-session: v=2 fp=cc039c117a548e57 -->
+
+**Date**: 2026-12-22
+**Task**: Adopt trimmed CoreProtect blacklist
+**Branch**: `main`
+
+### Summary
+
+Vendored the trimmed CoreProtect blacklist into the Paper 26.2 baseline, pinned its manifest hash, added trim-policy regression coverage, documented operator application and upgrade review, and completed the Paseo design/implement/review loop.
+
+### Main Changes
+
+- Added trimmed blacklist with provenance and exact manifest SHA-256
+- Added blacklist policy tests and operator runbook
+- Recorded durable vendoring rules in plugin integration spec
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `bb18463e9a43e6624be619a88337e41672b03898` | feat(plugins): vendor trimmed CoreProtect blacklist |
+
+### Testing
+
+- [OK] python -B -m unittest tests.test_coreprotect_blacklist tests.test_apply_config -v (54 tests OK)
+- [OK] python -B .trellis/scripts/task.py validate .trellis/tasks/archive/2026-12/12-22-coreprotect-blacklist
+
+### Status
+
+[OK] **Completed**
