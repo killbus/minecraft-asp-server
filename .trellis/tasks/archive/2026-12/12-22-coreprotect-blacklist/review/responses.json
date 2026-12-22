@@ -1,0 +1,28 @@
+{
+  "round": 1,
+  "scope_summary": "Implemented the four Gate 2 scoped outputs: (1) baselines/paper-26-2-b135/config/plugins/CoreProtect/blacklist.txt vendored from upstream 74f0f65 with a ';' provenance header and the PRD R2 trim (player names DerexXD/UT_Austin removed; iron_golem/wandering_trader/trader_llama filters removed; plain #gravity/#hopper/#dispenser omitted; #guardian/#cramming/#bonemeal and remaining filters kept; one duplicate minecraft:drowned@#iron_golem deduplicated; first-occurrence order preserved) — verified counts 3 plain entries + 271 filtered pairs across 79 keys, exactly the PRD acceptance counts; (2) config.lock.json entry plugins/CoreProtect/blacklist.txt, class source, placeholders [], SHA-256 of the exact bytes (923510895d6a5a96c4dbaf111b2074f5f56fdedc360a6e31b9e2ac95b915c002); (3) tests/test_coreprotect_blacklist.py with CoreProtect-semantics parsing (strip spaces, lowercase, cut at first ';', split on '@', per ConfigHandler v25 loadBlacklist) asserting the exact plain-entry set, removed-mob absence, dedup, namespaced keys with '#'-causes, counts, and the manifest entry/hash; (4) docs/INSTANCE-SOP.md CoreProtect blacklist section (provenance, trim rationale, stopped-instance apply flow, '/co reload' behavior, purge boundary, upgrade review trigger). Not done, per design.md §2 non-goals and PRD out-of-scope: no changes to scripts/, CoreProtect config.yml toggles, JARs, database backend, profiles/, instances/, no /co purge, no upstream auto-sync; the .trellis/spec/backend/plugin-integration.md durable rule is Phase 3 (main agent) per implement.md and design.md §1/§7, so it was left untouched.",
+  "changes": [
+    {
+      "file": "baselines/paper-26-2-b135/config/plugins/CoreProtect/blacklist.txt",
+      "intent": "Vendored trimmed CoreProtect blacklist with provenance header (repository URL, commit 74f0f65, MIT, local trims, review trigger); upstream entries preserved in first-occurrence order including ';' section comments; LF endings with trailing newline matching the existing baseline CoreProtect config bytes",
+      "spec_clause": "design.md §3, §4; prd.md R1, R2"
+    },
+    {
+      "file": "baselines/paper-26-2-b135/config.lock.json",
+      "intent": "Single new manifest entry plugins/CoreProtect/blacklist.txt, class source, exact SHA-256, placeholders []",
+      "spec_clause": "design.md §3; prd.md R3"
+    },
+    {
+      "file": "tests/test_coreprotect_blacklist.py",
+      "intent": "Standard-library unittest regression: CoreProtect line-rule parser, exact plain set (rejects reintroduced player names and removed causes by exact-set equality), removed valuable-mob filters, no duplicate normalized entries, namespaced filter keys with non-empty '#' causes, count assertions 3/271/79, manifest entry with class source, placeholders [], and SHA-256 matching file bytes",
+      "spec_clause": "design.md §6; prd.md R4"
+    },
+    {
+      "file": "docs/INSTANCE-SOP.md",
+      "intent": "Operator-facing CoreProtect logging blacklist section after the GriefPrevention section: vendored source/commit/license, trim policy summary, ';' vs '#' comment rule, purge/reload semantics, stopped-instance dry-run/apply/check flow, profile-copy step, upgrade-time review trigger",
+      "spec_clause": "design.md §7; prd.md R5"
+    }
+  ],
+  "test_notes": "python -B -m unittest tests.test_coreprotect_blacklist -v: 8 tests OK — the parser mirrors CoreProtect v25 ConfigHandler.loadBlacklist line rules read from the pinned v25 source, so the count/set assertions pin the trim policy (a reintroduced player name, removed mob filter, removed plain cause, duplicate, or non-namespaced key would fail the exact-set/absence/dedup/count assertions); the manifest tests pin the single entry, class, placeholders and exact-byte SHA-256. tests.test_apply_config was re-run for the PRD acceptance criterion (its RepositoryConfigTests renders the real baseline and would fail on an unregistered or hash-mismatched entry); these green runs verify trim-policy and manifest-byte invariants only, not architecture compliance.",
+  "finding_responses": []
+}

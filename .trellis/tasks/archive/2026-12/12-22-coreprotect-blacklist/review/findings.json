@@ -1,0 +1,35 @@
+{
+  "done": true,
+  "verdict": "PASS",
+  "round": 1,
+  "system_context": {
+    "production_entries": [
+      "scripts/serverctl.py:33 defines the operator CLI; scripts/serverctl.py:54 loads the deployment and scripts/serverctl.py:61 or scripts/serverctl.py:73 selects an instance whose profile bundle is validated on startup.",
+      "scripts/apply_config.py:519 defines the operator configuration CLI; scripts/apply_config.py:570 captures the selected manifest and template bytes, and scripts/apply_config.py:583 publishes the validated plan.",
+      "baselines/paper-26-2-b135/config/plugins/CoreProtect/blacklist.txt:1 is the vendored declarative source rendered to plugins/CoreProtect/blacklist.txt for CoreProtect to read on enablement or reload (design.md:29)."
+    ],
+    "upstream_callers": [
+      "scripts/instance_context.py:264 selects an instance and scripts/instance_context.py:279 calls validate_profile_bundle(), making the selected config.lock.json a startup and preflight input.",
+      "scripts/apply_config.py:564 selects the catalog instance, scripts/apply_config.py:570 captures its configuration bundle, and scripts/apply_config.py:463 builds the render plan from the captured manifest.",
+      "baselines/paper-26-2-b135/config/plugins/CoreProtect/blacklist.txt:1 is provisioned as a local profile input before apply_config.py runs (docs/INSTANCE-SOP.md:568)."
+    ],
+    "downstream_dependencies": [
+      "scripts/instance_context.py:550 reads config.lock.json, scripts/instance_context.py:557 enforces source classification, and scripts/instance_context.py:561 verifies each template hash.",
+      "scripts/apply_config.py:88 classifies plugins/CoreProtect/blacklist.txt as source; scripts/apply_config.py:305 verifies its SHA-256, scripts/apply_config.py:311 resolves its destination, and scripts/apply_config.py:332 rejects tree files omitted from the manifest.",
+      "CoreProtect CE 25.0 consumes the applied blacklist at enablement or /co reload, affecting only future writes while existing rows remain until purge (design.md:88)."
+    ],
+    "module_and_spec_responsibility": "baselines/paper-26-2-b135/config/plugins/CoreProtect/blacklist.txt:1 owns the reviewed declarative bytes and provenance header; baselines/paper-26-2-b135/config.lock.json:53 declares their source class, exact hash, and placeholders as required by .trellis/spec/backend/config-bundle.md:45 and .trellis/spec/backend/plugin-integration.md:88. tests/test_coreprotect_blacklist.py:53 owns the trim-policy and manifest regression contract; docs/INSTANCE-SOP.md:541 owns the operator workflow. Dependency direction and non-goals are fixed by design.md:22 and design.md:34, while the durable spec edit is explicitly Phase 3 main-agent scope at design.md:15."
+  },
+  "spec_conformance_summary": "Gate 2 conforms to the locked design. The vendored blacklist independently matches upstream 74f0f65 after the R2 trim and first-occurrence deduplication: 3 plain entries, 271 filtered pairs, 79 filter keys, semicolon-only comments, and complete provenance. The manifest entry has the exact source bytes hash, documentation covers provenance, trim rationale, stopped-instance apply flow, reload and purge semantics, and the upgrade review trigger, while scripts, CoreProtect config toggles, profiles, and instances remain untouched. The durable plugin-integration spec edit is explicitly Phase 3 main-agent scope (design.md:15), so its absence is not a Gate 2 deviation.",
+  "test_assertion_review": "The new eight-test suite pins CoreProtect line parsing, the exact plain-entry tuple, absence of the three removed object filters, normalized-entry uniqueness, minecraft-namespaced filter keys with '#' cause prefixes, the 3/271/79 counts, and the manifest source/placeholders/exact-byte SHA-256. It deletes or relaxes no existing assertion. tests/test_apply_config.py:952 remains unchanged and exercises every baseline manifest entry through repeated apply/check with UNCHANGED assertions. Focused execution passed 8/8 new tests and 46/46 apply-config tests; these assertions pin data and manifest behavior rather than proving architecture by themselves.",
+  "blocking_findings": [],
+  "resolved_previous": [],
+  "withdrawn": [],
+  "follow_ups": [],
+  "discarded_count": {
+    "unreachable": 0,
+    "out_of_scope": 0,
+    "no_clause": 0
+  },
+  "escalation_reason": ""
+}
