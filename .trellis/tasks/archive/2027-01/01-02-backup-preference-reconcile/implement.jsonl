@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Current Duplicacy backup contracts, preference workspace, and error matrix to extend"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Offline lease and lifecycle invariants that must stay unchanged"}
+{"file": ".trellis/tasks/11-30-migrate-modern-backup/research/duplicacy-cli-verification.md", "reason": "Verified Duplicacy 3.2.4 init/add/info/list behavior"}
+{"file": ".trellis/tasks/01-02-backup-preference-reconcile/research/preferences-reconcile-facts.md", "reason": "Verified stale-entry, info probe, and uninitialized-storage facts"}

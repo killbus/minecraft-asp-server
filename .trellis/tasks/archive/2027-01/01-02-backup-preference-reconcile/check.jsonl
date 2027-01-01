@@ -1,0 +1,4 @@
+{"file": ".trellis/spec/backend/deployment-backup.md", "reason": "Verify contracts, error matrix, and required tests match the implementation"}
+{"file": ".trellis/spec/backend/instance-lifecycle.md", "reason": "Verify lease, offline backup, and failure-handling invariants did not regress"}
+{"file": ".trellis/tasks/01-02-backup-preference-reconcile/research/preferences-reconcile-facts.md", "reason": "Verify behavior matches empirically verified Duplicacy semantics"}
+{"file": ".trellis/tasks/11-30-migrate-modern-backup/research/duplicacy-cli-verification.md", "reason": "Verify CLI flag and output assumptions"}
