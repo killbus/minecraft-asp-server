@@ -592,6 +592,19 @@ snapshots by snapshot ID equal to the catalog instance ID. Each instance keeps
 its preference workspace under `<control_dir>/duplicacy/<instance_id>/`; no
 `.duplicacy` files are written inside the instance data directory.
 
+Removing a target is a catalog edit only: on the next snapshot attempt the
+engine drops retired `mirror_<i>` entries from the instance preferences
+workspace (keeping `default`, current mirrors and any non-managed entries) and
+never deletes storage data. Duplicacy has no storage-removal command; delete a
+retired storage directory manually only after confirming no catalog target or
+preference entry references it. When a matching preference entry exists but
+`duplicacy info <storage>` reports the storage is not initialized, the affected
+target fails with an explicit error naming the storage, the preferences file
+and the remediation — restore the storage or remove the stale preference entry
+to re-initialize. The engine never auto re-initializes a matched storage: a
+fresh primary would restart revision numbering against surviving mirrors, and
+an encrypted storage would generate new keys.
+
 Managed `.duplicacy/filters` exclude `.instance-control/`, `.tmp/`, `.duplicacy/`,
 logs, crash reports, caches, `libraries/`, `versions/`, `paper-server.jar` and
 top-level `plugins/*.jar`. Worlds, datapacks, plugin data, player JSON and server
@@ -684,6 +697,7 @@ open the upgraded copy as a rollback.
 | `--check` or preflight fails | Correct the reported catalog/profile/runtime/save/settings/target; no JVM was started. |
 | Lease busy (exit 3) | Another process owns the deployment or instance. Prove exit before retrying; never delete lock files. |
 | Manual backup fails | Keep the instance stopped; fix the primary/mirror failure and take a verified revision before reopening service. |
+| Backup reports storage is not initialized | A matching preference points at a storage without config (wiped directory, unmounted volume). Restore the storage, or remove the stale preference entry so the next snapshot re-initializes; never re-init an existing encrypted storage. |
 | Cold-start backup fails | Paper still launches; the warning identifies primary versus optional mirror. Investigate before relying on that revision. |
 | Restore fails or rolls back | The instance remains at its previous state (or reports the stash path); fix the failure and retry the reviewed plan. |
 | Ambiguous process exit | Inspect the actual process and console; a free port or PID file alone proves nothing. |

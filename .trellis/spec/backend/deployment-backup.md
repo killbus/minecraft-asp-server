@@ -115,6 +115,22 @@ Externalized workspace and state-only filtering (`scripts/instance_backup.py`):
   `DUPLICACY_*PASSWORD` variables; when `policy.password` is `"env:VAR"`, the secret is
   injected into `DUPLICACY_PASSWORD` and `DUPLICACY_MIRROR_<i>_PASSWORD` only in the
   child environment and never written to disk or error messages.
+- On every snapshot attempt, after primary preferences are ensured,
+  `_reconcile_mirror_preferences` drops managed `mirror_<i>` entries (names matching
+  `^mirror_[0-9]+$`) that are not one of the current `mirror_1..mirror_{N-1}` positions
+  for `backup.targets`; `default`, current mirrors, and non-managed entries are kept, and
+  preferences are rewritten only when an entry was actually removed. Removing a target
+  is a catalog edit: storage data is never deleted by tooling.
+- When a matching preference entry already exists for the primary or a mirror,
+  `_require_initialized_storage` runs read-only `duplicacy info <storage>` before using
+  it. If Duplicacy reports `The storage has not been initialized`, that target fails
+  with an explicit `VerificationError` naming the storage label, storage path,
+  preferences path, and remediation (restore the storage or remove the stale preference
+  entry to re-initialize); a primary failure is fatal, while a mirror failure is
+  recorded and warns unless `require_all` is true. Tooling never auto re-initializes a
+  matched storage (fresh primary revision numbering collides with surviving mirrors;
+  encrypted storages lose their keys). New or changed targets still auto-initialize via
+  `init`/`add`.
 
 Target semantics, cold freshness, and retention:
 - Cold-start freshness (`min_interval > 0`) queries `duplicacy list -id <id> -storage default`
@@ -177,6 +193,9 @@ Read-only verification (`verify_storage` / `verify_backup.py`):
 | Missing `duplicacy` binary or local backup target overlaps `data_dir`/`protected_paths` | Refuse preflight |
 | Symlink, junction, hardlinked regular file, or special file in non-excluded `data_dir` | Recorded as `SnapshotFailure`; `duplicacy` not invoked |
 | Primary target fails | `SnapshotResult.success == False`, CLI exit `1` |
+| Matching preference entry points at uninitialized primary storage (`duplicacy info` reports `The storage has not been initialized`) | `SnapshotFailure` with `primary_failed=True` and explicit `primary storage is not initialized` message naming the preferences path; `init`/`backup` not invoked, CLI exit `1` |
+| Matching preference entry points at uninitialized mirror storage | Mirror failure recorded with `mirror_<i> storage is not initialized` message and preferences path; warns unless `require_all=True` |
+| Catalog `backup.targets` entry removed | Next snapshot attempt drops retired `mirror_<i>` preferences entries; storage data is never deleted by tooling |
 | Mirror fails with `require_all=False` | Warning; `SnapshotResult.success == True` if primary succeeded |
 | Mirror fails with `require_all=True` | `SnapshotResult.success == False`, CLI exit `1` |
 | Cold-start backup fails in `run_instance` | Print primary (`pre-start primary backup failed`) or mirror (`optional snapshot mirror`) warning and continue launching JVM |
@@ -208,8 +227,11 @@ Read-only verification (`verify_storage` / `verify_backup.py`):
 - `tests/test_instance_backup.py`: binary resolution, externalized `.duplicacy` and
   `no_save_password`, state-only filter inclusion/exclusion, hardlink/symlink rejection
   returning `SnapshotFailure`, cold-start UTC interval skip vs manual run, mirror copy +
-  `require_all`, primary failure abort, and live `duplicacy` end-to-end test (encryption,
-  real multi-line `cat`, mirror, `verify_backup.py` valid/uninitialized/corrupted/bad-args,
+  `require_all`, primary failure abort, stale-mirror preference reconciliation (with a
+  current mirror, primary-only target list, and no rewrite when clean), explicit
+  uninitialized-storage errors for primary and mirror preferences, and live `duplicacy`
+  end-to-end test (encryption, real multi-line `cat`, mirror, stale-mirror cleanup,
+  uninitialized primary error, `verify_backup.py` valid/uninitialized/corrupted/bad-args,
   historical dir preservation).
 - `tests/test_instance_restore.py`: restore plan validation, `--dry-run` read-only,
   `--to` extract isolation, shared `read_native_level_name` parity (Latin-1/escapes/last-wins),
@@ -233,3 +255,14 @@ so read-only verification never creates storage files in an empty directory.
 
 Wrong: slice only the single line starting with `{` when parsing `duplicacy cat` output.
 Correct: join from the first `{` line through the end of stdout before calling `json.loads`.
+
+Wrong: auto-running `duplicacy init` when matching preferences exist but `duplicacy info`
+reports the storage is uninitialized.
+Correct: fail with the explicit uninitialized-storage error naming the storage,
+preferences path, and remediation; re-initializing would restart revision numbering
+against surviving mirrors and generate new keys for encrypted storages.
+
+Wrong: leaving retired `mirror_<i>` preference entries after removing a target from
+`backup.targets`, or deleting storage data to "remove" a target.
+Correct: target removal is a catalog edit; the next snapshot attempt removes retired
+`mirror_<i>` entries from preferences and storage data is never deleted by tooling.

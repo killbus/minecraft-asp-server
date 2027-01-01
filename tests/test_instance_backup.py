@@ -137,6 +137,123 @@ class InstanceBackupTests(unittest.TestCase):
             fatal = backup.create_snapshot(required)
         self.assertFalse(fatal.success)
 
+    def preference_entries(self, *pairs):
+        return [{
+            "name": name,
+            "id": self.context.instance_id,
+            "repository": str(self.context.data_dir) if name == "default" else "",
+            "storage": storage,
+            "encrypted": False,
+            "no_save_password": True,
+        } for name, storage in pairs]
+
+    def write_preferences(self, entries):
+        path = self.context.control_dir / "duplicacy" / self.context.instance_id / ".duplicacy/preferences"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+        return path
+
+    def test_stale_mirror_preferences_reconciled_on_snapshot(self):
+        mirror = self.root / "backups/mirror"
+        context = replace(self.context, backup_bases=(str(self.base), str(mirror)),
+                          backup_targets=(str(self.base), str(mirror)))
+        path = self.write_preferences(self.preference_entries(
+            ("default", str(self.base)),
+            ("mirror_0", str(self.root / "backups/retired-0")),
+            ("mirror_1", str(mirror)),
+            ("mirror_2", str(self.root / "backups/retired-2")),
+            ("manual-note", str(self.root / "backups/custom")),
+        ))
+        calls = []
+        def runner(binary, arguments, *, cwd, environment):
+            calls.append(arguments)
+            if arguments[0] == "backup":
+                return "Backup for legacy at revision 7 completed"
+            return ""
+        with patch.object(backup, "_run", side_effect=runner):
+            result = backup.create_snapshot(context, operation="manual")
+        self.assertTrue(result.success, result.failures)
+        names = [entry["name"] for entry in json.loads(path.read_text(encoding="utf-8"))]
+        self.assertEqual(["default", "mirror_1", "manual-note"], names)
+        self.assertFalse(any(arguments[0] == "add" for arguments in calls))
+        self.assertIn(["info", str(self.base)], calls)
+        self.assertIn(["info", str(mirror)], calls)
+
+    def test_primary_only_target_removes_mirror_preferences_without_clean_rewrite(self):
+        path = self.write_preferences(self.preference_entries(
+            ("default", str(self.base)),
+            ("mirror_1", str(self.root / "backups/retired-1")),
+        ))
+        calls = []
+        def runner(binary, arguments, *, cwd, environment):
+            calls.append(arguments)
+            if arguments[0] == "backup":
+                return "Backup for legacy at revision 3 completed"
+            return ""
+        with patch.object(backup, "_run", side_effect=runner):
+            result = backup.create_snapshot(self.context, operation="manual")
+        self.assertTrue(result.success, result.failures)
+        names = [entry["name"] for entry in json.loads(path.read_text(encoding="utf-8"))]
+        self.assertEqual(["default"], names)
+        self.assertFalse(any(arguments[0] in {"add", "copy"} for arguments in calls))
+        # A clean workspace is left untouched: no preferences rewrite.
+        with patch.object(backup, "_run", side_effect=runner), \
+                patch.object(backup, "_write_preferences") as write_preferences:
+            clean = backup.create_snapshot(self.context, operation="manual")
+        self.assertTrue(clean.success, clean.failures)
+        self.assertFalse(write_preferences.called)
+
+    def test_uninitialized_primary_storage_fails_without_init_or_backup(self):
+        path = self.write_preferences(self.preference_entries(("default", str(self.base))))
+        calls = []
+        def runner(binary, arguments, *, cwd, environment):
+            calls.append(arguments)
+            if arguments[0] == "info":
+                return backup.UNINITIALIZED_STORAGE
+            return ""
+        with patch.object(backup, "_run", side_effect=runner):
+            result = backup.create_snapshot(self.context, operation="manual")
+        self.assertFalse(result.success)
+        self.assertTrue(result.primary_failed)
+        self.assertEqual((), result.paths)
+        self.assertEqual((str(self.base),), (result.failures[0].target,))
+        message = result.failures[0].message
+        self.assertIn("primary storage is not initialized", message)
+        self.assertIn(str(path), message)
+        self.assertIn("remove the stale preference entry", message)
+        self.assertEqual([["info", str(self.base)]], calls)
+
+    def test_uninitialized_mirror_storage_records_failure_and_honors_require_all(self):
+        mirror = self.root / "backups/mirror"
+        context = replace(self.context, backup_bases=(str(self.base), str(mirror)),
+                          backup_targets=(str(self.base), str(mirror)))
+        path = self.write_preferences(self.preference_entries(
+            ("default", str(self.base)), ("mirror_1", str(mirror))))
+        calls = []
+        def runner(binary, arguments, *, cwd, environment):
+            calls.append(arguments)
+            if arguments[0] == "info":
+                return backup.UNINITIALIZED_STORAGE if arguments[1] == str(mirror) else ""
+            if arguments[0] == "backup":
+                return "Backup for legacy at revision 5 completed"
+            return ""
+        with patch.object(backup, "_run", side_effect=runner):
+            optional = backup.create_snapshot(context)
+        self.assertTrue(optional.success)
+        self.assertEqual((f"{self.base}#legacy@r5",), optional.paths)
+        self.assertEqual(1, len(optional.failures))
+        self.assertEqual(str(mirror), optional.failures[0].target)
+        message = optional.failures[0].message
+        self.assertIn("mirror_1 storage is not initialized", message)
+        self.assertIn(str(path), message)
+        self.assertFalse(any(arguments[0] in {"add", "copy"} for arguments in calls))
+        required = replace(context, backup_policy=replace(context.backup_policy, require_all=True))
+        with patch.object(backup, "_run", side_effect=runner):
+            fatal = backup.create_snapshot(required)
+        self.assertFalse(fatal.success)
+        self.assertEqual(1, len(fatal.failures))
+        self.assertIn("mirror_1 storage is not initialized", fatal.failures[0].message)
+
     def test_source_safety_rejects_links_and_special_files_before_backup(self):
         source = self.context.data_dir / "world/level.dat"
         hardlink = self.context.data_dir / "world/level-alias.dat"
@@ -410,6 +527,44 @@ class LiveDuplicacyBackupTests(unittest.TestCase):
             self.assertEqual(1, corrupted.returncode, corrupted.stdout + corrupted.stderr)
 
         self.assertTrue((historical / "marker.txt").is_file())
+
+    def test_live_stale_mirror_cleanup_and_uninitialized_primary_error(self):
+        mirror = self.root / "backups/mirror"
+        primary = self.root / "backups/duplicacy"
+        policy = backup_policy.decode_backup_policy(
+            backup_document(targets=[str(primary), str(mirror)]))
+        context = replace(self.context, backup_policy=policy,
+                          backup_bases=(str(primary), str(mirror)),
+                          backup_targets=(str(primary), str(mirror)))
+        pref_root = context.control_dir / "duplicacy" / context.instance_id
+        preferences_path = pref_root / ".duplicacy/preferences"
+
+        first = backup.create_snapshot(context, operation="manual")
+        self.assertTrue(first.success, first.failures)
+        self.assertEqual(2, len(first.paths))
+        names = [entry["name"] for entry in json.loads(preferences_path.read_text(encoding="utf-8"))]
+        self.assertEqual(["default", "mirror_1"], names)
+
+        # Removing the mirror target reconciles preferences but keeps storage data.
+        primary_only = replace(context, backup_bases=(str(primary),), backup_targets=(str(primary),))
+        second = backup.create_snapshot(primary_only, operation="manual")
+        self.assertTrue(second.success, second.failures)
+        names = [entry["name"] for entry in json.loads(preferences_path.read_text(encoding="utf-8"))]
+        self.assertEqual(["default"], names)
+        self.assertTrue((mirror / "config").is_file())
+
+        # A wiped primary storage with matching preferences fails explicitly
+        # instead of re-initializing (which would collide with mirror revisions).
+        shutil.rmtree(primary)
+        third = backup.create_snapshot(primary_only, operation="manual")
+        self.assertFalse(third.success)
+        self.assertTrue(third.primary_failed)
+        self.assertEqual((), third.paths)
+        self.assertEqual((str(primary),), (third.failures[0].target,))
+        message = third.failures[0].message
+        self.assertIn("primary storage is not initialized", message)
+        self.assertIn(str(preferences_path), message)
+        self.assertIn("remove the stale preference entry", message)
 
 
 if __name__ == "__main__":

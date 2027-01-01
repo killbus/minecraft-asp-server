@@ -35,6 +35,8 @@ EXCLUDED_TOP_FILES = {"paper-server.jar"}
 LIST_REVISION = re.compile(r"^Snapshot (?P<id>.+) revision (?P<revision>[0-9]+) created at ")
 BACKUP_REVISION = re.compile(r"Backup for .* at revision (?P<revision>[0-9]+) completed")
 DUPLICACY_PASSWORD_KEYS = re.compile(r"^DUPLICACY_.*PASSWORD$")
+UNINITIALIZED_STORAGE = "The storage has not been initialized"
+MANAGED_MIRROR_NAME = re.compile(r"^mirror_[0-9]+$")
 
 
 @dataclass(frozen=True)
@@ -175,6 +177,27 @@ def _duplicacy_workspace(context):
     return context.control_dir / "duplicacy" / context.instance_id
 
 
+def _reconcile_mirror_preferences(pref_root: Path, target_count) -> None:
+    preferences = _read_preferences(pref_root)
+    valid = {f"mirror_{index}" for index in range(1, target_count)}
+    kept = [entry for entry in preferences
+            if not (isinstance(entry, dict) and isinstance(entry.get("name"), str)
+                    and MANAGED_MIRROR_NAME.match(entry["name"]) and entry["name"] not in valid)]
+    if len(kept) != len(preferences):
+        _write_preferences(pref_root, kept)
+
+
+def _require_initialized_storage(binary, storage, pref_root, environment, label) -> None:
+    output = _run(binary, ["info", str(storage)], cwd=pref_root, environment=environment)
+    if UNINITIALIZED_STORAGE in output:
+        preferences_path = pref_root / ".duplicacy/preferences"
+        raise VerificationError(
+            f"{label} storage is not initialized: {storage}; matching preferences at "
+            f"{preferences_path} exist but the storage has no config "
+            "(restore the storage or remove the stale preference entry to re-initialize)"
+        )
+
+
 def _ensure_primary_storage(context, pref_root, binary, environment):
     policy = context.backup_policy
     primary = context.backup_bases[0]
@@ -194,6 +217,8 @@ def _ensure_primary_storage(context, pref_root, binary, environment):
         arguments.extend((context.instance_id, primary))
         _run(binary, arguments, cwd=pref_root, environment=environment)
         _run(binary, ["set", "-no-save-password"], cwd=pref_root, environment=environment)
+    else:
+        _require_initialized_storage(binary, primary, pref_root, environment, "primary")
     _write_filters(pref_root, policy)
 
 
@@ -251,6 +276,8 @@ def _ensure_mirror_storage(binary, context, pref_root, index, mirror, environmen
         arguments.extend(("-copy", "default", "-bit-identical", name, context.instance_id, mirror))
         _run(binary, arguments, cwd=pref_root, environment=environment)
         _run(binary, ["set", "-storage", name, "-no-save-password"], cwd=pref_root, environment=environment)
+    else:
+        _require_initialized_storage(binary, mirror, pref_root, environment, name)
 
 
 def _compile_exclude_matchers(filters):
@@ -336,6 +363,7 @@ def create_snapshot(context, *, operation="manual", min_interval=None, retention
         _validate_source_tree(context.data_dir, context.backup_policy.exclude)
         environment = _duplicacy_env(context.backup_policy, tuple(f"mirror_{index}" for index in range(1, len(context.backup_bases))))
         _ensure_primary_storage(context, pref_root, binary, environment)
+        _reconcile_mirror_preferences(pref_root, len(context.backup_bases))
         freshness = _latest_revision_time(binary, context, environment, expected["min_interval"])
         if freshness is not None and datetime.now(UTC) - freshness[1] < timedelta(minutes=expected["min_interval"]):
             return SnapshotResult((), (), expected["require_all"], skipped=True, revision=freshness[0])
@@ -409,7 +437,7 @@ def verify_storage(storage, instance_id, *, binary=None, revision=None, chunks=F
     environment = _verify_environment(password_env)
     output = _run(duplicacy, ["info", str(storage)], cwd=Path.cwd(), environment=environment)
     encrypted = "The storage is encrypted with a password" in output
-    if "The storage has not been initialized" in output:
+    if UNINITIALIZED_STORAGE in output:
         raise VerificationError("storage is not initialized")
     if encrypted:
         if password_env is None:
@@ -475,7 +503,7 @@ def list_storage_revisions(storage, instance_id, *, binary=None, password_env=No
     environment = _verify_environment(password_env)
     output = _run(duplicacy, ["info", str(storage)], cwd=Path.cwd(), environment=environment)
     encrypted = "The storage is encrypted with a password" in output
-    if "The storage has not been initialized" in output:
+    if UNINITIALIZED_STORAGE in output:
         raise VerificationError("storage is not initialized")
     if encrypted:
         if password_env is None:
