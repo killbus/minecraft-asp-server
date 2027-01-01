@@ -381,12 +381,16 @@ enable. Deliberate policy values in that template:
 | `GriefPrevention.Claims.RaidTriggersRequireBuildTrust` | `true` |
 | `GriefPrevention.Claims.PreventGlobalMonsterEggs` | `true` |
 | `GriefPrevention.PvP.RulesEnabledInWorld.world` | `true` |
+| `GriefPrevention.PvP.PunishLogout` | `false` |
 | `GriefPrevention.PvP.ProtectPlayersInLandClaims.PlayerOwnedClaims` | `true` |
 | `GriefPrevention.PvP.ProtectPlayersInLandClaims.AdministrativeClaims` | `true` |
 | `GriefPrevention.PvP.ProtectPlayersInLandClaims.AdministrativeSubdivisions` | `true` |
 | `GriefPrevention.BlockLandClaimExplosions` | `true` |
 | `GriefPrevention.BlockSurfaceCreeperExplosions` | `true` |
 | `GriefPrevention.BlockSurfaceOtherExplosions` | `true` |
+
+Combat logout punishment is disabled, so leaving during PvP does not trigger
+GriefPrevention's death penalty.
 
 Everything else in the template is upstream defaults, not policy.
 

@@ -888,6 +888,7 @@ class RepositoryConfigTests(unittest.TestCase):
             self.assertEqual("false", claims[key], key)
         pvp = mapping["GriefPrevention"]["PvP"]
         self.assertEqual("true", pvp["RulesEnabledInWorld"]["world"])
+        self.assertEqual("false", pvp["PunishLogout"])
         land_claims = pvp["ProtectPlayersInLandClaims"]
         for key in ("PlayerOwnedClaims", "AdministrativeClaims",
                     "AdministrativeSubdivisions"):
@@ -1016,7 +1017,7 @@ class RepositoryConfigTests(unittest.TestCase):
         manifest = apply_config.read_manifest(BASELINE / "config.lock.json")
         self.assertIn("plugins/GriefPreventionData/config.yml", manifest)
         self.assertEqual(
-            "0ae3a85f123a2410db2a2ffd3b3357b71a15c069236e9bb07b5476fb32b3dddf",
+            "8c09443223984bf4f4802d5d87e21b9b580eca96786808fe22e7a3b304fe9573",
             manifest["plugins/GriefPreventionData/config.yml"]["sha256"])
         sentinel = manifest["plugins/SkinsRestorer/noautoupdate.txt"]
         self.assertEqual("source", sentinel["class"])
