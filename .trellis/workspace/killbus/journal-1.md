@@ -960,3 +960,25 @@ Vendored the trimmed CoreProtect blacklist into the Paper 26.2 baseline, pinned 
 ### Status
 
 [OK] **Completed**
+
+
+## Session 32: Reconcile stale mirror preferences and uninitialized storage errors
+<!-- trellis-session: v=2 fp=c1500868af545287 -->
+
+**Date**: 2027-01-02
+**Task**: Reconcile stale mirror preferences and uninitialized storage errors
+**Branch**: `main`
+
+### Summary
+
+Added stale mirror_<i> preference reconciliation and explicit uninitialized-storage errors to Duplicacy backup; updated spec/SOP and added unit plus live tests.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `a2876e6` | fix(backup): reconcile stale mirrors and report uninitialized storage |
+
+### Status
+
+[OK] **Completed**
